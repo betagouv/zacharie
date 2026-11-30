@@ -303,6 +303,22 @@ describe('POST /entite/partenaire (chasseur)', () => {
     );
   });
 
+  test.each(['Nul', 'latelierducharcutier.com'])(
+    'email invalide (%s) → 400, ni entité, ni compte, ni invitation',
+    async (email) => {
+      const res = await request(entiteApp)
+        .post('/entite/partenaire')
+        .set('x-test-user', JSON.stringify(chasseurUser))
+        .send({ ...chasseurBody, email });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toContain('email');
+      expect(prisma.entity.create).not.toHaveBeenCalled();
+      expect(prisma.user.create).not.toHaveBeenCalled();
+      expect(inviteUser).not.toHaveBeenCalled();
+    }
+  );
+
   test('non authentifié → 401', async () => {
     await request(entiteApp).post('/entite/partenaire').send(chasseurBody).expect(401);
   });
