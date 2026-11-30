@@ -111,3 +111,29 @@ test('Un destinataire professionnel exige une raison sociale', async ({ page }) 
   await expect(modal.getByText('Ajouter un destinataire')).toBeVisible();
   expect(requetesCreation).toHaveLength(0);
 });
+
+test('Un destinataire avec une adresse email invalide n’est pas enregistré', async ({ page }) => {
+  const modal = venteDonModal(page);
+
+  const particulier = modal.getByText('Un particulier', { exact: true });
+  await particulier.scrollIntoViewIfNeeded();
+  await particulier.click();
+
+  await remplirRepresentantEtAdresse(page);
+  const email = modal.locator('#partenaire-nouveau-email');
+  await email.scrollIntoViewIfNeeded();
+  await email.fill('Nul');
+
+  const requetesCreation: Array<string> = [];
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && request.url().includes('/entite/partenaire')) {
+      requetesCreation.push(request.url());
+    }
+  });
+  await enregistrerPartenaire(page);
+
+  // le navigateur bloque l'envoi : le champ email est invalide et le formulaire reste ouvert
+  await expect(modal.locator('#partenaire-nouveau-email:invalid')).toHaveCount(1);
+  await expect(modal.getByText('Ajouter un destinataire')).toBeVisible();
+  expect(requetesCreation).toHaveLength(0);
+});

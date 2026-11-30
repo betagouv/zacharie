@@ -30,7 +30,8 @@ const destinataireBaseSchema = z.object({
   address_ligne_1: z.string(),
   address_ligne_2: z.string(),
   code_postal: z.string(),
-  email: z.string().trim().toLowerCase(),
+  // une adresse invalide est refusée : le représentant ne recevrait jamais son invitation
+  email: z.string().trim().toLowerCase().email(),
   nom_de_famille: z.string(),
   prenom: z.string(),
   ville: z.string(),
