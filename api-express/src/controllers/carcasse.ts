@@ -282,6 +282,23 @@ const REFUSEE_OU_MANQUANTE: Prisma.CarcasseWhereInput = {
   ],
 };
 
+// Ids des carcasses données qui sont dans le périmètre. On ne filtre jamais avec `NOT: accessWhere` :
+// accessWhere compare des colonnes nullables, et en SQL `NOT (col = x OR ...)` vaut NULL (donc exclut
+// la ligne) dès qu'une colonne est NULL. On relit le périmètre positivement puis on fait la différence.
+async function getIdsInAccess(
+  carcasses: Array<{ zacharie_carcasse_id: string }>,
+  accessWhere: Prisma.CarcasseWhereInput
+): Promise<Set<string>> {
+  if (!carcasses.length) return new Set();
+  const inScope = await prisma.carcasse.findMany({
+    where: {
+      AND: [{ zacharie_carcasse_id: { in: carcasses.map((c) => c.zacharie_carcasse_id) } }, accessWhere],
+    },
+    select: { zacharie_carcasse_id: true },
+  });
+  return new Set(inScope.map((c) => c.zacharie_carcasse_id));
+}
+
 // Nombre de carcasses non supprimées du périmètre de synchro (même périmètre que GET /, sans filtre
 // updated_at). Le client le compare à son store local pour remonter les écarts à Sentry.
 // On renvoie aussi les carcasses refusées hors périmètre que GET /refusees/:fei_numero peut ajouter au
@@ -297,7 +314,8 @@ router.get(
       return;
     }
 
-    const accessWhere = await getCarcasseAccessWhere(req.user);
+    const userEntityIds = await getUserCarcasseEntityIds(req.user.id);
+    const accessWhere = await getCarcasseAccessWhere(req.user, userEntityIds);
     if (!accessWhere) {
       res.status(403).send({ ok: false, data: null, error: "Vous n'avez pas les permissions." });
       return;
@@ -315,11 +333,10 @@ router.get(
       premier_detenteur_prochain_detenteur_id_cache: string | null;
     }) => JSON.stringify([c.fei_numero, c.premier_detenteur_prochain_detenteur_id_cache]);
     const groupes = new Set(groupesDuPerimetre.map(groupeKey));
-    const refuseesHorsPerimetre = groupesDuPerimetre.length
+    const refuseesDesFiches = groupesDuPerimetre.length
       ? await prisma.carcasse.findMany({
           where: {
             fei_numero: { in: [...new Set(groupesDuPerimetre.map((c) => c.fei_numero))] },
-            NOT: accessWhere,
             ...REFUSEE_OU_MANQUANTE,
           },
           select: {
@@ -329,28 +346,30 @@ router.get(
           },
         })
       : [];
-    const refuseesHorsPerimetreIds = refuseesHorsPerimetre
-      .filter((c) => groupes.has(groupeKey(c)))
-      .map((c) => c.zacharie_carcasse_id);
+    const refuseesDesGroupes = refuseesDesFiches.filter((c) => groupes.has(groupeKey(c)));
+    const refuseesDansPerimetre = await getIdsInAccess(refuseesDesGroupes, accessWhere);
+    const refuseesHorsPerimetreIds = refuseesDesGroupes
+      .map((c) => c.zacharie_carcasse_id)
+      .filter((id) => !refuseesDansPerimetre.has(id));
 
     // carcasses des CCG dont le chasseur est propriétaire, hors de son périmètre (lecture seule)
     const ccgIds = req.user.roles.includes(UserRoles.CHASSEUR) ? await getUserAdminCcgIds(req.user.id) : [];
     const refuseesIds = new Set(refuseesHorsPerimetreIds);
-    const ccgCount = ccgIds.length
-      ? (
-          await prisma.carcasse.findMany({
-            where: {
-              deleted_at: null,
-              OR: [
-                { premier_detenteur_depot_entity_id: { in: ccgIds } },
-                { CarcasseIntermediaire: { some: { intermediaire_depot_entity_id: { in: ccgIds } } } },
-              ],
-              NOT: accessWhere,
-            },
-            select: { zacharie_carcasse_id: true },
-          })
-        ).filter((c) => !refuseesIds.has(c.zacharie_carcasse_id)).length
-      : 0;
+    const ccgCarcasses = ccgIds.length
+      ? await prisma.carcasse.findMany({
+          where: {
+            deleted_at: null,
+            OR: [
+              { premier_detenteur_depot_entity_id: { in: ccgIds } },
+              { CarcasseIntermediaire: { some: { intermediaire_depot_entity_id: { in: ccgIds } } } },
+            ],
+          },
+          select: { zacharie_carcasse_id: true },
+        })
+      : [];
+    // même définition que GET / : carcasses des CCG, moins celles du périmètre du rôle
+    const ccgOnlyIds = await getCcgOnlyCarcasseIds(req.user, userEntityIds, ccgIds, ccgCarcasses);
+    const ccgCount = [...ccgOnlyIds].filter((id) => !refuseesIds.has(id)).length;
 
     res
       .status(200)
@@ -403,10 +422,9 @@ router.get(
     // moment du refus. Strictement pas les autres carcasses hors périmètre de la fiche : celles
     // parties chez un autre destinataire ne sont pas dans mon champ de contrôle, et si elles
     // entraient dans le store elles pollueraient les vues transverses (recherche, transmissions).
-    const carcasses = await prisma.carcasse.findMany({
+    const carcassesDesGroupes = await prisma.carcasse.findMany({
       where: {
         fei_numero: feiNumero,
-        NOT: accessWhere,
         AND: [
           {
             OR: [
@@ -420,6 +438,8 @@ router.get(
         ],
       },
     });
+    const carcassesDansPerimetre = await getIdsInAccess(carcassesDesGroupes, accessWhere);
+    const carcasses = carcassesDesGroupes.filter((c) => !carcassesDansPerimetre.has(c.zacharie_carcasse_id));
 
     const carcasseIds = carcasses.map((c) => c.zacharie_carcasse_id);
     const carcassesIntermediaires = carcasseIds.length

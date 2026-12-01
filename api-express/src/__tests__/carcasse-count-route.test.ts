@@ -114,5 +114,22 @@ describe('GET /carcasse/count', () => {
         ],
       },
     });
+    // pas de `NOT: accessWhere` (exclut en SQL les lignes à colonne NULL) : on relit le périmètre
+    expect(vi.mocked(prisma.carcasse.findMany).mock.calls[1][0]?.where).not.toHaveProperty('NOT');
+    expect(vi.mocked(prisma.carcasse.findMany).mock.calls[2][0]).toEqual({
+      where: {
+        AND: [
+          { zacharie_carcasse_id: { in: ['C-REFUSEE-A', 'C-MANQUANTE-SANS-DISPATCH'] } },
+          {
+            OR: [
+              { CarcasseIntermediaire: { some: { intermediaire_entity_id: { in: ENTITY_IDS } } } },
+              { next_owner_entity_id: { in: ENTITY_IDS } },
+              { current_owner_entity_id: { in: ENTITY_IDS } },
+            ],
+          },
+        ],
+      },
+      select: { zacharie_carcasse_id: true },
+    });
   });
 });
