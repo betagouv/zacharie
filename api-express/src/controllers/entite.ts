@@ -97,7 +97,7 @@ router.get(
         },
       });
 
-      // Entités dont je n'ai pas (encore) le droit (demande en attente) → ma seule relation, aucune PII tierce
+      // Entités dont je n'ai pas (encore) le droit (demande ou invitation en attente) → ma seule relation, aucune PII tierce
       const pendingEntities = await prisma.entity.findMany({
         where: {
           deleted_at: null,
@@ -105,7 +105,7 @@ router.get(
             some: {
               owner_id: user.id,
               relation: EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY,
-              status: EntityRelationStatus.REQUESTED,
+              status: { in: [EntityRelationStatus.REQUESTED, EntityRelationStatus.INVITED] },
               deleted_at: null,
             },
           },
