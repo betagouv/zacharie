@@ -54,7 +54,8 @@ test('Dispatch 2 ETG : isolation négative + vue agrégée', async ({ page }) =>
   await expect(page).toHaveURL(/\/app\/etg\/carcasses/, { timeout: 10000 });
   await expect(page.getByText('MM-001-003').first()).toBeVisible({ timeout: 15000 });
   await expect(page.getByText('MM-001-004').first()).toBeVisible();
-  await expect(page.getByText('2 carcasses').first()).toBeVisible();
+  // le compteur existe en double (bandeau mobile md:hidden + en-tête desktop) : on vise celui qui est affiché
+  await expect(page.getByText('2 carcasses', { exact: true }).filter({ visible: true })).toBeVisible();
   await expect(page.getByText('MM-001-001')).not.toBeVisible();
   await expect(page.getByText('MM-001-002')).not.toBeVisible();
 
