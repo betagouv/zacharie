@@ -125,6 +125,9 @@ export async function disconnect(options: DisconnectOptions) {
     // clobbering our intended URL. flushSync forces React to commit all
     // updates inside the callback together, so the only render that
     // happens sees `location=/app/connexion` AND `user=null`.
+    // This only works because BrowserRouter has `useTransitions={false}`
+    // (main.tsx): a location update wrapped in startTransition is NOT
+    // flushed by flushSync.
     //
     // The `reset()` below triggers persist middleware to write
     // initialState slices back to IndexedDB AFTER clearCache has wiped
