@@ -66,36 +66,33 @@ test('Hors ligne, la déconnexion prévient que des modifications ne sont pas en
   await expect(page.getByRole('link', { name: feiId })).toBeVisible({ timeout: 10000 });
 });
 
-test("En ligne, la déconnexion attend l'envoi des modifications", async ({ page }) => {
+test('« Se déconnecter quand même » déconnecte et abandonne les modifications non envoyées', async ({
+  page,
+}) => {
   await connectWith(page, 'examinateur@example.fr');
   await expect(page).toHaveURL('http://localhost:3290/app/chasseur', { timeout: 15000 });
 
-  // les /sync restent en attente tant que le test ne les libère pas
-  let releaseSync: () => void = () => {};
-  const syncGate = new Promise<void>((resolve) => (releaseSync = resolve));
-  let logoutClicked = false;
-  let markLogoutSyncStarted: () => void = () => {};
-  const logoutSyncStarted = new Promise<void>((resolve) => (markLogoutSyncStarted = resolve));
-  await page.route('http://localhost:3291/sync', async (route) => {
-    if (logoutClicked) markLogoutSyncStarted();
-    await syncGate;
-    // une requête annulée côté app (nouvelle synchro) ne peut plus être continuée
-    await route.continue().catch(() => {});
-  });
+  // les /sync n'aboutissent pas : la fiche reste non envoyée
+  await page.route('http://localhost:3291/sync', (route) => route.abort());
 
   const feiId = await createFiche(page);
 
-  logoutClicked = true;
   await clickDeconnexion(page);
-  await logoutSyncStarted;
-  // l'envoi est en cours : la déconnexion attend
-  await expect(page).toHaveURL(new RegExp(`/app/chasseur/fei/${feiId}`));
-
-  releaseSync();
+  const modal = page.getByRole('dialog', { name: 'Des modifications ne sont pas encore envoyées' });
+  await expect(modal).toBeVisible({ timeout: 10000 });
+  await modal.getByRole('button', { name: 'Se déconnecter quand même' }).click();
   await expect(page).toHaveURL(/\/app\/connexion/, { timeout: 15000 });
   await page.unroute('http://localhost:3291/sync');
 
   await connectWith(page, 'examinateur@example.fr');
   await expect(page).toHaveURL('http://localhost:3290/app/chasseur', { timeout: 15000 });
-  await expect(page.getByRole('link', { name: feiId })).toBeVisible({ timeout: 10000 });
+  await expect(page.getByRole('link', { name: feiId })).toBeHidden();
+});
+
+test('Sans modification en attente, la déconnexion se fait sans modale', async ({ page }) => {
+  await connectWith(page, 'examinateur@example.fr');
+  await expect(page).toHaveURL('http://localhost:3290/app/chasseur', { timeout: 15000 });
+
+  await clickDeconnexion(page);
+  await expect(page).toHaveURL(/\/app\/connexion/, { timeout: 15000 });
 });

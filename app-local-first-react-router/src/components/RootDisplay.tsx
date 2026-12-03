@@ -10,27 +10,10 @@ import API from '@app/services/api';
 import { useLocation } from 'react-router';
 import { getUserOnboardingRoute } from '@app/utils/user-onboarded.client';
 import { disconnect } from '@app/utils/disconnect';
-import { syncData } from '@app/utils/sync-data';
 import { hasUnsyncedData } from '@app/utils/has-unsynced-data';
 import useZustandStore from '@app/zustand/store';
 import { createModal } from '@app/components/Modal';
 import { matomoClickId } from '@app/services/matomo';
-
-// Attente maximale de l'envoi des modifications locales avant une déconnexion manuelle.
-const LOGOUT_SYNC_TIMEOUT_MS = 15_000;
-
-// La déconnexion vide le stockage local : on envoie d'abord ce qui n'est pas synchronisé.
-// Renvoie vrai si plus rien n'attend d'être envoyé.
-async function syncBeforeLogout() {
-  if (!hasUnsyncedData(useZustandStore.getState())) return true;
-  if (useZustandStore.getState().isOnline) {
-    await Promise.race([
-      syncData('logout'),
-      new Promise((resolve) => setTimeout(resolve, LOGOUT_SYNC_TIMEOUT_MS)),
-    ]);
-  }
-  return !hasUnsyncedData(useZustandStore.getState());
-}
 
 const environment = import.meta.env.VITE_ENV || 'development';
 
@@ -81,10 +64,8 @@ export default function RootDisplay({
       buttonProps: {
         onClick: async () => {
           if (isLoggingOut) return;
-          setIsLoggingOut(true);
-          const allSent = await syncBeforeLogout();
-          if (!allSent) {
-            setIsLoggingOut(false);
+          // la déconnexion vide le stockage local : on prévient s'il reste des modifications non envoyées
+          if (hasUnsyncedData(useZustandStore.getState())) {
             unsyncedLogoutModal.open();
             return;
           }
@@ -197,12 +178,12 @@ export default function RootDisplay({
           ]}
         >
           <p>
-            Des modifications ne sont pas encore envoyées au serveur (pas de connexion internet ou envoi en
-            échec). Si vous vous déconnectez maintenant, elles seront perdues.
+            Des modifications ne sont pas encore envoyées au serveur. Si vous vous déconnectez maintenant,
+            elles seront perdues.
           </p>
           <p>
-            Cliquez sur « Annuler », puis reconnectez-vous à internet : les modifications seront envoyées
-            automatiquement. Vous pourrez ensuite vous déconnecter.
+            Cliquez sur « Annuler » et attendez quelques instants avec une connexion internet : les
+            modifications seront envoyées automatiquement. Vous pourrez ensuite vous déconnecter.
           </p>
         </unsyncedLogoutModal.Component>
       )}
