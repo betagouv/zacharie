@@ -1680,7 +1680,12 @@ export default function DestinataireSelectPremierDetenteur({
         // le membre de l'association qui transmet devient le détenteur courant
         current_owner_user_id: user.id,
         current_owner_user_name_cache: `${user.prenom} ${user.nom_de_famille}`,
+        // le destinataire est une entité : on efface le premier détenteur posé comme next_owner_user_id
+        // à la désignation, sinon la fiche reste « À compléter » chez lui
+        next_owner_user_id: null,
+        next_owner_user_name_cache: null,
         next_owner_entity_id: group.recipientEntityId,
+        next_owner_entity_name_cache: entities[group.recipientEntityId]?.nom_d_usage ?? null,
         next_owner_role: entities[group.recipientEntityId]?.type as FeiOwnerRole,
         premier_detenteur_prochain_detenteur_role_cache: entities[group.recipientEntityId]
           ?.type as FeiOwnerRole,

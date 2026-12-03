@@ -82,16 +82,16 @@ function expectedAuthQuery(accessWhere: Prisma.CarcasseWhereInput) {
   };
 }
 
-// 2e requête : le complément, restreint aux groupes de l'utilisateur et aux refusées/manquantes.
+// 2e requête : les refusées/manquantes des groupes de l'utilisateur. Pas de `NOT: accessWhere` : en
+// SQL il exclut les lignes dont une colonne du périmètre est NULL. Celles du périmètre sont retirées
+// ensuite, par une 3e requête (expectedInScopeQuery).
 function expectedDataQuery(
-  accessWhere: Prisma.CarcasseWhereInput,
   dispatchIds: Array<string>,
   withNullDispatch = false
 ): { where: Prisma.CarcasseWhereInput } {
   return {
     where: {
       fei_numero: FEI,
-      NOT: accessWhere,
       AND: [
         {
           OR: [
@@ -107,6 +107,14 @@ function expectedDataQuery(
         },
       ],
     },
+  };
+}
+
+// 3e requête : parmi ces carcasses, celles du périmètre de l'utilisateur (retirées de la réponse).
+function expectedInScopeQuery(accessWhere: Prisma.CarcasseWhereInput, carcasseIds: Array<string>) {
+  return {
+    where: { AND: [{ zacharie_carcasse_id: { in: carcasseIds } }, accessWhere] },
+    select: { zacharie_carcasse_id: true },
   };
 }
 
@@ -189,9 +197,10 @@ describe('ETG — récupération des carcasses refusées de la fiche', () => {
 
     expect(res.status).toBe(200);
     expect(prisma.carcasse.findMany).toHaveBeenNthCalledWith(1, expectedAuthQuery(etgAccessWhere));
+    expect(prisma.carcasse.findMany).toHaveBeenNthCalledWith(2, expectedDataQuery(['etg-moi']));
     expect(prisma.carcasse.findMany).toHaveBeenNthCalledWith(
-      2,
-      expectedDataQuery(etgAccessWhere, ['etg-moi'])
+      3,
+      expectedInScopeQuery(etgAccessWhere, [`${FEI}_001`])
     );
 
     // Les CarcasseIntermediaire (record de refus, pour le motif) sont récupérées pour ces carcasses.
@@ -221,7 +230,7 @@ describe('ETG — récupération des carcasses refusées de la fiche', () => {
     // sortent jamais de cette route.
     expect(prisma.carcasse.findMany).toHaveBeenNthCalledWith(
       2,
-      expectedDataQuery(etgAccessWhere, ['etg-moi', 'collecteur-moi'])
+      expectedDataQuery(['etg-moi', 'collecteur-moi'])
     );
   });
 
@@ -235,7 +244,7 @@ describe('ETG — récupération des carcasses refusées de la fiche', () => {
       .set('x-test-user', JSON.stringify(etgUser));
 
     expect(res.status).toBe(200);
-    expect(prisma.carcasse.findMany).toHaveBeenNthCalledWith(2, expectedDataQuery(etgAccessWhere, [], true));
+    expect(prisma.carcasse.findMany).toHaveBeenNthCalledWith(2, expectedDataQuery([], true));
   });
 
   test('COLLECTEUR_PRO utilise le même périmètre que l’ETG', async () => {
@@ -249,10 +258,7 @@ describe('ETG — récupération des carcasses refusées de la fiche', () => {
 
     expect(res.status).toBe(200);
     expect(prisma.carcasse.findMany).toHaveBeenNthCalledWith(1, expectedAuthQuery(etgAccessWhere));
-    expect(prisma.carcasse.findMany).toHaveBeenNthCalledWith(
-      2,
-      expectedDataQuery(etgAccessWhere, ['coll-moi'])
-    );
+    expect(prisma.carcasse.findMany).toHaveBeenNthCalledWith(2, expectedDataQuery(['coll-moi']));
   });
 });
 
@@ -262,7 +268,7 @@ describe('SVI — voit les carcasses refusées en amont (champ de contrôle)', (
     OR: [{ svi_entity_id: { in: ENTITY_IDS } }, { next_owner_entity_id: { in: ENTITY_IDS } }],
   };
 
-  test('accès OK → renvoie les refusées (sans svi_assigned_at) via NOT accessWhere', async () => {
+  test('accès OK → renvoie les refusées (sans svi_assigned_at) hors périmètre', async () => {
     vi.mocked(prisma.carcasse.findMany)
       .mockResolvedValueOnce([{ premier_detenteur_prochain_detenteur_id_cache: 'etg-amont' } as any])
       .mockResolvedValueOnce([
@@ -282,11 +288,29 @@ describe('SVI — voit les carcasses refusées en amont (champ de contrôle)', (
     // autorisation : au moins une carcasse de la fiche est bien dans le périmètre SVI
     expect(prisma.carcasse.findMany).toHaveBeenNthCalledWith(1, expectedAuthQuery(sviAccessWhere));
     // complément : les refusées du même groupe de dispatch (svi_assigned_at null → hors périmètre)
+    expect(prisma.carcasse.findMany).toHaveBeenNthCalledWith(2, expectedDataQuery(['etg-amont']));
     expect(prisma.carcasse.findMany).toHaveBeenNthCalledWith(
-      2,
-      expectedDataQuery(sviAccessWhere, ['etg-amont'])
+      3,
+      expectedInScopeQuery(sviAccessWhere, [`${FEI}_009`])
     );
     expect(res.body.data.carcasses[0].svi_assigned_at).toBeNull();
+  });
+
+  test('une refusée du groupe encore dans le périmètre n’est pas renvoyée', async () => {
+    vi.mocked(prisma.carcasse.findMany)
+      .mockResolvedValueOnce([{ premier_detenteur_prochain_detenteur_id_cache: 'etg-amont' } as any])
+      .mockResolvedValueOnce([
+        { zacharie_carcasse_id: `${FEI}_009`, fei_numero: FEI } as any,
+        { zacharie_carcasse_id: `${FEI}_010`, fei_numero: FEI } as any,
+      ])
+      .mockResolvedValueOnce([{ zacharie_carcasse_id: `${FEI}_010` } as any]);
+
+    const res = await request(app)
+      .get(`/carcasse/refusees/${FEI}`)
+      .set('x-test-user', JSON.stringify(sviUser));
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.carcasses.map((c: any) => c.zacharie_carcasse_id)).toEqual([`${FEI}_009`]);
   });
 
   test('fiche jamais arrivée au SVI → 403', async () => {

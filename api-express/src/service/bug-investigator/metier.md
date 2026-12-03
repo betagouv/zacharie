@@ -101,7 +101,8 @@ Puis « Transmettre » (`chasseur-fei.tsx`, `handleTransmettre`) pose `current_o
   `premier_detenteur_depot_type` (`CCG`/`ETG`/`AUCUN`) + `premier_detenteur_depot_entity_id` + `_ccg_at`,
   `premier_detenteur_transport_type` (`PREMIER_DETENTEUR` = « je transporte moi-même »,
   `COLLECTEUR_PRO` = « transport réalisé par un collecteur professionnel ») + `_transport_date`.
-- `next_owner_user_id` n'est PAS posé : le destinataire est une entité, tous ses membres le voient.
+- `next_owner_user_id/_name_cache` remis à null (ils portaient le premier détenteur depuis la désignation) : le
+  destinataire est une entité, tous ses membres le voient.
 - Log `premier-detenteur-need-select-next-select-destinataire`. Usage domestique : `consommateur_final_usage_domestique`
   - log `premier-detenteur-usage-domestique` (carcasse terminale).
 - Serveur : `notifyNextOwnerEntity` notifie les membres de l'entité quand `next_owner_entity_id` change
