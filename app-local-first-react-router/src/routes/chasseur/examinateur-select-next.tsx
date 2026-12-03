@@ -361,7 +361,7 @@ export default function SelectNextForExaminateur({
               <Button
                 type="button"
                 disabled={disabled}
-                onClick={() => handleSubmitFromSelect()}
+                onClick={() => handleSubmitFromSelect(nextOwnerUser?.id)}
               >
                 Continuer
               </Button>
