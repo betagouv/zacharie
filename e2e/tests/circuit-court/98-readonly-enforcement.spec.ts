@@ -91,7 +91,10 @@ test('API : POST /sync depuis un CC est refusé et ne modifie pas la carcasse', 
 
   // La carcasse en base n'a pas bougé : toujours destinée au commerce de détail, sans commentaire,
   // anomalie ni refus du probe.
-  const getRes = await page.request.get(`${API_BASE}/carcasse`, { headers });
+  const getRes = await page.request.get(`${API_BASE}/carcasse`, {
+    headers,
+    params: { after: '0', withDeleted: 'false', limit: '5000' },
+  });
   expect(getRes.status()).toBe(200);
   const getBody = await getRes.json();
   const carcasse = getBody.data.carcasses.find(
