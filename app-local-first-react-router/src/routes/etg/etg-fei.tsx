@@ -89,7 +89,6 @@ export default function EtgFei(props: Props) {
 }
 
 function EtgFeiLoader(props: Props) {
-  const params = useParams();
   const user = useUser((state) => state.user)!;
   const entities = useZustandStore((state) => state.entities);
   const etgsIds = useEtgIds();
@@ -236,12 +235,6 @@ function EtgFeiLoader(props: Props) {
           title="Données de traçabilité"
         >
           <FEIDonneesDeChasse intermediaires={intermediaires} />
-          <div className="mt-4">
-            <TelechargerFichePdf
-              feiNumero={transmissionWithMetadata.fei.numero}
-              premierDetenteurProchainDetenteurId={params.premier_detenteur_prochain_detenteur_id_cache!}
-            />
-          </div>
         </Section>
       </EtgFeiContent>
     </Fragment>
@@ -253,6 +246,7 @@ function EtgFeiContent({
   children,
   ...props
 }: Props & { intermediaire: CarcassesIntermediaire; children: React.ReactNode }) {
+  const params = useParams();
   const user = useUser((state) => state.user)!;
   const updateAllCarcasseIntermediaire = useZustandStore((state) => state.updateAllCarcasseIntermediaire);
   const updateCarcassesTransmission = useZustandStore((state) => state.updateCarcassesTransmission);
@@ -977,6 +971,13 @@ function EtgFeiContent({
             )}
 
             <div className="m-8 flex flex-col justify-start gap-4">
+              {/* le PDF reprend les décisions de l'ETG : proposé une fois la prise en charge enregistrée */}
+              {intermediaire?.prise_en_charge_at && (
+                <TelechargerFichePdf
+                  feiNumero={fei_numero}
+                  premierDetenteurProchainDetenteurId={params.premier_detenteur_prochain_detenteur_id_cache!}
+                />
+              )}
               <Button
                 priority="secondary"
                 linkProps={{
