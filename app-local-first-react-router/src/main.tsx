@@ -122,7 +122,10 @@ if (import.meta.env.VITE_ENV === 'prod' || import.meta.env.VITE_ENV === 'test') 
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <BrowserRouter>
+    {/* useTransitions={false} : sans ça, React Router 7 applique les changements d'URL dans un
+    startTransition, que le flushSync de disconnect() ne force pas. Le layout du rôle voit alors
+    user=null sur l'ancienne page et renvoie vers /app/connexion?redirect=<page quittée>. */}
+    <BrowserRouter useTransitions={false}>
       <ErrorBoundary
         FallbackComponent={UnexpectedError}
         onError={(error, componentStack) => {
