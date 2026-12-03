@@ -38,7 +38,7 @@ Key domains:
 
 ## Hard Rules (non-negotiable)
 
-- **One role per user.** A user shall not have multiple roles. The frontend forbids it. **The backend does not enforce it yet** — the zod `roles` schema (`api-express/src/controllers/user.ts`) is a plain `z.array()` with no length cap. Any route you write or touch that persists `roles` must reject an array longer than 1.
+- **One role per user.** A user shall not have multiple roles. The frontend forbids it and the backend rejects it: every route that receives `roles` validates it with `userRolesSchema` (`api-express/src/utils/user-roles-schema.ts`, `.max(1)`) and answers 400 for an array longer than 1. Any new route that persists `roles` must use this schema.
 - **Never write backward-compatibility or data-retroactivity code.** When the data model changes (schema, enums, field names, formats), update the code to work with the new model only. No runtime transformations, fallbacks, or migration logic in app code to handle old formats. Old data is migrated at the DB level (Prisma migrations, SQL scripts), never patched at read-time.
 - **Never roll your own logout sequence.** Call `disconnect(...)` (full logout) or `clearLocalAppState(reason)` (session swap). See @app-local-first-react-router/CLAUDE.md.
 - **Admin routes require ProConnect.** `/admin` is behind the `admin` passport strategy, which rejects a session without a recent `proconnect_at` (403 `PROCONNECT_REQUIRED`). Never add an admin-only route outside `api-express/src/controllers/admin/`. See `doc/proconnect-admin.md`.
@@ -125,7 +125,7 @@ The message must answer **"what changes for the user?"**, not "what did I change
 - **Title**: same format as commits.
 - **Description** (in French): a short text of what changes for the user (one bullet per correction if several), then **always** a `## Comment tester` section. Write it so a non-dev can reproduce the fix/feat by hand. Reference: PR #776.
   - One `###` sub-section per correction.
-  - First line: `- Compte : \`<seed email>\` / \`secret-secret\`` (seed from @e2e/CLAUDE.md), then the starting state (seed fiche number if any).
+  - First lines, in plain words for a non-dev: `- Compte : <rôle>` (e.g. `SVI`, `ETG`, `Premier détenteur`), then `- Fiche : <état de départ>` (e.g. `clôturée par le SVI`, `prise en charge par l'ETG`). No seed email, no password, no fiche number, no seed name.
   - Then one bullet per concrete UI step, with the exact labels in « ».
   - End with two bullets: `- **Avant** (main) : <what goes wrong>` and `- **Après** (cette branche) : <what happens now>`. The Avant/Après pair is mandatory: it is how the reviewer checks the fix.
   - Last line(s): `Tests e2e :` + the spec path(s).
