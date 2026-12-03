@@ -2,7 +2,6 @@ import { test, expect } from '../../utils/test';
 import type { Browser } from '@playwright/test';
 import { resetDb } from '../../scripts/reset-db';
 import { connectWith } from '../../utils/connect-with';
-import { changeReactSelectValue } from '../../utils/react-select';
 
 // Scenario 52 — Un CCG pré-enregistré n'est modifiable que par son admin, nommé par l'équipe Zacharie.
 // Le chasseur qui le pré-enregistre et celui qui s'y rattache avec le même numéro en sont membres :
@@ -105,7 +104,13 @@ test('52 - seul l’admin d’un CCG pré-enregistré, nommé par l’équipe Za
   await expect(admin.locator('.select-relation-status__single-value')).toHaveText('Membre', {
     timeout: 10000,
   });
-  await changeReactSelectValue(admin, 'select-relation-status', 'Admin');
+  // choix au clavier : le menu du select est en position fixe et l'en-tête de la fiche capte le clic sur l'option
+  const nomination = admin.waitForResponse(
+    (res) => res.url().includes('/admin/user-entity') && res.request().method() === 'PUT' && res.ok()
+  );
+  await admin.locator('.select-relation-status__input').fill('Admin');
+  await admin.keyboard.press('Enter');
+  await nomination;
   await expect(admin.locator('.select-relation-status__single-value')).toHaveText('Admin');
 
   // L'admin du CCG peut le modifier, l'autre chasseur toujours pas
