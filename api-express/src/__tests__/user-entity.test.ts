@@ -122,9 +122,7 @@ describe('POST /user-entity/', () => {
     test('regular user managing their own entity → allowed', async () => {
       vi.mocked(prisma.entity.findUnique).mockResolvedValue(testEntity as any);
       vi.mocked(prisma.entity.findFirst).mockResolvedValue(testEntity as any);
-      vi.mocked(prisma.entityAndUserRelations.findFirst)
-        .mockResolvedValueOnce(null) // isEntityAdmin check
-        .mockResolvedValueOnce(null); // no duplicate
+      vi.mocked(prisma.entityAndUserRelations.findFirst).mockResolvedValueOnce(null); // no duplicate
       const createdRelation: EntityAndUserRelations = {
         id: 'rel-1',
         owner_id: regularUser.id,
@@ -172,53 +170,34 @@ describe('POST /user-entity/', () => {
       expect(res.status).toBe(403);
     });
 
-    test('entity admin can manage another user in their entity', async () => {
-      // First findFirst call: check entity admin status → return admin relation
-      vi.mocked(prisma.entity.findUnique).mockResolvedValue(testEntity as any);
-      vi.mocked(prisma.entity.findFirst).mockResolvedValue(testEntity as any);
-      vi.mocked(prisma.entityAndUserRelations.findFirst)
-        .mockResolvedValueOnce({ id: 'rel-admin', status: EntityRelationStatus.ADMIN } as any) // isEntityAdmin check
-        .mockResolvedValueOnce(null); // duplicate check
+    // un admin d'entité invite (POST /user/invite-user) : il ne rattache pas directement un autre compte
+    test.each([EntityRelationStatus.MEMBER, EntityRelationStatus.ADMIN, undefined])(
+      'entity admin cannot attach another user to their entity (status %s) → 403',
+      async (status) => {
+        vi.mocked(prisma.entity.findUnique).mockResolvedValue(testEntity as any);
+        vi.mocked(prisma.entityAndUserRelations.findFirst).mockResolvedValue({
+          id: 'rel-admin',
+          status: EntityRelationStatus.ADMIN,
+        } as any);
 
-      const createdRelation: EntityAndUserRelations = {
-        id: 'rel-new',
-        owner_id: otherUser.id,
-        entity_id: 'entity-1',
-        relation: EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY,
-        status: EntityRelationStatus.MEMBER,
-        deleted_at: null,
-        created_at: new Date().toISOString() as unknown as Date,
-        updated_at: new Date().toISOString() as unknown as Date,
-        is_synced: true,
-        brevo_id: null,
-      };
-      vi.mocked(prisma.entityAndUserRelations.create).mockResolvedValue(createdRelation);
+        const res = await authed(
+          request(app).post(BASE).send({
+            owner_id: otherUser.id,
+            entity_id: 'entity-1',
+            relation: EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY,
+            status,
+          }),
+          regularUser
+        );
 
-      const res = await authed(
-        request(app).post(BASE).send({
-          owner_id: otherUser.id,
-          entity_id: 'entity-1',
-          relation: EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY,
-          status: EntityRelationStatus.MEMBER,
-        }),
-        regularUser
-      );
-
-      expect(res.status).toBe(200);
-      expect(res.body).toEqual({
-        ok: true,
-        error: '',
-        data: {
-          relation: createdRelation,
-          entity: testEntity,
-        },
-      });
-    });
+        expect(res.status).toBe(403);
+        expect(prisma.entityAndUserRelations.create).not.toHaveBeenCalled();
+      }
+    );
 
     // les pouvoirs d'admin Zacharie passent par /admin/user-entity (ProConnect)
     test('platform admin without entity admin relation cannot manage another user → 403', async () => {
       vi.mocked(prisma.entity.findUnique).mockResolvedValue(testEntity as any);
-      vi.mocked(prisma.entityAndUserRelations.findFirst).mockResolvedValueOnce(null); // not entity admin
 
       const res = await authed(
         request(app).post(BASE).send({
@@ -670,25 +649,8 @@ describe('POST /user-entity/', () => {
 
   describe('IDOR / cross-boundary', () => {
     test('user cannot modify relations outside their entity', async () => {
-      // User-1 tries to create relation for otherUser at entity-2 (where user-1 is not admin)
-      const createdRelation: EntityAndUserRelations = {
-        id: 'rel-new',
-        owner_id: otherUser.id,
-        entity_id: 'entity-2',
-        relation: EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY,
-        status: EntityRelationStatus.REQUESTED,
-        deleted_at: null,
-        created_at: new Date().toISOString() as unknown as Date,
-        updated_at: new Date().toISOString() as unknown as Date,
-        is_synced: true,
-        brevo_id: null,
-      };
-
-      vi.mocked(prisma.entityAndUserRelations.findFirst)
-        .mockResolvedValueOnce(null) // isEntityAdmin check for entity-2 → not admin
-        .mockResolvedValueOnce(null); // no duplicate
+      // User-1 tries to create relation for otherUser at entity-2
       vi.mocked(prisma.entity.findUnique).mockResolvedValue({ ...testEntity, id: 'entity-2' } as any);
-      vi.mocked(prisma.entityAndUserRelations.create).mockResolvedValue(createdRelation);
 
       const res = await authed(
         request(app).post(BASE).send({
@@ -909,6 +871,107 @@ describe('PUT /user-entity/', () => {
       expect(res.status).toBe(200);
       const updateCall = vi.mocked(prisma.entityAndUserRelations.update).mock.calls[0][0];
       expect(updateCall.data).toHaveProperty('status', EntityRelationStatus.ADMIN);
+    });
+  });
+
+  describe('invitation (relation INVITED créée par un admin de l’entité)', () => {
+    const invitedRelation: EntityAndUserRelations = {
+      id: 'rel-invited',
+      owner_id: otherUser.id,
+      entity_id: 'entity-1',
+      relation: EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY,
+      status: EntityRelationStatus.INVITED,
+      deleted_at: null,
+      created_at: new Date().toISOString() as unknown as Date,
+      updated_at: new Date().toISOString() as unknown as Date,
+      is_synced: true,
+      brevo_id: null,
+    };
+
+    function mockRelations(existingRelation: EntityAndUserRelations) {
+      vi.mocked(prisma.entity.findUnique).mockResolvedValue(testEntity as any);
+      // @ts-expect-error
+      vi.mocked(prisma.entityAndUserRelations.findFirst).mockImplementation((args: any) => {
+        // regularUser est admin de l'entité
+        if (args.where?.status === EntityRelationStatus.ADMIN) {
+          return Promise.resolve(
+            args.where?.owner_id === regularUser.id
+              ? ({ id: 'rel-admin', status: EntityRelationStatus.ADMIN } as any)
+              : null
+          );
+        }
+        return Promise.resolve(existingRelation);
+      });
+      // @ts-expect-error
+      vi.mocked(prisma.entityAndUserRelations.update).mockImplementation((args: any) =>
+        Promise.resolve({ ...existingRelation, ...args.data })
+      );
+    }
+
+    const putStatus = (owner_id: string, status: EntityRelationStatus, user: any) =>
+      authed(
+        request(app).put(BASE).send({
+          owner_id,
+          entity_id: 'entity-1',
+          relation: EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY,
+          status,
+        }),
+        user
+      );
+
+    test.each([EntityRelationStatus.MEMBER, EntityRelationStatus.ADMIN])(
+      'l’admin qui a invité ne peut pas valider l’invitation à sa place (%s) → 403',
+      async (status) => {
+        mockRelations(invitedRelation);
+        const res = await putStatus(otherUser.id, status, regularUser);
+        expect(res.status).toBe(403);
+        expect(prisma.entityAndUserRelations.update).not.toHaveBeenCalled();
+      }
+    );
+
+    test('l’invité accepte l’invitation → membre', async () => {
+      mockRelations(invitedRelation);
+      const res = await putStatus(otherUser.id, EntityRelationStatus.MEMBER, otherUser);
+      expect(res.status).toBe(200);
+      const updateCall = vi.mocked(prisma.entityAndUserRelations.update).mock.calls[0][0];
+      expect(updateCall.data).toHaveProperty('status', EntityRelationStatus.MEMBER);
+    });
+
+    test('l’invité ne peut pas se nommer admin en acceptant → 403', async () => {
+      mockRelations(invitedRelation);
+      const res = await putStatus(otherUser.id, EntityRelationStatus.ADMIN, otherUser);
+      expect(res.status).toBe(403);
+      expect(prisma.entityAndUserRelations.update).not.toHaveBeenCalled();
+    });
+
+    test('l’invité refuse l’invitation : sa relation est supprimée', async () => {
+      mockRelations(invitedRelation);
+      vi.mocked(prisma.entityAndUserRelations.findMany).mockResolvedValue([]);
+      const res = await authed(
+        request(app).delete(BASE).send({
+          owner_id: otherUser.id,
+          entity_id: 'entity-1',
+          relation: EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY,
+        }),
+        otherUser as any
+      );
+      expect(res.status).toBe(200);
+      expect(prisma.entityAndUserRelations.delete).toHaveBeenCalledWith({ where: { id: 'rel-invited' } });
+    });
+
+    test('un admin ne peut pas repasser une relation en invitation → 400', async () => {
+      mockRelations({ ...invitedRelation, status: EntityRelationStatus.MEMBER });
+      const res = await putStatus(otherUser.id, EntityRelationStatus.INVITED, regularUser);
+      expect(res.status).toBe(400);
+      expect(prisma.entityAndUserRelations.update).not.toHaveBeenCalled();
+    });
+
+    test('un utilisateur ne valide pas sa propre demande en attente', async () => {
+      mockRelations({ ...invitedRelation, status: EntityRelationStatus.REQUESTED });
+      const res = await putStatus(otherUser.id, EntityRelationStatus.MEMBER, otherUser);
+      expect(res.status).toBe(200);
+      const updateCall = vi.mocked(prisma.entityAndUserRelations.update).mock.calls[0][0];
+      expect(updateCall.data).not.toHaveProperty('status');
     });
   });
 

@@ -187,9 +187,9 @@ router.post(
         return;
       }
 
-      let isAdmin = await checkIfUserIsAdmin(body, req.user, entity);
-
-      if (!(await checkIfUserCanCrudEntityRelation(body, req.user, isAdmin))) {
+      // on ne rattache que soi-même : un admin d'entité invite les autres comptes (POST /user/invite-user),
+      // et l'invité accepte ou refuse
+      if (body.owner_id !== req.user.id) {
         res.status(403).send({
           ok: false,
           data: { relation: null, entity: null },
@@ -198,8 +198,8 @@ router.post(
         return;
       }
 
-      // on ne demande pas à rejoindre une fédération : l'équipe Zacharie ou un admin de la fédération rattache ses membres
-      if (FEDERATION_ENTITY_TYPES.includes(entity.type) && !isAdmin) {
+      // on ne demande pas à rejoindre une fédération : l'équipe Zacharie ou un admin de la fédération invite ses membres
+      if (FEDERATION_ENTITY_TYPES.includes(entity.type)) {
         res.status(403).send({
           ok: false,
           data: { relation: null, entity: null },
@@ -255,18 +255,11 @@ router.post(
         return;
       }
 
-      if (body.hasOwnProperty(Prisma.EntityAndUserRelationsScalarFieldEnum.status)) {
-        if (isAdmin) {
-          nextEntityRelation.status = body.status;
-        }
-      }
-
-      // le premier utilisateur de l'entité en devient l'admin : rattachement direct par un admin,
-      // ou chasseur qui rejoint une association de chasse sans membre (ex. importée par l'équipe Zacharie)
-      const joinsAssociationDeChasse =
-        entity.type === EntityTypes.PREMIER_DETENTEUR && !nextEntityRelation.status;
+      // le statut demandé est ignoré : la relation est créée en REQUESTED (valeur par défaut), sauf les cas ci-dessous.
+      // le chasseur qui rejoint une association de chasse sans membre (ex. importée par l'équipe Zacharie) en devient l'admin
+      const joinsAssociationDeChasse = entity.type === EntityTypes.PREMIER_DETENTEUR;
       if (
-        (nextEntityRelation.status === EntityRelationStatus.MEMBER || joinsAssociationDeChasse) &&
+        joinsAssociationDeChasse &&
         body.relation === EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY
       ) {
         const entityHasUsers = await prisma.entityAndUserRelations.findFirst({
@@ -425,7 +418,27 @@ router.put(
       };
 
       if (body.hasOwnProperty(Prisma.EntityAndUserRelationsScalarFieldEnum.status)) {
-        if (isAdmin && relationStatusIsEditable(body.relation!, entity.type)) {
+        if (existingEntityRelation.status === EntityRelationStatus.INVITED) {
+          // seul l'invité accepte une invitation (il la refuse avec DELETE)
+          if (body.owner_id !== req.user.id || body.status !== EntityRelationStatus.MEMBER) {
+            res.status(403).send({
+              ok: false,
+              data: { relation: null, entity: null },
+              error: "Seule la personne invitée peut accepter l'invitation",
+            });
+            return;
+          }
+          nextEntityRelation.status = EntityRelationStatus.MEMBER;
+        } else if (isAdmin && relationStatusIsEditable(body.relation!, entity.type)) {
+          // une invitation ne se crée que par POST /user/invite-user
+          if (body.status === EntityRelationStatus.INVITED) {
+            res.status(400).send({
+              ok: false,
+              data: { relation: null, entity: null },
+              error: 'Statut non autorisé',
+            });
+            return;
+          }
           nextEntityRelation.status = body.status;
         }
       }

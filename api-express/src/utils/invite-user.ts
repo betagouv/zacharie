@@ -1,8 +1,21 @@
-import { Entity, User } from '@prisma/client';
+import { Entity, User, UserRoles } from '@prisma/client';
 import prisma from '~/prisma';
 import crypto from 'crypto';
 import { sendEmail } from '~/third-parties/brevo';
 import { FEDERATION_ENTITY_TYPES } from '~/utils/federation-stats';
+
+// page où l'invité accepte ou refuse l'invitation
+function getInvitationPath(newUser: User, entity?: Entity) {
+  if (entity && FEDERATION_ENTITY_TYPES.includes(entity.type)) {
+    return newUser.roles.includes(UserRoles.CHASSEUR)
+      ? '/app/chasseur/profil/ma-federation'
+      : '/app/federation/profil/ma-federation';
+  }
+  if (newUser.roles.includes(UserRoles.ETG)) return '/app/etg/entreprise/informations';
+  if (newUser.roles.includes(UserRoles.SVI)) return '/app/svi/entreprise/informations';
+  if (newUser.roles.includes(UserRoles.COLLECTEUR_PRO)) return '/app/collecteur/entreprise/informations';
+  return '/app/circuit-court/entreprise/informations';
+}
 
 // `destinataire` : le compte représente un destinataire de carcasses enregistré par un chasseur (ou un admin),
 // il ne rejoint pas l'équipe de celui qui l'enregistre
@@ -12,7 +25,9 @@ export async function inviteUser(
   entity?: Entity,
   { destinataire = false }: { destinataire?: boolean } = {}
 ) {
-  let url = 'https://zacharie.beta.gouv.fr/app/connexion';
+  let url = destinataire
+    ? 'https://zacharie.beta.gouv.fr/app/connexion'
+    : `https://zacharie.beta.gouv.fr${getInvitationPath(newUser, entity)}`;
   let password = await prisma.password.findUnique({
     where: {
       user_id: newUser.id,
@@ -45,7 +60,7 @@ export async function inviteUser(
     addedAsDestinataire
       ? `${me.prenom} ${me.nom_de_famille} a enregistré ${entity?.nom_d_usage ?? 'votre établissement'} comme destinataire de carcasses de gibier sur Zacharie, avec votre adresse email. Vous retrouverez les fiches qui vous sont transmises dans votre compte Zacharie : ${url}.`
       : accountAlreadyExists
-        ? `${me.prenom} ${me.nom_de_famille} vous a ajouté à ${equipe} sur Zacharie. Vous pouvez y accéder avec votre compte existant en cliquant sur le lien suivant: ${url}.`
+        ? `${me.prenom} ${me.nom_de_famille} vous invite à rejoindre ${equipe}${entity ? ` (${entity.nom_d_usage})` : ''} sur Zacharie. Connectez-vous avec votre compte existant pour accepter ou refuser l'invitation en cliquant sur le lien suivant: ${url}.`
         : `Votre compte Zacharie a été créé, vous pouvez désormais accéder à l'application en cliquant sur le lien suivant: ${url}.`,
     `N’hésitez pas à nous contacter si besoin,`,
     `L’équipe Zacharie`,
@@ -56,7 +71,7 @@ export async function inviteUser(
     subject: addedAsDestinataire
       ? `${me.prenom} ${me.nom_de_famille} vous a ajouté comme destinataire de carcasses sur Zacharie`
       : accountAlreadyExists
-        ? `${me.prenom} ${me.nom_de_famille} vous a ajouté à ${equipe} sur Zacharie`
+        ? `${me.prenom} ${me.nom_de_famille} vous invite à rejoindre ${equipe} sur Zacharie`
         : `${me.prenom} ${me.nom_de_famille} vous a invité à rejoindre Zacharie`,
     text: invitationEmail,
   });
