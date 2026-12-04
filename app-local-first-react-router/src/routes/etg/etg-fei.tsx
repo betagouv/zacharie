@@ -49,6 +49,7 @@ import { loadData, useLoaderEffect } from '@app/utils/load-data';
 import { loadCarcassesRefusees } from '@app/utils/load-carcasses-refusees';
 import { CarcasseTransmission } from '@app/types/carcasse';
 import { useGetTransmissionFromURLParams } from '@app/utils/get-transmissions-sorted';
+import TelechargerFichePdf from '@app/components/TelechargerFichePdf';
 
 interface Props {
   readOnly?: boolean;
@@ -244,6 +245,7 @@ function EtgFeiContent({
   children,
   ...props
 }: Props & { intermediaire: CarcassesIntermediaire; children: React.ReactNode }) {
+  const params = useParams();
   const user = useUser((state) => state.user)!;
   const updateAllCarcasseIntermediaire = useZustandStore((state) => state.updateAllCarcasseIntermediaire);
   const updateCarcassesTransmission = useZustandStore((state) => state.updateCarcassesTransmission);
@@ -968,6 +970,13 @@ function EtgFeiContent({
             )}
 
             <div className="m-8 flex flex-col justify-start gap-4">
+              {/* le PDF reprend les décisions de l'ETG : proposé une fois la prise en charge enregistrée */}
+              {intermediaire?.prise_en_charge_at && (
+                <TelechargerFichePdf
+                  feiNumero={fei_numero}
+                  premierDetenteurProchainDetenteurId={params.premier_detenteur_prochain_detenteur_id_cache!}
+                />
+              )}
               <Button
                 priority="secondary"
                 linkProps={{
