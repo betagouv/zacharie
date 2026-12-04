@@ -1105,16 +1105,20 @@ router.post(
         deleted_at: null,
       },
     });
+    // un compte existant (avec mot de passe) accepte ou refuse l'invitation depuis l'app ;
+    // un compte créé par l'invitation l'accepte en choisissant son mot de passe
+    const password = await prisma.password.findUnique({ where: { user_id: newUser.id } });
+    const accountAlreadyExists = !!password?.password;
     if (!existingRelation) {
       await prisma.entityAndUserRelations.create({
         data: {
           owner_id: newUser.id,
           entity_id: entity_id,
-          status: EntityRelationStatus.MEMBER,
+          status: accountAlreadyExists ? EntityRelationStatus.INVITED : EntityRelationStatus.MEMBER,
           relation: EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY,
         },
       });
-      await requestCarcassesReload(newUser.id);
+      if (!accountAlreadyExists) await requestCarcassesReload(newUser.id);
     }
 
     await inviteUser(newUser, user, entity);

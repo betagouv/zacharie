@@ -67,6 +67,7 @@ describe('POST /user/invite-user — CHASSEUR guard and federations', () => {
 
   afterEach(() => {
     vi.clearAllMocks();
+    vi.mocked(prisma.password.findUnique).mockResolvedValue(null);
   });
 
   test('unauthenticated → 401', async () => {
@@ -247,6 +248,50 @@ describe('POST /user/invite-user — CHASSEUR guard and federations', () => {
     expect(res.status).toBe(200);
     expect(res.body.data).toEqual({ newUser: { id: 'user-existing', email: 'existing@example.com' } });
     expect(prisma.user.create).not.toHaveBeenCalled();
+  });
+
+  test('existing account → relation INVITED (the invitee accepts in the app), no carcasses reload', async () => {
+    vi.mocked(prisma.entity.findUnique).mockResolvedValue(testEntity as any);
+    vi.mocked(prisma.entityAndUserRelations.findFirst)
+      .mockResolvedValueOnce({ status: EntityRelationStatus.ADMIN } as any)
+      .mockResolvedValueOnce(null);
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({
+      id: 'user-existing',
+      email: 'existing@example.com',
+      roles: [UserRoles.ETG],
+    } as any);
+    vi.mocked(prisma.password.findUnique).mockResolvedValue({ password: 'hash' } as any);
+    vi.mocked(prisma.entityAndUserRelations.create).mockResolvedValue({} as any);
+
+    const res = await authed(
+      request(app).post(BASE).send({ email: 'existing@example.com', entity_id: 'entity-1' }),
+      etgUser
+    );
+
+    expect(res.status).toBe(200);
+    const createCall = vi.mocked(prisma.entityAndUserRelations.create).mock.calls[0][0];
+    expect(createCall.data.status).toBe(EntityRelationStatus.INVITED);
+    expect(prisma.user.update).not.toHaveBeenCalled();
+  });
+
+  test('new account created by the invitation → relation MEMBER', async () => {
+    vi.mocked(prisma.entity.findUnique).mockResolvedValue(testEntity as any);
+    vi.mocked(prisma.entityAndUserRelations.findFirst)
+      .mockResolvedValueOnce({ status: EntityRelationStatus.ADMIN } as any)
+      .mockResolvedValueOnce(null);
+    vi.mocked(prisma.user.findUnique).mockResolvedValue(null);
+    vi.mocked(prisma.user.create).mockResolvedValue({ id: 'user-new', email: 'newbie@example.com' } as any);
+    vi.mocked(prisma.password.findUnique).mockResolvedValue(null);
+    vi.mocked(prisma.entityAndUserRelations.create).mockResolvedValue({} as any);
+
+    const res = await authed(
+      request(app).post(BASE).send({ email: 'newbie@example.com', entity_id: 'entity-1' }),
+      etgUser
+    );
+
+    expect(res.status).toBe(200);
+    const createCall = vi.mocked(prisma.entityAndUserRelations.create).mock.calls[0][0];
+    expect(createCall.data.status).toBe(EntityRelationStatus.MEMBER);
   });
 
   test('invitee already in the entity → no new relation and no carcasses reload', async () => {

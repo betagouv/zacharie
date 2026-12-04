@@ -1,11 +1,24 @@
-import { Entity, User } from '@prisma/client';
+import { Entity, User, UserRoles } from '@prisma/client';
 import prisma from '~/prisma';
 import crypto from 'crypto';
 import { sendEmail } from '~/third-parties/brevo';
 import { FEDERATION_ENTITY_TYPES } from '~/utils/federation-stats';
 
+// page où l'invité accepte ou refuse l'invitation
+function getInvitationPath(newUser: User, entity?: Entity) {
+  if (entity && FEDERATION_ENTITY_TYPES.includes(entity.type)) {
+    return newUser.roles.includes(UserRoles.CHASSEUR)
+      ? '/app/chasseur/profil/ma-federation'
+      : '/app/federation/profil/ma-federation';
+  }
+  if (newUser.roles.includes(UserRoles.ETG)) return '/app/etg/entreprise/informations';
+  if (newUser.roles.includes(UserRoles.SVI)) return '/app/svi/entreprise/informations';
+  if (newUser.roles.includes(UserRoles.COLLECTEUR_PRO)) return '/app/collecteur/entreprise/informations';
+  return '/app/circuit-court/entreprise/informations';
+}
+
 export async function inviteUser(newUser: User, me: User, entity?: Entity) {
-  let url = 'https://zacharie.beta.gouv.fr/app/connexion';
+  let url = `https://zacharie.beta.gouv.fr${getInvitationPath(newUser, entity)}`;
   let password = await prisma.password.findUnique({
     where: {
       user_id: newUser.id,
@@ -35,7 +48,7 @@ export async function inviteUser(newUser: User, me: User, entity?: Entity) {
   const invitationEmail = [
     `Bonjour,`,
     accountAlreadyExists
-      ? `${me.prenom} ${me.nom_de_famille} vous a ajouté à ${equipe} sur Zacharie. Vous pouvez y accéder avec votre compte existant en cliquant sur le lien suivant: ${url}.`
+      ? `${me.prenom} ${me.nom_de_famille} vous invite à rejoindre ${equipe}${entity ? ` (${entity.nom_d_usage})` : ''} sur Zacharie. Connectez-vous avec votre compte existant pour accepter ou refuser l'invitation en cliquant sur le lien suivant: ${url}.`
       : `Votre compte Zacharie a été créé, vous pouvez désormais accéder à l'application en cliquant sur le lien suivant: ${url}.`,
     `N’hésitez pas à nous contacter si besoin,`,
     `L’équipe Zacharie`,
@@ -44,7 +57,7 @@ export async function inviteUser(newUser: User, me: User, entity?: Entity) {
   await sendEmail({
     emails: [newUser.email],
     subject: accountAlreadyExists
-      ? `${me.prenom} ${me.nom_de_famille} vous a ajouté à ${equipe} sur Zacharie`
+      ? `${me.prenom} ${me.nom_de_famille} vous invite à rejoindre ${equipe} sur Zacharie`
       : `${me.prenom} ${me.nom_de_famille} vous a invité à rejoindre Zacharie`,
     text: invitationEmail,
   });
