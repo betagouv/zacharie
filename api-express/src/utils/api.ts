@@ -155,6 +155,8 @@ export async function getDedicatedEntityLinkedToApiKey(apiKey: ApiKey): Promise<
   if (apiKey.dedicated_to_entity_id !== entity.id) {
     return null;
   }
+  // une entité supprimée par l'admin ne donne plus accès à ses données via sa clé dédiée
+  if (entity.deleted_at) return null;
 
   return entity;
 }
