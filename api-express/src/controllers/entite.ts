@@ -33,7 +33,7 @@ import {
   sendEmail,
   updateOrCreateBrevoCompany,
 } from '~/third-parties/brevo';
-import { EntitiesById, entityAdminInclude } from '~/types/entity';
+import { EntitiesById, entityAdminInclude, type EntityWithUserRelations } from '~/types/entity';
 import { sanitize } from '~/utils/sanitize';
 import { z } from 'zod';
 import createUserId from '~/utils/createUserId';
@@ -83,11 +83,23 @@ router.get(
             type: { notIn: hiddenTypes },
             ...(user.isZacharieAdmin ? {} : { for_testing: false }),
           },
+          // seulement ce qu'affichent les listes « Cherchez un(e) autre … » : ni adresse, ni SIRET, ni responsable
+          select: {
+            id: true,
+            type: true,
+            nom_d_usage: true,
+            code_postal: true,
+            ville: true,
+          },
           orderBy: {
             nom_d_usage: 'asc',
           },
         })
-        .then((entities) => entities.map((entity) => ({ ...entity, EntityRelationsWithUsers: [] as any })));
+        .then((entities) =>
+          entities.map(
+            (entity) => ({ ...entity, EntityRelationsWithUsers: [] }) as unknown as EntityWithUserRelations
+          )
+        );
 
       // Entités dont j'ai le droit (relation validée) → relations complètes, PII des membres autorisée
       const authorizedEntities = await prisma.entity.findMany({

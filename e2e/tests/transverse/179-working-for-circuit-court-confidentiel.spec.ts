@@ -60,6 +60,15 @@ test.describe('un chasseur', () => {
     expect(all.CIRCUIT_COURT).toEqual({});
     expect(JSON.stringify(workingFor)).not.toContain(PARTICULIER_NOM);
 
+    // les entités listées n'exposent que ce qu'affichent les listes : nom, code postal, ville
+    const listed = Object.values(all).flatMap((byId) => Object.values(byId as Record<string, object>));
+    expect(listed.length).toBeGreaterThan(0);
+    for (const entity of listed) {
+      expect(Object.keys(entity).sort()).toEqual(
+        ['EntityRelationsWithUsers', 'code_postal', 'id', 'nom_d_usage', 'type', 'ville'].sort()
+      );
+    }
+
     // le particulier reste visible pour le chasseur qui l'a enregistré, dans ses partenaires
     const partenaires = await page.evaluate(
       (api) => fetch(`${api}/entite/partenaires`, { credentials: 'include' }).then((r) => r.json()),
