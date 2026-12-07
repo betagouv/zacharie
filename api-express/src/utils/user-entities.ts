@@ -11,6 +11,9 @@ export async function getUserCarcasseEntityIds(userId: User['id']): Promise<Arra
       owner_id: userId,
       relation: EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY,
       status: { in: [EntityRelationStatus.ADMIN, EntityRelationStatus.MEMBER] },
+      deleted_at: null,
+      // une entité supprimée par l'admin ne donne plus accès à ses carcasses
+      EntityRelatedWithUser: { deleted_at: null },
     },
     select: { entity_id: true },
   });
