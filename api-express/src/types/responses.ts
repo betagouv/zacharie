@@ -124,7 +124,7 @@ export interface EntitiesWorkingForResponse {
 export interface EtgParametresResponse {
   ok: boolean;
   data: {
-    entity: Entity | null;
+    entity: EntityForFiche | null;
   };
   error: string;
 }

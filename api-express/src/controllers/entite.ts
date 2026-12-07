@@ -121,7 +121,8 @@ router.get(
             },
           },
         },
-        include: {
+        select: {
+          ...entityFicheSelect,
           EntityRelationsWithUsers: {
             select: entityMembersRelationsSelect,
             // seulement les membres (et demandes d'accès) : un chasseur qui a seulement enregistré
@@ -336,7 +337,7 @@ router.post(
       res.status(200).send({
         ok: true,
         error: '',
-        data: { createdEntity: existingEntity, createdEntityRelation: relation },
+        data: { createdEntity: pickEntityFiche(existingEntity), createdEntityRelation: relation },
       });
       return;
     }
@@ -369,7 +370,11 @@ router.post(
 
     await linkBrevoCompanyToContact(createdEntity, user);
 
-    res.status(200).send({ ok: true, error: '', data: { createdEntity, createdEntityRelation } });
+    res.status(200).send({
+      ok: true,
+      error: '',
+      data: { createdEntity: pickEntityFiche(createdEntity), createdEntityRelation },
+    });
   })
 );
 
@@ -531,7 +536,7 @@ router.post(
       res.status(200).send({
         ok: true,
         error: '',
-        data: { createdEntity: existingEntity, createdEntityRelation },
+        data: { createdEntity: pickEntityFiche(existingEntity), createdEntityRelation },
       });
       return;
     }
@@ -570,7 +575,11 @@ router.post(
       text: `Un nouveau CCG a été pré-enregistré dans Zacharie\u00A0: ${createdEntity.nom_d_usage}`,
     });
 
-    res.status(200).send({ ok: true, error: '', data: { createdEntity, createdEntityRelation } });
+    res.status(200).send({
+      ok: true,
+      error: '',
+      data: { createdEntity: pickEntityFiche(createdEntity), createdEntityRelation },
+    });
   })
 );
 
@@ -603,7 +612,7 @@ router.get(
 
     res.status(200).send({
       ok: true,
-      data: { entity: relation.EntityRelatedWithUser },
+      data: { entity: pickEntityFiche(relation.EntityRelatedWithUser) },
       error: '',
     });
   })
@@ -668,7 +677,7 @@ router.put(
       },
     });
 
-    res.status(200).send({ ok: true, error: '', data: { entity: updatedEntity } });
+    res.status(200).send({ ok: true, error: '', data: { entity: pickEntityFiche(updatedEntity) } });
   })
 );
 
@@ -721,7 +730,7 @@ router.post(
         },
       });
 
-      res.status(200).send({ ok: true, error: '', data: { entity: updatedEntity } });
+      res.status(200).send({ ok: true, error: '', data: { entity: pickEntityFiche(updatedEntity) } });
     }
   )
 );
