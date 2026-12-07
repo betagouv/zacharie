@@ -259,6 +259,21 @@ describe('GET /entite/working-for', () => {
     expect(firstCallArgs.include).toBeUndefined();
   });
 
+  test('allEntities selects only the fields shown by the pickers (no address, SIRET, responsable)', async () => {
+    vi.mocked(prisma.entity.findMany).mockResolvedValue([] as any);
+
+    await authed(request(app).get('/entite/working-for')).expect(200);
+
+    const firstCallArgs = vi.mocked(prisma.entity.findMany).mock.calls[0][0] as any;
+    expect(firstCallArgs.select).toEqual({
+      id: true,
+      type: true,
+      nom_d_usage: true,
+      code_postal: true,
+      ville: true,
+    });
+  });
+
   test('platform admin sees for_testing entities (no for_testing filter)', async () => {
     vi.mocked(prisma.entity.findMany).mockResolvedValue([] as any);
 
