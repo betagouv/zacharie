@@ -12,8 +12,11 @@ type DsfrModalInstance = { disclose: () => void; conceal: () => void; isDisclose
 function getDsfrModal(id: string): DsfrModalInstance | null {
   const element = document.getElementById(id);
   if (!element) return null;
+  // Avant le chargement du script DSFR, `window.dsfr` est encore l'objet de configuration, pas une fonction.
   // @ts-expect-error: window.dsfr est posé par le script DSFR
-  const instance = window.dsfr?.(element);
+  const dsfr = window.dsfr;
+  if (typeof dsfr !== 'function') return null;
+  const instance = dsfr(element);
   return instance?.modal ?? null;
 }
 

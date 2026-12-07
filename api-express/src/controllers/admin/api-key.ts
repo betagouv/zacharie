@@ -13,6 +13,9 @@ import type {
 import slugify from 'slugify';
 import { z } from 'zod';
 
+// durée de validité du lien d'accès à la clé privée envoyé par mail
+const ACCESS_TOKEN_VALIDITY_MS = 7 * 24 * 60 * 60 * 1000;
+
 router.get(
   '/api-keys',
   catchErrors(
@@ -83,6 +86,7 @@ router.post(
         data: {
           access_token: accessToken,
           access_token_read_at: null,
+          access_token_expires_at: new Date(Date.now() + ACCESS_TOKEN_VALIDITY_MS),
         },
       });
       res.status(200).send({ ok: true, data: { apiKey: updatedApiKey }, error: '' });

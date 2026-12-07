@@ -133,6 +133,8 @@ describe('Role branching — périmètre en SQL brut', () => {
         owner_id: sviUser.id,
         relation: EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY,
         status: { in: [EntityRelationStatus.ADMIN, EntityRelationStatus.MEMBER] },
+        deleted_at: null,
+        EntityRelatedWithUser: { deleted_at: null },
       },
       select: { entity_id: true },
     });

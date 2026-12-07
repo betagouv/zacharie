@@ -33,7 +33,7 @@ import {
   sendEmail,
   updateOrCreateBrevoCompany,
 } from '~/third-parties/brevo';
-import { EntitiesById, entityAdminInclude } from '~/types/entity';
+import { EntitiesById, entityAdminInclude, type EntityWithUserRelations } from '~/types/entity';
 import { sanitize } from '~/utils/sanitize';
 import { z } from 'zod';
 import createUserId from '~/utils/createUserId';
@@ -48,6 +48,15 @@ import {
   MAX_ASSOCIATIONS_DE_CHASSE_ERROR,
 } from '~/utils/associations-de-chasse-limit';
 
+// les types circuit court dont le nom est aussi un rôle utilisateur
+const CIRCUIT_COURT_ENTITY_TYPES = [
+  EntityTypes.COMMERCE_DE_DETAIL,
+  EntityTypes.CANTINE_OU_RESTAURATION_COLLECTIVE,
+  EntityTypes.ASSOCIATION_CARITATIVE,
+  EntityTypes.REPAS_DE_CHASSE_OU_ASSOCIATIF,
+  EntityTypes.CIRCUIT_COURT,
+] as const;
+
 router.get(
   '/working-for',
   passport.authenticate('user', { session: false }),
@@ -59,18 +68,38 @@ router.get(
     ) => {
       const user = req.user!;
 
+      // les CCG et les particuliers (consommateurs finaux) ne sont jamais listés ;
+      // un type circuit court n'est listé que pour un compte activé de ce type, qui cherche son entreprise
+      const hiddenTypes: Array<EntityTypes> = [
+        EntityTypes.CCG,
+        EntityTypes.CONSOMMATEUR_FINAL,
+        ...CIRCUIT_COURT_ENTITY_TYPES.filter((type) => !(user.activated && user.roles.includes(type))),
+      ];
+
       const allEntities = await prisma.entity
         .findMany({
           where: {
             deleted_at: null,
-            type: { not: EntityTypes.CCG },
+            type: { notIn: hiddenTypes },
             ...(user.isZacharieAdmin ? {} : { for_testing: false }),
+          },
+          // seulement ce qu'affichent les listes « Cherchez un(e) autre … » : ni adresse, ni SIRET, ni responsable
+          select: {
+            id: true,
+            type: true,
+            nom_d_usage: true,
+            code_postal: true,
+            ville: true,
           },
           orderBy: {
             nom_d_usage: 'asc',
           },
         })
-        .then((entities) => entities.map((entity) => ({ ...entity, EntityRelationsWithUsers: [] as any })));
+        .then((entities) =>
+          entities.map(
+            (entity) => ({ ...entity, EntityRelationsWithUsers: [] }) as unknown as EntityWithUserRelations
+          )
+        );
 
       // Entités dont j'ai le droit (relation validée) → relations complètes, PII des membres autorisée
       const authorizedEntities = await prisma.entity.findMany({

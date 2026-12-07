@@ -11,9 +11,12 @@ export type SyncRejectedErrorMessage =
   | "Seul l'auteur de la demande peut l'annuler"
   | 'Type de demande inconnu'
   | "Vous ne pouvez déclarer comme ajoutée qu'une carcasse que vous avez créée"
+  | 'Seul le détenteur actuel de la carcasse peut corriger son numéro'
+  | "Le numéro d'une carcasse inspectée par le SVI ne peut plus être corrigé"
   | 'Seul un examinateur initial peut créer une fiche'
   | 'Vous ne pouvez pas supprimer cette fiche'
   | 'Vous ne pouvez pas supprimer cette carcasse'
+  | 'Vous ne pouvez pas modifier cette carcasse'
   | 'Cette entité a été supprimée, choisissez-en une autre'
   | 'Version obsolète';
 

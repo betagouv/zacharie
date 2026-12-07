@@ -10,6 +10,10 @@ import API from '@app/services/api';
 import { useLocation } from 'react-router';
 import { getUserOnboardingRoute } from '@app/utils/user-onboarded.client';
 import { disconnect } from '@app/utils/disconnect';
+import { hasUnsyncedData } from '@app/utils/has-unsynced-data';
+import useZustandStore from '@app/zustand/store';
+import { createModal } from '@app/components/Modal';
+import { matomoClickId } from '@app/services/matomo';
 
 const environment = import.meta.env.VITE_ENV || 'development';
 
@@ -33,6 +37,16 @@ export default function RootDisplay({
   const user = useMostFreshUser('RootDisplay ' + id);
   const isOnline = useIsOnline();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const unsyncedLogoutModal = useRef(
+    createModal({ id: `deconnexion-donnees-non-envoyees-${id}`, isOpenedByDefault: false })
+  ).current;
+
+  async function logout() {
+    setIsLoggingOut(true);
+    await API.post({ path: '/user/logout' });
+    await disconnect({ reason: 'logout' });
+    setIsLoggingOut(false);
+  }
 
   const RenderedSearchInput = useRef(SearchInput).current;
 
@@ -49,10 +63,13 @@ export default function RootDisplay({
       iconId: 'ri-logout-box-line',
       buttonProps: {
         onClick: async () => {
-          setIsLoggingOut(true);
-          await API.post({ path: '/user/logout' });
-          await disconnect({ reason: 'logout' });
-          setIsLoggingOut(false);
+          if (isLoggingOut) return;
+          // la déconnexion vide le stockage local : on prévient s'il reste des modifications non envoyées
+          if (hasUnsyncedData(useZustandStore.getState())) {
+            unsyncedLogoutModal.open();
+            return;
+          }
+          await logout();
         },
       },
       text: isLoggingOut ? 'Déconnexion en cours...' : 'Déconnexion',
@@ -142,6 +159,34 @@ export default function RootDisplay({
         serviceTagline="Garantir des viandes de gibier sauvage saines et sûres"
         serviceTitle={<>Zacharie</>}
       />
+      {user && (
+        <unsyncedLogoutModal.Component
+          title="Des modifications ne sont pas encore envoyées"
+          buttons={[
+            {
+              children: 'Annuler',
+              priority: 'secondary',
+              doClosesModal: true,
+              nativeButtonProps: matomoClickId('deconnexion-annuler-donnees-non-envoyees'),
+            },
+            {
+              children: 'Se déconnecter quand même',
+              doClosesModal: true,
+              onClick: logout,
+              nativeButtonProps: matomoClickId('deconnexion-forcer-donnees-non-envoyees'),
+            },
+          ]}
+        >
+          <p>
+            Des modifications ne sont pas encore envoyées au serveur. Si vous vous déconnectez maintenant,
+            elles seront perdues.
+          </p>
+          <p>
+            Cliquez sur « Annuler » et attendez quelques instants avec une connexion internet : les
+            modifications seront envoyées automatiquement. Vous pourrez ensuite vous déconnecter.
+          </p>
+        </unsyncedLogoutModal.Component>
+      )}
       {children}
       <Footer
         accessibility="partially compliant"

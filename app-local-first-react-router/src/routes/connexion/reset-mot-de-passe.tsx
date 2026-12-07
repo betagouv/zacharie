@@ -12,6 +12,7 @@ import { capture } from '@app/services/sentry';
 import useUser from '@app/zustand/user';
 import useZustandStore from '@app/zustand/store';
 import API from '@app/services/api';
+import { clearPreviousSessionLocalState } from '@app/utils/disconnect';
 
 export default function ResetMotDePasse() {
   const [searchParams] = useSearchParams();
@@ -63,6 +64,7 @@ export default function ResetMotDePasse() {
       window.scrollTo(0, 0);
     }
     if (response.ok && response.data?.user?.id) {
+      await clearPreviousSessionLocalState('connexion');
       const user = response.data.user as User;
       useUser.setState({ user });
       useZustandStore.setState((state) => ({

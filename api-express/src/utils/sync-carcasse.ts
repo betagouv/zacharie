@@ -23,6 +23,7 @@ import { carcasseHasResultatTrichineNegatif, TRICHINE_ESPECE_CONCERNEE } from '~
 import { isStaleWrite, nextVersion } from '~/utils/sync-version';
 import { isAllowedPremierDetenteurUserId } from '~/utils/premier-detenteur-user-id';
 import { capture } from '~/third-parties/sentry';
+import { isCarcasseFrozenBySvi } from '~/utils/is-carcasse-frozen-by-svi';
 
 export interface SaveCarcasseResult {
   savedCarcasse: Carcasse;
@@ -102,6 +103,16 @@ export async function syncCarcasse(
     if (!(await scope.canWriteCarcasse(existingCarcasse.zacharie_carcasse_id))) {
       throw new SyncRejectedError("Vous n'avez pas accès à cette carcasse");
     }
+  } else if (!(await scope.canWriteFei(existingFei))) {
+    throw new SyncRejectedError("Vous n'avez pas accès à cette fiche");
+  }
+  // Le commerce de détail ne fait que consulter les carcasses qu'on lui livre : son application
+  // n'écrit jamais une carcasse. Destinataire de la carcasse, il passerait sinon les droits du
+  // détenteur en cours (transmission, refus, statut).
+  if (user.roles.includes(UserRoles.COMMERCE_DE_DETAIL)) {
+    throw new SyncRejectedError('Vous ne pouvez pas modifier cette carcasse');
+  }
+  if (existingCarcasse) {
     // Version périmée : on ne l'écrit pas, et on touche `updated_at` pour que le prochain delta du
     // client (/carcasse, fondé sur `carcasse.updated_at`) lui apporte la version à jour.
     if (isStaleWrite(existingCarcasse, body.version, user)) {
@@ -111,8 +122,6 @@ export async function syncCarcasse(
       });
       throw new SyncRejectedError('Version obsolète');
     }
-  } else if (!(await scope.canWriteFei(existingFei))) {
-    throw new SyncRejectedError("Vous n'avez pas accès à cette fiche");
   }
 
   const isJustCreated = !existingCarcasse;
@@ -285,7 +294,11 @@ export async function syncCarcasse(
     return !value || value === existingCarcasse![field] || scope.entityIds.includes(value);
   }
 
-  if (canWriteIdentity && body.hasOwnProperty(Prisma.CarcasseScalarFieldEnum.numero_bracelet)) {
+  if (
+    canWriteIdentity &&
+    !isCarcasseFrozenBySvi(existingCarcasse) &&
+    body.hasOwnProperty(Prisma.CarcasseScalarFieldEnum.numero_bracelet)
+  ) {
     nextCarcasse.numero_bracelet = body.numero_bracelet;
   }
   if (canWriteIdentity && body.hasOwnProperty(Prisma.CarcasseScalarFieldEnum.heure_evisceration)) {
@@ -882,14 +895,7 @@ function ensureCanTransmitRelation(
 // (les carcasses sont synchronisées avant les demandes : l'annulation de la demande arrive après).
 // Une carcasse créée et annulée avant sa première synchro n'a pas encore de demande côté serveur.
 async function canCreatorCancelCarcasse(carcasse: Carcasse, isJustCreated: boolean, user: User) {
-  if (
-    carcasse.svi_ipm1_signed_at ||
-    carcasse.svi_ipm2_signed_at ||
-    carcasse.svi_closed_at ||
-    carcasse.svi_automatic_closed_at
-  ) {
-    return false;
-  }
+  if (isCarcasseFrozenBySvi(carcasse)) return false;
   if (isJustCreated) return true;
   const pendingRequests = await prisma.carcasseModificationRequest.count({
     where: {

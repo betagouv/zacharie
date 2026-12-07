@@ -32,6 +32,8 @@ export const entityAdminInclude = {
           code_postal: true,
           ville: true,
           roles: true,
+          // lu par RelationEntityUser pour afficher « En attente de validation »
+          activated: true,
         },
       },
     },

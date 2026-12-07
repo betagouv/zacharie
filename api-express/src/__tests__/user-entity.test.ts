@@ -600,20 +600,20 @@ describe('POST /user-entity/', () => {
         expect(sendEmail).not.toHaveBeenCalled();
       });
 
-      test('un chasseur déjà rattaché à 5 associations (demandes en attente comprises) ne peut pas en rejoindre une 6e', async () => {
+      test('un chasseur déjà rattaché à 10 associations (demandes en attente comprises) ne peut pas en rejoindre une 11e', async () => {
         mockAssociation({ hasMembers: true });
-        vi.mocked(prisma.entityAndUserRelations.count).mockResolvedValueOnce(5);
+        vi.mocked(prisma.entityAndUserRelations.count).mockResolvedValueOnce(10);
 
         const res = await joinRequest();
 
         expect(res.status).toBe(409);
-        expect(res.body.error).toBe('Vous ne pouvez pas être rattaché à plus de 5 associations de chasse.');
+        expect(res.body.error).toBe('Vous ne pouvez pas être rattaché à plus de 10 associations de chasse.');
         expect(prisma.entityAndUserRelations.create).not.toHaveBeenCalled();
       });
 
-      test('un chasseur rattaché à 4 associations peut en rejoindre une 5e', async () => {
+      test('un chasseur rattaché à 9 associations peut en rejoindre une 10e', async () => {
         mockAssociation({ hasMembers: true });
-        vi.mocked(prisma.entityAndUserRelations.count).mockResolvedValueOnce(4);
+        vi.mocked(prisma.entityAndUserRelations.count).mockResolvedValueOnce(9);
 
         const res = await joinRequest();
 

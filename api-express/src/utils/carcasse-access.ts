@@ -53,6 +53,15 @@ export async function getCarcasseAccessWhere(
   return null;
 }
 
+// Périmètre de l'API v1 au nom d'un utilisateur (routes /user et webhooks) : l'approbation d'un
+// utilisateur n'ouvre les carcasses d'une entité que s'il en est ADMIN, comme l'approbation au nom
+// d'une entité. Un MEMBER ne partage que ses propres carcasses (colonnes *_user_id).
+export async function getCarcasseAccessWhereForApiUser(
+  user: User
+): Promise<Prisma.CarcasseWhereInput | null> {
+  return getCarcasseAccessWhere(user, await getUserCarcasseEntityIds(user.id, { adminOnly: true }));
+}
+
 const INTERMEDIAIRE_SCOPE_ROLES: Array<UserRoles> = [
   UserRoles.ETG,
   UserRoles.COLLECTEUR_PRO,
