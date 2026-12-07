@@ -22,14 +22,22 @@ router.get(
         .send({ ok: false, data: null, error: 'Le lien est invalide. Veuillez nous contacter.' });
       return;
     }
-    if (apiKey.access_token_read_at) {
+    // Le lien ne sert qu'une fois : la mise à jour conditionnelle garantit qu'une seule requête
+    // le consomme, même si deux requêtes arrivent en même temps.
+    const now = new Date();
+    const { count } = await prisma.apiKey.updateMany({
+      where: {
+        id: apiKey.id,
+        access_token: access_token,
+        access_token_read_at: null,
+        access_token_expires_at: { gt: now },
+      },
+      data: { access_token_read_at: now },
+    });
+    if (count !== 1) {
       res.status(400).send({ ok: false, data: null, error: 'Le lien est expiré. Veuillez nous contacter.' });
       return;
     }
-    await prisma.apiKey.update({
-      where: { id: apiKey.id },
-      data: { access_token_read_at: new Date() },
-    });
     res.status(200).send({
       ok: true,
       data: { api_key: apiKey.private_key, context_creation: apiKey.slug_for_context },

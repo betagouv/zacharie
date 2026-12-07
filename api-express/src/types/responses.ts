@@ -52,7 +52,12 @@ export interface UserConnexionResponse {
       ApiKeyApprovalByUserOrEntity & {
         ApiKey: Omit<
           ApiKey,
-          'private_key' | 'public_key' | 'access_token' | 'access_token_read_at' | 'slug_for_context'
+          | 'private_key'
+          | 'public_key'
+          | 'access_token'
+          | 'access_token_read_at'
+          | 'access_token_expires_at'
+          | 'slug_for_context'
         >;
       }
     >;
