@@ -243,7 +243,7 @@ router.get(
   '/',
   apiRateLimit,
   passport.authenticate('apiKey', { session: false }),
-  checkApiKeyIsValidMiddleware([ApiKeyScope.FEI_READ_FOR_ENTITY, ApiKeyScope.FEI_READ_FOR_USER]),
+  checkApiKeyIsValidMiddleware([ApiKeyScope.FEI_READ_FOR_ENTITY]),
   catchErrors(
     async (req: RequestWithApiKey, res: express.Response<FeiGetForApi>, next: express.NextFunction) => {
       const querySchema = z.object({
