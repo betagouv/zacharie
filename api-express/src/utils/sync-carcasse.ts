@@ -23,7 +23,7 @@ import { carcasseHasResultatTrichineNegatif, TRICHINE_ESPECE_CONCERNEE } from '~
 import { isStaleWrite, nextVersion } from '~/utils/sync-version';
 import { isAllowedPremierDetenteurUserId } from '~/utils/premier-detenteur-user-id';
 import { capture } from '~/third-parties/sentry';
-import { isFrozenBySvi } from '~/utils/sync-carcasse-modification-request';
+import { isCarcasseFrozenBySvi } from '~/utils/is-carcasse-frozen-by-svi';
 
 export interface SaveCarcasseResult {
   savedCarcasse: Carcasse;
@@ -294,10 +294,9 @@ export async function syncCarcasse(
     return !value || value === existingCarcasse![field] || scope.entityIds.includes(value);
   }
 
-  // Le numéro d'une carcasse inspectée par le SVI est figé : un certificat a pu être émis avec.
   if (
     canWriteIdentity &&
-    !isFrozenBySvi(existingCarcasse) &&
+    !isCarcasseFrozenBySvi(existingCarcasse) &&
     body.hasOwnProperty(Prisma.CarcasseScalarFieldEnum.numero_bracelet)
   ) {
     nextCarcasse.numero_bracelet = body.numero_bracelet;
@@ -896,14 +895,7 @@ function ensureCanTransmitRelation(
 // (les carcasses sont synchronisées avant les demandes : l'annulation de la demande arrive après).
 // Une carcasse créée et annulée avant sa première synchro n'a pas encore de demande côté serveur.
 async function canCreatorCancelCarcasse(carcasse: Carcasse, isJustCreated: boolean, user: User) {
-  if (
-    carcasse.svi_ipm1_signed_at ||
-    carcasse.svi_ipm2_signed_at ||
-    carcasse.svi_closed_at ||
-    carcasse.svi_automatic_closed_at
-  ) {
-    return false;
-  }
+  if (isCarcasseFrozenBySvi(carcasse)) return false;
   if (isJustCreated) return true;
   const pendingRequests = await prisma.carcasseModificationRequest.count({
     where: {

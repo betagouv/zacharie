@@ -16,7 +16,7 @@ import useUser from '@app/zustand/user';
 import { getPendingModifRequest } from '@app/utils/modif-requests';
 
 // Une carcasse déjà inspectée par le SVI n'est plus modifiable par une demande : un certificat a pu
-// être émis dessus. Même règle que côté serveur (isCarcasseFrozenBySvi).
+// être émis dessus. Même règle que côté serveur (`api-express/src/utils/is-carcasse-frozen-by-svi.ts`).
 function isFrozenBySvi(carcasse: Carcasse) {
   return !!(
     carcasse.svi_ipm1_signed_at ||

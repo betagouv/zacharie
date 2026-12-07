@@ -3,7 +3,6 @@ import {
   CarcasseModificationRequestStatus,
   CarcasseModificationRequestType,
   Prisma,
-  type Carcasse,
   type CarcasseModificationRequest,
   type User,
 } from '@prisma/client';
@@ -13,13 +12,9 @@ import type { SyncScope } from '~/utils/sync-scope';
 import dayjs from 'dayjs';
 import { SyncRejectedError } from '~/utils/sync-errors';
 import { nextVersion } from '~/utils/sync-version';
+import { isCarcasseFrozenBySvi } from '~/utils/is-carcasse-frozen-by-svi';
 
 const FRONTEND_URL = 'https://zacharie.beta.gouv.fr';
-
-type SviFreezeFields = Pick<
-  Carcasse,
-  'svi_ipm1_signed_at' | 'svi_ipm2_signed_at' | 'svi_closed_at' | 'svi_automatic_closed_at'
->;
 
 export type SyncModifRequestResult = {
   saved: CarcasseModificationRequest;
@@ -109,7 +104,7 @@ export async function syncCarcasseModifRequest(
       ) {
         throw new SyncRejectedError('Seul le détenteur actuel de la carcasse peut corriger son numéro');
       }
-      if (isFrozenBySvi(carcasse)) {
+      if (isCarcasseFrozenBySvi(carcasse)) {
         throw new SyncRejectedError(
           "Le numéro d'une carcasse inspectée par le SVI ne peut plus être corrigé"
         );
@@ -227,19 +222,9 @@ export async function syncCarcasseModifRequest(
   };
 }
 
-// Une carcasse déjà inspectée par le SVI n'est plus ni supprimable ni renommable : un certificat a
-// pu être émis dessus, avec le numéro de marquage figé dedans. La demande étant indicative, on se
-// contente alors d'enregistrer la décision de l'examinateur sans toucher à la carcasse.
-export function isFrozenBySvi(carcasse: SviFreezeFields): boolean {
-  return !!(
-    carcasse.svi_ipm1_signed_at ||
-    carcasse.svi_ipm2_signed_at ||
-    carcasse.svi_closed_at ||
-    carcasse.svi_automatic_closed_at
-  );
-}
-
-async function isCarcasseFrozenBySvi(zacharieCarcasseId: string): Promise<boolean> {
+// La demande étant indicative, sur une carcasse figée par le SVI on se contente d'enregistrer la
+// décision de l'examinateur sans toucher à la carcasse.
+async function isStoredCarcasseFrozenBySvi(zacharieCarcasseId: string): Promise<boolean> {
   const carcasse = await prisma.carcasse.findUnique({
     where: { zacharie_carcasse_id: zacharieCarcasseId },
     select: {
@@ -250,7 +235,7 @@ async function isCarcasseFrozenBySvi(zacharieCarcasseId: string): Promise<boolea
     },
   });
   if (!carcasse) return true;
-  return isFrozenBySvi(carcasse);
+  return isCarcasseFrozenBySvi(carcasse);
 }
 
 /**
@@ -282,7 +267,7 @@ export async function runCarcasseModifRequestSideEffects(
     // The requester cancelled their own request. On défait ce que la demande avait appliqué :
     // NEW_CARCASSE → la carcasse n'existait que pour cette demande, on la supprime ; RENAME → on
     // rétablit le numéro d'origine. Rien de tout ça si le SVI est déjà passé dessus.
-    if (await isCarcasseFrozenBySvi(saved.zacharie_carcasse_id)) return;
+    if (await isStoredCarcasseFrozenBySvi(saved.zacharie_carcasse_id)) return;
     if (saved.type === CarcasseModificationRequestType.NEW_CARCASSE) {
       await prisma.carcasse.update({
         where: { zacharie_carcasse_id: saved.zacharie_carcasse_id },
@@ -320,7 +305,7 @@ export async function runCarcasseModifRequestSideEffects(
     // Un refus de renommage ne rétablit pas l'ancien numéro : c'est l'intermédiaire qui a la
     // carcasse sous les yeux. Le désaccord est enregistré dans l'historique et notifié.
     if (saved.type === CarcasseModificationRequestType.NEW_CARCASSE) {
-      if (!(await isCarcasseFrozenBySvi(saved.zacharie_carcasse_id))) {
+      if (!(await isStoredCarcasseFrozenBySvi(saved.zacharie_carcasse_id))) {
         await prisma.carcasse.update({
           where: { zacharie_carcasse_id: saved.zacharie_carcasse_id },
           data: { deleted_at: new Date(), ...nextVersion(user.id) },
