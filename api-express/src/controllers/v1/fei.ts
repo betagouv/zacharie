@@ -14,7 +14,7 @@ import {
   getRequestedUser,
   mapFeiForApi,
 } from '~/utils/api';
-import { getCarcasseAccessWhere, getCarcasseAccessWhereForEntity } from '~/utils/carcasse-access';
+import { getCarcasseAccessWhereForApiUser, getCarcasseAccessWhereForEntity } from '~/utils/carcasse-access';
 import dayjs from 'dayjs';
 import utc from 'dayjs/plugin/utc';
 import { feiForApiSelect } from '~/types/fei';
@@ -152,7 +152,7 @@ router.get(
         return next(new Error(error));
       }
 
-      const accessWhere = await getCarcasseAccessWhere(user!);
+      const accessWhere = await getCarcasseAccessWhereForApiUser(user!);
       if (!accessWhere) {
         res.status(403);
         return next(new Error(`Votre rôle ne permet pas d'accéder à des fiches. ${CONTACT_SUFFIX}`));
@@ -200,7 +200,7 @@ router.get(
         return next(new Error(error));
       }
 
-      const accessWhere = await getCarcasseAccessWhere(user!);
+      const accessWhere = await getCarcasseAccessWhereForApiUser(user!);
       if (!accessWhere) {
         res.status(403);
         return next(new Error(`Votre rôle ne permet pas d'accéder à des fiches. ${CONTACT_SUFFIX}`));

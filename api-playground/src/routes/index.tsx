@@ -204,7 +204,8 @@ function Etape1({ defaultEmail, disabled }: { defaultEmail: string; disabled: bo
           >
             {status}
           </span>{' '}
-          {call?.json?.data?.habilitePourExamenInitial ? (
+          {/* l'API ne renvoie l'habilitation qu'une fois l'accès approuvé */}
+          {status !== 'APPROVED' ? null : call?.json?.data?.habilitePourExamenInitial ? (
             <span className="fr-badge fr-badge--success">Habilité à l'examen initial</span>
           ) : (
             <span className="fr-badge fr-badge--warning">Pas habilité à l'examen initial</span>
