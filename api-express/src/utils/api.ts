@@ -175,7 +175,8 @@ export async function getRequestedUser(
     },
   });
 
-  if (!user) {
+  // un utilisateur supprimé ne partage plus ses données, même s'il avait approuvé l'accès avant
+  if (!user || user.deleted_at) {
     return {
       error: `Votre clé n'est pas autorisée à accéder à des données de cet utilisateur par cette requête. Si vous pensez que c'est une erreur, veuillez contacter le support via le formulaire de contact https://zacharie.beta.gouv.fr/contact.`,
     };
