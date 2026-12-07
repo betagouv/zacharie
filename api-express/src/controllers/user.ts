@@ -35,7 +35,7 @@ import type {
   UserPartenaireResponse,
   UserEntityResponse,
 } from '~/types/responses';
-import { entityAdminInclude, type EntityWithUserRelation } from '~/types/entity';
+import { entityFicheSelect, entityMembersRelationsSelect, type EntityWithUserRelation } from '~/types/entity';
 import {
   EntityRelationType,
   EntityTypes,
@@ -1449,9 +1449,10 @@ router.get(
           },
         },
       },
-      include: {
+      select: {
+        ...entityFicheSelect,
         EntityRelationsWithUsers: {
-          ...entityAdminInclude.EntityRelationsWithUsers,
+          select: entityMembersRelationsSelect,
           where: {
             relation: EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY,
             deleted_at: null,
@@ -1509,21 +1510,20 @@ router.get(
             // l'appartenance à une fédération ne sert qu'au tableau de bord, pas à la circulation des carcasses
             EntityRelatedWithUser: { type: { notIn: FEDERATION_ENTITY_TYPES } },
           },
-          include: {
-            EntityRelatedWithUser: true,
+          select: {
+            status: true,
+            EntityRelatedWithUser: { select: { ...entityFicheSelect, etg_linked_to_svi_id: true } },
           },
           orderBy: {
             updated_at: 'desc',
           },
         })
         .then((entityRelations) =>
-          entityRelations.map(
-            (rel): EntityWithUserRelation => ({
-              ...rel.EntityRelatedWithUser,
-              relation: EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY,
-              relationStatus: rel.status,
-            })
-          )
+          entityRelations.map((rel) => ({
+            ...rel.EntityRelatedWithUser,
+            relation: EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY,
+            relationStatus: rel.status,
+          }))
         );
 
       const svisICanTransmitCarcassesTo = !user.roles.includes(UserRoles.ETG)
@@ -1539,6 +1539,7 @@ router.get(
                 },
                 deleted_at: null,
               },
+              select: entityFicheSelect,
             })
             .then((entities) =>
               entities.map(
@@ -1557,8 +1558,8 @@ router.get(
             relation: EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY,
             deleted_at: null,
           },
-          include: {
-            EntityRelatedWithUser: true,
+          select: {
+            EntityRelatedWithUser: { select: entityFicheSelect },
           },
           orderBy: {
             updated_at: 'desc',
@@ -1603,6 +1604,7 @@ router.get(
               ],
             },
           },
+          select: entityFicheSelect,
           orderBy: {
             updated_at: 'desc',
           },
@@ -1638,8 +1640,11 @@ router.get(
         detenteursInitiaux.unshift(user);
       }
 
+      const myEntities: Array<EntityWithUserRelation> = entitiesICanHandleCarcassOnBehalf.map(
+        ({ etg_linked_to_svi_id, ...entity }) => entity
+      );
       const allEntities = [
-        ...entitiesICanHandleCarcassOnBehalf,
+        ...myEntities,
         ...entitiesICanTransmitCarcasseTo,
         ...svisICanTransmitCarcassesTo,
         ...allOtherEntities.map((entity) => ({ ...entity, relation: EntityRelationType.NONE })),
@@ -1647,7 +1652,7 @@ router.get(
 
       const ccgs = entitiesICanTransmitCarcasseTo.filter((entity) => entity.type === EntityTypes.CCG);
 
-      const associationsDeChasse = entitiesICanHandleCarcassOnBehalf.filter(
+      const associationsDeChasse = myEntities.filter(
         (entity) => entity.type === EntityTypes.PREMIER_DETENTEUR
       );
 
@@ -1682,8 +1687,7 @@ router.get(
           collecteursPro: collecteursPro satisfies Array<EntityWithUserRelation>,
           etgs: etgs satisfies Array<EntityWithUserRelation>,
           svis: svis satisfies Array<EntityWithUserRelation>,
-          entitiesICanHandleCarcassOnBehalf:
-            entitiesICanHandleCarcassOnBehalf satisfies Array<EntityWithUserRelation>,
+          entitiesICanHandleCarcassOnBehalf: myEntities satisfies Array<EntityWithUserRelation>,
           circuitCourt: circuitCourt satisfies Array<EntityWithUserRelation>,
         },
         error: '',

@@ -33,7 +33,14 @@ import {
   sendEmail,
   updateOrCreateBrevoCompany,
 } from '~/third-parties/brevo';
-import { EntitiesById, entityAdminInclude, type EntityWithUserRelations } from '~/types/entity';
+import {
+  EntitiesById,
+  entityAdminInclude,
+  entityFicheSelect,
+  entityMembersRelationsSelect,
+  pickEntityFiche,
+  type EntityWithUserRelations,
+} from '~/types/entity';
 import { sanitize } from '~/utils/sanitize';
 import { z } from 'zod';
 import createUserId from '~/utils/createUserId';
@@ -116,9 +123,15 @@ router.get(
         },
         include: {
           EntityRelationsWithUsers: {
-            ...entityAdminInclude.EntityRelationsWithUsers,
+            select: entityMembersRelationsSelect,
+            // seulement les membres (et demandes d'accès) : un chasseur qui a seulement enregistré
+            // l'entité comme destinataire (CAN_TRANSMIT) n'en fait pas partie.
             // les admins Zacharie rattachés à une entité (support, tests) n'apparaissent pas parmi ses membres
-            where: { OR: [{ owner_id: user.id }, { UserRelatedWithEntity: { isZacharieAdmin: false } }] },
+            where: {
+              relation: EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY,
+              deleted_at: null,
+              OR: [{ owner_id: user.id }, { UserRelatedWithEntity: { isZacharieAdmin: false } }],
+            },
           },
         },
         orderBy: {
@@ -139,7 +152,9 @@ router.get(
             },
           },
         },
-        include: {
+        // demande pas encore acceptée : l'entité telle qu'affichée sur une fiche, sans son responsable
+        select: {
+          ...entityFicheSelect,
           EntityRelationsWithUsers: {
             where: { owner_id: user.id },
             select: {
@@ -150,13 +165,16 @@ router.get(
               entity_id: true,
             },
           },
-        } as unknown as typeof entityAdminInclude,
+        },
         orderBy: {
           nom_d_usage: 'asc',
         },
       });
 
-      const entitiesUserCanHandleOnBehalf = [...authorizedEntities, ...pendingEntities];
+      const entitiesUserCanHandleOnBehalf = [
+        ...authorizedEntities,
+        ...pendingEntities,
+      ] as unknown as Array<EntityWithUserRelations>;
 
       const allEntitiesByTypeAndId = sortEntitiesByTypeAndId(allEntities);
       const userEntitiesByTypeAndId = sortEntitiesRelationsByTypeAndId(entitiesUserCanHandleOnBehalf);
@@ -416,7 +434,9 @@ router.post(
             ].join('\n\n'),
           });
         }
-        res.status(200).send({ ok: true, error: '', data: { entity: existingEntity, relation } });
+        res
+          .status(200)
+          .send({ ok: true, error: '', data: { entity: pickEntityFiche(existingEntity), relation } });
         return;
       }
 
@@ -436,9 +456,11 @@ router.post(
         },
       });
 
-      res
-        .status(200)
-        .send({ ok: true, error: '', data: { entity: created.entity, relation: createdEntityRelation } });
+      res.status(200).send({
+        ok: true,
+        error: '',
+        data: { entity: pickEntityFiche(created.entity), relation: createdEntityRelation },
+      });
     }
   )
 );

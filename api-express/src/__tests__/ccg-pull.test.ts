@@ -189,3 +189,39 @@ describe('GET /carcasse — propriétaire de CCG', () => {
     expect(res.body.data.ccgEntityIds).toEqual([]);
   });
 });
+
+describe('GET /carcasse — contacts et entités renvoyés', () => {
+  test('pas le vétérinaire SVI (svi_user_id), et les entités sans responsable ni codes internes', async () => {
+    const carcasseInspectee = {
+      ...ccgCarcasse,
+      premier_detenteur_depot_entity_id: null as string | null,
+      svi_user_id: 'user-veterinaire',
+      svi_ipm1_user_id: 'user-veterinaire',
+      svi_ipm2_user_id: 'user-veterinaire',
+      examinateur_initial_user_id: 'user-chasseur',
+    };
+    vi.mocked(prisma.$queryRaw).mockResolvedValueOnce([{ zacharie_carcasse_id: 'FEI-1_B1' }] as any);
+    vi.mocked(prisma.carcasse.findMany)
+      .mockResolvedValueOnce([carcasseInspectee]) // relecture de la page
+      .mockResolvedValueOnce([{ zacharie_carcasse_id: 'FEI-1_B1' }] as any); // périmètre du rôle
+
+    const res = await request(app)
+      .get('/carcasse?after=0&limit=100&withDeleted=true')
+      .set('x-test-user', JSON.stringify(chasseurUser));
+
+    expect(res.status).toBe(200);
+    const userQuery = vi.mocked(prisma.user.findMany).mock.calls[0][0] as any;
+    expect(userQuery.where.id.in).toContain('user-chasseur');
+    expect(userQuery.where.id.in).not.toContain('user-veterinaire');
+    // ni adresse postale, ni formation des autres utilisateurs
+    expect(userQuery.select.addresse_ligne_1).toBeUndefined();
+    expect(userQuery.select.addresse_ligne_2).toBeUndefined();
+    expect(userQuery.select.est_forme_a_l_examen_initial).toBeUndefined();
+    const entityQuery = vi.mocked(prisma.entity.findMany).mock.calls[0][0] as any;
+    expect(entityQuery.where.id.in).toContain('etg-autre');
+    expect(entityQuery.select.nom_d_usage).toBe(true);
+    for (const field of ['nom_prenom_responsable', 'brevo_id', 'code_trichine', 'etg_linked_to_svi_id']) {
+      expect(entityQuery.select[field]).toBeUndefined();
+    }
+  });
+});

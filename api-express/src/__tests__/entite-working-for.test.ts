@@ -164,8 +164,8 @@ describe('GET /entite/working-for', () => {
     // The pending query must NOT include member PII — only the caller's own relation.
     const pendingCallArgs = vi.mocked(prisma.entity.findMany).mock.calls[2][0] as any;
     expect(pendingCallArgs.where.EntityRelationsWithUsers.some.status).toBe(EntityRelationStatus.REQUESTED);
-    expect(pendingCallArgs.include.EntityRelationsWithUsers.where.owner_id).toBe(requestingUser.id);
-    expect(pendingCallArgs.include.EntityRelationsWithUsers.select.UserRelatedWithEntity).toBeUndefined();
+    expect(pendingCallArgs.select.EntityRelationsWithUsers.where.owner_id).toBe(requestingUser.id);
+    expect(pendingCallArgs.select.EntityRelationsWithUsers.select.UserRelatedWithEntity).toBeUndefined();
 
     // The entity is still listed (so the chasseur sees "demande en attente") but with no leaked PII.
     const userByType = res.body.data.userEntitiesByTypeAndId;
@@ -186,6 +186,38 @@ describe('GET /entite/working-for', () => {
     });
     // Validated side carries the full admin include (member PII) — gated by status, not by `activated`.
     expect(authorizedCallArgs.include.EntityRelationsWithUsers.select.UserRelatedWithEntity).toBeDefined();
+  });
+
+  test('authorized query lists only members (CAN_HANDLE), not chasseurs who only transmit to the entity', async () => {
+    vi.mocked(prisma.entity.findMany).mockResolvedValue([] as any);
+
+    await authed(request(app).get('/entite/working-for')).expect(200);
+
+    const authorizedCallArgs = vi.mocked(prisma.entity.findMany).mock.calls[1][0] as any;
+    const relationsArgs = authorizedCallArgs.include.EntityRelationsWithUsers;
+    expect(relationsArgs.where.relation).toBe(EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY);
+    expect(relationsArgs.where.deleted_at).toBeNull();
+    // seulement ce qu'affiche la liste des utilisateurs : ni code postal, ni ville, ni rôles
+    expect(relationsArgs.select.UserRelatedWithEntity.select).toEqual({
+      id: true,
+      email: true,
+      nom_de_famille: true,
+      prenom: true,
+      activated: true,
+    });
+  });
+
+  test('pending entities are sent without their responsable nor internal codes', async () => {
+    vi.mocked(prisma.entity.findMany).mockResolvedValue([] as any);
+
+    await authed(request(app).get('/entite/working-for')).expect(200);
+
+    const pendingCallArgs = vi.mocked(prisma.entity.findMany).mock.calls[2][0] as any;
+    expect(pendingCallArgs.include).toBeUndefined();
+    expect(pendingCallArgs.select.nom_d_usage).toBe(true);
+    for (const field of ['nom_prenom_responsable', 'brevo_id', 'code_trichine', 'for_testing']) {
+      expect(pendingCallArgs.select[field]).toBeUndefined();
+    }
   });
 
   const CIRCUIT_COURT_TYPES = [
