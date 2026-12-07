@@ -740,7 +740,10 @@ describe('syncCarcasseModifRequest — demande de modification sur une carcasse 
   test('une carcasse qui lui a été transmise reste éligible à une demande', async () => {
     vi.mocked(prisma.carcasseModificationRequest.findUnique).mockResolvedValueOnce(null);
     vi.mocked(prisma.carcasse.findMany).mockResolvedValue([{ zacharie_carcasse_id: 'ZC-VICTIME' }] as any);
-    vi.mocked(prisma.carcasse.findUnique).mockResolvedValueOnce({ fei_numero: 'FEI-VICTIME' } as any);
+    vi.mocked(prisma.carcasse.findUnique).mockResolvedValueOnce({
+      fei_numero: 'FEI-VICTIME',
+      current_owner_entity_id: 'entity-etg-2',
+    } as any);
     vi.mocked(prisma.carcasseModificationRequest.create).mockResolvedValueOnce({
       id: 'mod-ok',
       zacharie_carcasse_id: 'ZC-VICTIME',
@@ -764,6 +767,39 @@ describe('syncCarcasseModifRequest — demande de modification sur une carcasse 
 
     expect(result.isNew).toBe(true);
     expect(prisma.carcasseModificationRequest.create).toHaveBeenCalled();
+  });
+
+  // Un ancien intermédiaire garde la carcasse dans son périmètre (lecture de l'historique), mais
+  // elle est passée chez un autre détenteur : il ne peut plus en changer le numéro.
+  test('un ancien intermédiaire ne peut pas renommer une carcasse transmise à un autre', async () => {
+    vi.mocked(prisma.carcasseModificationRequest.findUnique).mockResolvedValueOnce(null);
+    vi.mocked(prisma.carcasse.findMany).mockResolvedValue([{ zacharie_carcasse_id: 'ZC-VICTIME' }] as any);
+    vi.mocked(prisma.carcasse.findUnique).mockResolvedValueOnce({
+      fei_numero: 'FEI-VICTIME',
+      numero_bracelet: 'BR-VICTIME',
+      current_owner_entity_id: 'entity-etg-1',
+      next_owner_entity_id: null,
+    } as any);
+
+    await expect(
+      syncCarcasseModifRequest(
+        {
+          id: 'mod-ancien',
+          type: CarcasseModificationRequestType.BRACELET_RENAME,
+          zacharie_carcasse_id: 'ZC-VICTIME',
+          fei_numero: 'FEI-VICTIME',
+          requested_by_user_id: attaquant.id,
+          requested_by_entity_id: 'entity-etg-2',
+          numero_bracelet_before: 'BR-VICTIME',
+          numero_bracelet_after: 'BR-HACKED',
+        } as any,
+        attaquant,
+        await createSyncScope(attaquant)
+      )
+    ).rejects.toThrow('Seul le détenteur actuel de la carcasse peut corriger son numéro');
+
+    expect(prisma.carcasseModificationRequest.create).not.toHaveBeenCalled();
+    expect(prisma.carcasse.update).not.toHaveBeenCalled();
   });
 });
 

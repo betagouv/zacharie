@@ -23,6 +23,7 @@ import { carcasseHasResultatTrichineNegatif, TRICHINE_ESPECE_CONCERNEE } from '~
 import { isStaleWrite, nextVersion } from '~/utils/sync-version';
 import { isAllowedPremierDetenteurUserId } from '~/utils/premier-detenteur-user-id';
 import { capture } from '~/third-parties/sentry';
+import { isFrozenBySvi } from '~/utils/sync-carcasse-modification-request';
 
 export interface SaveCarcasseResult {
   savedCarcasse: Carcasse;
@@ -293,7 +294,12 @@ export async function syncCarcasse(
     return !value || value === existingCarcasse![field] || scope.entityIds.includes(value);
   }
 
-  if (canWriteIdentity && body.hasOwnProperty(Prisma.CarcasseScalarFieldEnum.numero_bracelet)) {
+  // Le numéro d'une carcasse inspectée par le SVI est figé : un certificat a pu être émis avec.
+  if (
+    canWriteIdentity &&
+    !isFrozenBySvi(existingCarcasse) &&
+    body.hasOwnProperty(Prisma.CarcasseScalarFieldEnum.numero_bracelet)
+  ) {
     nextCarcasse.numero_bracelet = body.numero_bracelet;
   }
   if (canWriteIdentity && body.hasOwnProperty(Prisma.CarcasseScalarFieldEnum.heure_evisceration)) {

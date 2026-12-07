@@ -122,6 +122,43 @@ describe('syncCarcasse — create', () => {
 });
 
 describe('syncCarcasse — update', () => {
+  test("le numéro d'une carcasse inspectée par le SVI n'est plus réécrit par l'examinateur", async () => {
+    vi.mocked(prisma.fei.findUnique).mockResolvedValueOnce(baseFei);
+    vi.mocked(prisma.carcasse.findFirst).mockResolvedValueOnce({
+      ...baseCarcasse,
+      svi_ipm1_signed_at: new Date(),
+    });
+    vi.mocked(prisma.carcasse.update).mockResolvedValueOnce(baseCarcasse);
+
+    await syncCarcasse(
+      'FEI-1',
+      'ZC-1',
+      { fei_numero: 'FEI-1', numero_bracelet: 'BR-AUTRE' } as any,
+      chasseur,
+      scope
+    );
+
+    const updateCall = vi.mocked(prisma.carcasse.update).mock.calls[0][0];
+    expect(updateCall.data).not.toHaveProperty('numero_bracelet');
+  });
+
+  test("avant l'inspection SVI, l'examinateur peut corriger le numéro", async () => {
+    vi.mocked(prisma.fei.findUnique).mockResolvedValueOnce(baseFei);
+    vi.mocked(prisma.carcasse.findFirst).mockResolvedValueOnce(baseCarcasse);
+    vi.mocked(prisma.carcasse.update).mockResolvedValueOnce(baseCarcasse);
+
+    await syncCarcasse(
+      'FEI-1',
+      'ZC-1',
+      { fei_numero: 'FEI-1', numero_bracelet: 'BR-AUTRE' } as any,
+      chasseur,
+      scope
+    );
+
+    const updateCall = vi.mocked(prisma.carcasse.update).mock.calls[0][0];
+    expect(updateCall.data).toHaveProperty('numero_bracelet', 'BR-AUTRE');
+  });
+
   test('hasOwnProperty semantics: omitted field not in update payload', async () => {
     vi.mocked(prisma.fei.findUnique).mockResolvedValueOnce(baseFei);
     vi.mocked(prisma.carcasse.findFirst).mockResolvedValueOnce(baseCarcasse);

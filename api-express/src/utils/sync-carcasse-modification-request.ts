@@ -3,6 +3,7 @@ import {
   CarcasseModificationRequestStatus,
   CarcasseModificationRequestType,
   Prisma,
+  type Carcasse,
   type CarcasseModificationRequest,
   type User,
 } from '@prisma/client';
@@ -14,6 +15,11 @@ import { SyncRejectedError } from '~/utils/sync-errors';
 import { nextVersion } from '~/utils/sync-version';
 
 const FRONTEND_URL = 'https://zacharie.beta.gouv.fr';
+
+type SviFreezeFields = Pick<
+  Carcasse,
+  'svi_ipm1_signed_at' | 'svi_ipm2_signed_at' | 'svi_closed_at' | 'svi_automatic_closed_at'
+>;
 
 export type SyncModifRequestResult = {
   saved: CarcasseModificationRequest;
@@ -63,7 +69,17 @@ export async function syncCarcasseModifRequest(
     }
     const carcasse = await prisma.carcasse.findUnique({
       where: { zacharie_carcasse_id: zacharieCarcasseId },
-      select: { fei_numero: true, numero_bracelet: true, created_by_user_id: true },
+      select: {
+        fei_numero: true,
+        numero_bracelet: true,
+        created_by_user_id: true,
+        current_owner_entity_id: true,
+        next_owner_entity_id: true,
+        svi_ipm1_signed_at: true,
+        svi_ipm2_signed_at: true,
+        svi_closed_at: true,
+        svi_automatic_closed_at: true,
+      },
     });
     if (!carcasse) throw new Error('Carcasse introuvable');
     // L'identité du demandeur est décidée par le serveur : on demande toujours en son nom propre,
@@ -84,6 +100,21 @@ export async function syncCarcasseModifRequest(
       );
     }
     const isRename = body.type === CarcasseModificationRequestType.BRACELET_RENAME;
+    if (isRename) {
+      // Le renommage est appliqué tout de suite : seul le détenteur en cours (actuel ou prochain) le
+      // demande. Un ancien intermédiaire garde la lecture de la carcasse, pas son numéro.
+      if (
+        body.requested_by_entity_id !== carcasse.current_owner_entity_id &&
+        body.requested_by_entity_id !== carcasse.next_owner_entity_id
+      ) {
+        throw new SyncRejectedError('Seul le détenteur actuel de la carcasse peut corriger son numéro');
+      }
+      if (isFrozenBySvi(carcasse)) {
+        throw new SyncRejectedError(
+          "Le numéro d'une carcasse inspectée par le SVI ne peut plus être corrigé"
+        );
+      }
+    }
     // Le numéro d'origine est lu sur la carcasse : c'est lui que l'annulation rétablit. Sauf pour
     // l'auteur de la carcasse, qui peut déjà avoir écrit le nouveau numéro sur la carcasse dans la
     // même synchro (il en saisit l'identité) : son numéro d'origine vient alors de sa demande.
@@ -199,6 +230,15 @@ export async function syncCarcasseModifRequest(
 // Une carcasse déjà inspectée par le SVI n'est plus ni supprimable ni renommable : un certificat a
 // pu être émis dessus, avec le numéro de marquage figé dedans. La demande étant indicative, on se
 // contente alors d'enregistrer la décision de l'examinateur sans toucher à la carcasse.
+export function isFrozenBySvi(carcasse: SviFreezeFields): boolean {
+  return !!(
+    carcasse.svi_ipm1_signed_at ||
+    carcasse.svi_ipm2_signed_at ||
+    carcasse.svi_closed_at ||
+    carcasse.svi_automatic_closed_at
+  );
+}
+
 async function isCarcasseFrozenBySvi(zacharieCarcasseId: string): Promise<boolean> {
   const carcasse = await prisma.carcasse.findUnique({
     where: { zacharie_carcasse_id: zacharieCarcasseId },
@@ -210,12 +250,7 @@ async function isCarcasseFrozenBySvi(zacharieCarcasseId: string): Promise<boolea
     },
   });
   if (!carcasse) return true;
-  return !!(
-    carcasse.svi_ipm1_signed_at ||
-    carcasse.svi_ipm2_signed_at ||
-    carcasse.svi_closed_at ||
-    carcasse.svi_automatic_closed_at
-  );
+  return isFrozenBySvi(carcasse);
 }
 
 /**

@@ -125,7 +125,7 @@ export function PendingModificationBanner({ carcasse }: { carcasse: Carcasse }) 
 // Pas de modal imbriquée : DSFR ne supporte pas modal dans modal (le contenu du
 // parent disparaît à la fermeture du modal enfant) ; on étale donc le
 // formulaire dans le même conteneur que le bouton.
-// Masqué si une demande est déjà en cours sur la carcasse.
+// Masqué si une demande est déjà en cours sur la carcasse, ou si le SVI l'a inspectée.
 // ----------------------------------------------------------------------------
 export function RequestBraceletRenameButton({
   carcasse,
@@ -193,7 +193,7 @@ export function RequestBraceletRenameButton({
     onSubmitted?.();
   };
 
-  if (pending) {
+  if (pending || isFrozenBySvi(carcasse)) {
     return null;
   }
 
