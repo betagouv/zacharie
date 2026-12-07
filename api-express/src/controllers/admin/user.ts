@@ -131,7 +131,7 @@ router.post(
     ) => {
       const result = adminNewUserSchema.safeParse(req.body);
       if (!result.success) {
-        res.status(400).send({ ok: false, data: null, error: result.error.errors[0].message });
+        res.status(400).send({ ok: false, data: null, error: result.error.issues[0].message });
         return;
       }
       const { email, roles, isZacharieAdmin } = result.data;
@@ -164,7 +164,7 @@ const adminUserUpdateSchema = z.object({
   [Prisma.UserScalarFieldEnum.prenom]: z.string().optional(),
   [Prisma.UserScalarFieldEnum.prochain_bracelet_a_utiliser]: z.number().optional(),
   [Prisma.UserScalarFieldEnum.telephone]: z.string().optional(),
-  [Prisma.UserScalarFieldEnum.email]: z.string().email('Adresse email invalide').optional(),
+  [Prisma.UserScalarFieldEnum.email]: z.email('Adresse email invalide').optional(),
   [Prisma.UserScalarFieldEnum.addresse_ligne_1]: z.string().optional(),
   [Prisma.UserScalarFieldEnum.addresse_ligne_2]: z.string().optional(),
   [Prisma.UserScalarFieldEnum.code_postal]: z.string().optional(),
@@ -196,7 +196,7 @@ router.post(
         res.status(isRolesValidationError(result.error) ? 400 : 406).send({
           ok: false,
           data: { user: null },
-          error: result.error.errors[0].message,
+          error: result.error.issues[0].message,
           message: '',
         });
         return;

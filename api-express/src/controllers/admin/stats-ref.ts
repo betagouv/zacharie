@@ -19,20 +19,19 @@ const DOUBLON_MESSAGE =
 const statsRefSchema = z
   .object({
     saison: z
-      .string({ required_error: 'La saison est obligatoire' })
+      .string({ error: (issue) => (issue.input === undefined ? 'La saison est obligatoire' : undefined) })
       .regex(/^\d{4}-\d{4}$/, 'La saison doit être au format 2025-2026')
       .refine((saison) => Number(saison.slice(5)) === Number(saison.slice(0, 4)) + 1, {
         message: 'La saison doit couvrir deux années consécutives (ex. 2025-2026)',
       }),
-    circuit: z.nativeEnum(StatsRefCircuit, { errorMap: () => ({ message: 'Circuit invalide' }) }),
-    type_gibier: z.nativeEnum(CarcasseType, { errorMap: () => ({ message: 'Type de gibier invalide' }) }),
-    indicateur: z.nativeEnum(StatsRefIndicateur, { errorMap: () => ({ message: 'Indicateur invalide' }) }),
+    circuit: z.enum(StatsRefCircuit, { error: 'Circuit invalide' }),
+    type_gibier: z.enum(CarcasseType, { error: 'Type de gibier invalide' }),
+    indicateur: z.enum(StatsRefIndicateur, { error: 'Indicateur invalide' }),
     valeur: z
       .number({
-        required_error: 'La valeur est obligatoire',
-        invalid_type_error: 'La valeur doit être un nombre',
+        error: (issue) =>
+          issue.input === undefined ? 'La valeur est obligatoire' : 'La valeur doit être un nombre',
       })
-      .finite('La valeur doit être un nombre')
       .min(0, 'La valeur doit être positive'),
     source: z
       .string()
