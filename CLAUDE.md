@@ -43,7 +43,7 @@ Key domains:
 - **Never roll your own logout sequence.** Call `disconnect(...)` (full logout) or `clearLocalAppState(reason)` (session swap). See @app-local-first-react-router/CLAUDE.md.
 - **Admin routes require ProConnect.** `/admin` is behind the `admin` passport strategy, which rejects a session without a recent `proconnect_at` (403 `PROCONNECT_REQUIRED`). Never add an admin-only route outside `api-express/src/controllers/admin/`. See `doc/proconnect-admin.md`.
 - **Never navigate via `window.location.href`** in the frontend — it ejects the user from the Expo WebView into Safari. Use `pushState` + `popstate`.
-- **Every field an API response sends must be legitimate.** Before adding or changing a route, a `select`, an `include` or a returned object, ask: who receives it (role, scope), which frontend screen reads each field, and is it legitimate? Legitimate = needed offline by the requester, OR contact details of a previous actor of the fiche, OR public companies/services (ETG, collecteurs pro, SVI) needed to pick a destinataire. Always use an explicit `select` (shared selects in `api-express/src/types/`), never a bare Prisma row or `include: { relation: true }` sent to a non-admin client. A field nobody reads is a leak. Update the inventory `doc/donnees-exposees.md` in the same change.
+- **Every field an API response sends must be legitimate.** Before adding or changing a route, a `select`, an `include` or a returned object, ask: who receives it (role, scope), which frontend screen reads each field, and is it legitimate? Legitimate = needed offline by the requester, OR contact details of a previous actor of the fiche, OR public companies/services (ETG, collecteurs pro, SVI) needed to pick a destinataire. A `User` or an `Entity` (alone or through a relation) always goes out through an explicit `select` (shared selects in `api-express/src/types/`), never as a bare Prisma row or `include: { relation: true }` sent to a non-admin client. The business rows the local-first store mirrors (`Fei`, `Carcasse`, `CarcasseIntermediaire`, modification requests — `GET /carcasse`, `POST /sync`) go out whole, to their readers only. A field nobody reads is a leak. Update the inventory `doc/donnees-exposees.md` in the same change.
 
 ## Anti-Patterns (never do)
 
@@ -51,7 +51,7 @@ Key domains:
 - No hand-rolled `useUser.setState({ user: null })` + `clearCache()` + `navigate(...)` logout.
 - No `window.location.href = ...` navigation.
 - No `waitForTimeout` / wall-clock waits in E2E — assert on outcomes.
-- No full Prisma rows in an API response (no missing `select`, no `include: { user: true }`, no `...row`): the #1003 leak sent every entity's address, SIRET and manager name to every user.
+- No full `User` or `Entity` row in an API response (no missing `select`, no `include: { user: true }`, no `...row`), not even the requester's own entity: the #1003 leak sent every entity's address, SIRET and manager name to every user. The requester's own `User` row is the only exception.
 
 ## ⚠️ High Blast-Radius Files
 
