@@ -55,7 +55,7 @@ router.post(
         },
       });
 
-      if (!user) {
+      if (!user || user.deleted_at) {
         const error = new Error(
           `L'email ${email} n'est pas trouvé dans la base de données. Si vous pensez que c'est une erreur, veuillez contacter le support via le formulaire de contact https://zacharie.beta.gouv.fr/contact.`
         );
