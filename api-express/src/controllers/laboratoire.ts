@@ -8,8 +8,10 @@ import {
   Prisma,
   TrichineAliasObjet,
   TrichineResultatAnalyse,
+  TrichineStatutAnalyse,
   TrichineStatutLogistiqueFTP,
   UserRoles,
+  type TrichinePool,
 } from '@prisma/client';
 import prisma from '~/prisma';
 import { avecNombreLarves } from '~/prisma-omit';
@@ -56,7 +58,11 @@ import {
   valeursResultatAcceptees,
   type MappedLimsRow,
 } from '~/utils/lims-parse';
-import { aliasReferenceRefusee, trichineAliasesInclude } from '~/utils/trichine-alias';
+import {
+  aliasReferenceRefusee,
+  trichineAliasesInclude,
+  type TrichineAliasProjection,
+} from '~/utils/trichine-alias';
 import type { LaboResultsImportResponse, LaboResultsPreviewResponse, LimsResultRow } from '~/types/responses';
 
 const router: express.Router = express.Router();
@@ -160,6 +166,72 @@ function ftpLieeVisible(ftp: FtpLiee, context: LaboContext) {
 
 function projeterFtpLiee(ftp: FtpLiee) {
   return { numero_fiche: ftp.numero_fiche, statut_logistique: ftp.statut_logistique };
+}
+
+/*
+ * Une FTP annulée libère ses pools : ils repartent dans une nouvelle fiche, éventuellement vers un
+ * autre laboratoire. Le laboratoire de la fiche annulée garde l'en-tête de la fiche, mais ses pools
+ * lui arrivent sans rien de ce qui s'est passé depuis : ni résultat, ni document, ni référence posée
+ * par un autre laboratoire.
+ */
+const analysesPoolMasquees: Pick<
+  TrichinePool,
+  | 'statut'
+  | 'date_reception'
+  | 'date_debut_analyse'
+  | 'date_fin_analyse'
+  | 'resultat_analyse'
+  | 'parasite_identifie'
+  | 'nombre_larves_lvd'
+  | 'nombre_larves_lnr'
+  | 'refus_par_user_id'
+  | 'raison_refus'
+  | 'commentaire'
+> = {
+  statut: TrichineStatutAnalyse.A_COMPLETER,
+  date_reception: null,
+  date_debut_analyse: null,
+  date_fin_analyse: null,
+  resultat_analyse: null,
+  parasite_identifie: null,
+  nombre_larves_lvd: null,
+  nombre_larves_lnr: null,
+  refus_par_user_id: null,
+  raison_refus: null,
+  commentaire: null,
+};
+
+function aliasesSansAutresLabos(aliases: Array<TrichineAliasProjection>, context: LaboContext) {
+  return aliases.filter(
+    (alias) => alias.Entity.type !== EntityTypes.LABORATOIRE || context.entityIds.includes(alias.entity_id)
+  );
+}
+
+function poolDeFtpAnnulee<P extends { Aliases: Array<TrichineAliasProjection> }>(
+  pool: P,
+  context: LaboContext
+) {
+  return { ...pool, ...analysesPoolMasquees, Aliases: aliasesSansAutresLabos(pool.Aliases, context) };
+}
+
+function poolDetailDeFtpAnnulee<
+  P extends {
+    Aliases: Array<TrichineAliasProjection>;
+    TrichineEchantillons: Array<{ Aliases: Array<TrichineAliasProjection> }>;
+  },
+>(pool: P, context: LaboContext) {
+  return {
+    ...poolDeFtpAnnulee(pool, context),
+    TrichineEchantillons: pool.TrichineEchantillons.map((echantillon) => ({
+      ...echantillon,
+      statut: TrichineStatutAnalyse.A_COMPLETER,
+      resultat_analyse: null as TrichineResultatAnalyse | null,
+      Documents: [] as Array<never>,
+      Aliases: aliasesSansAutresLabos(echantillon.Aliases, context),
+    })),
+    EchantillonsRetires: [] as Array<never>,
+    Documents: [] as Array<never>,
+  };
 }
 
 const poolForLaboInclude = Prisma.validator<Prisma.TrichinePoolInclude>()({
@@ -379,7 +451,7 @@ router.get(
           TrichinePoolFTPs: TrichinePoolFTPs.map(
             ({ TrichinePool: { TrichineEchantillons, ...pool }, ...lien }) => ({
               ...lien,
-              TrichinePool: pool,
+              TrichinePool: isFtpPartie(ftp) ? pool : poolDeFtpAnnulee(pool, context),
             })
           ),
         })),
@@ -445,7 +517,12 @@ router.get(
       data: {
         ftp: {
           ...ftpSansLiens,
-          TrichinePoolFTPs,
+          TrichinePoolFTPs: isFtpPartie(ftp)
+            ? TrichinePoolFTPs
+            : TrichinePoolFTPs.map((lien) => ({
+                ...lien,
+                TrichinePool: poolDetailDeFtpAnnulee(lien.TrichinePool, context),
+              })),
           FTPParent: FTPParent && ftpLieeVisible(FTPParent, context) ? projeterFtpLiee(FTPParent) : null,
           // id et pools portés : le labo émetteur télécharge la fiche à joindre au colis depuis chaque pool
           FTPChildren: FTPChildren.filter((enfant) => ftpLieeVisible(enfant, context)).map((enfant) => ({
@@ -541,12 +618,10 @@ router.get(
         Documents: { where: { deleted_at: null } },
       },
     });
-    // Le pool doit être arrivé par une FTP non brouillon destinée à un des laboratoires de l'utilisateur
+    // Le pool doit être arrivé par une FTP partie (ni brouillon, ni annulée) destinée à un des
+    // laboratoires de l'utilisateur : une fiche annulée a libéré le pool vers un autre laboratoire
     const ftp = pool?.TrichinePoolFTPs.map((link) => link.TrichineFTP).find(
-      (candidate) =>
-        !candidate.deleted_at &&
-        candidate.statut_logistique !== TrichineStatutLogistiqueFTP.BROUILLON &&
-        context.entityIds.includes(candidate.destinataire_entity_id)
+      (candidate) => isFtpPartie(candidate) && context.entityIds.includes(candidate.destinataire_entity_id)
     );
     if (!pool || pool.deleted_at || !ftp) {
       return sendError(res, 404, 'Pool introuvable');
@@ -555,7 +630,21 @@ router.get(
       where: { objet_type: TrichineObjetType.POOL, objet_id: pool.id },
       orderBy: { date_changement: 'desc' },
     });
-    res.status(200).send({ ok: true, data: { pool, ftp, historique }, error: '' });
+    // Les autres fiches du pool : seulement celles que le laboratoire peut ouvrir, réduites à ce
+    // que la page affiche (le contact de l'émetteur vient de la fiche du laboratoire)
+    const TrichinePoolFTPs = pool.TrichinePoolFTPs.filter(({ TrichineFTP: fiche }) =>
+      ftpLieeVisible(fiche, context)
+    ).map(({ TrichineFTP: fiche }) => ({
+      TrichineFTP: {
+        ...projeterFtpLiee(fiche),
+        DestinataireEntity: { is_lnr: fiche.DestinataireEntity.is_lnr },
+      },
+    }));
+    res.status(200).send({
+      ok: true,
+      data: { pool: { ...pool, TrichinePoolFTPs }, ftp, historique },
+      error: '',
+    });
   })
 );
 
@@ -1514,12 +1603,15 @@ router.post(
 /* Registre : listes plates échantillons / pools reçus par le labo              */
 /* -------------------------------------------------------------------------- */
 
-// Rattaché à une FTP non-brouillon destinée à un des laboratoires de l'utilisateur
+// Rattaché à une FTP partie (cf isFtpPartie : ni brouillon, ni annulée) destinée à un des
+// laboratoires de l'utilisateur
 const laboFtpMatch = (entityIds: string[]): Prisma.TrichinePoolFTPListRelationFilter => ({
   some: {
     TrichineFTP: {
       deleted_at: null,
-      statut_logistique: { not: TrichineStatutLogistiqueFTP.BROUILLON },
+      statut_logistique: {
+        notIn: [TrichineStatutLogistiqueFTP.BROUILLON, TrichineStatutLogistiqueFTP.ANNULEE],
+      },
       destinataire_entity_id: { in: entityIds },
     },
   },

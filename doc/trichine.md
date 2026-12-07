@@ -814,6 +814,8 @@ Intégration dans `api-express/src/utils/carcasse-access.ts` + `fei-access.ts` (
   - Émetteur : nom + contact (facturation / relance)
   - Exclus : historique fiche, autres carcasses, destinataires aval, identité chasseurs autres que émetteur
   - Implémentation : endpoints dédiés `/laboratoire/*` qui renvoient une projection construite côté serveur (pas de reuse de `/carcasse/:id`)
+  - Fiches d'un pool : le détail d'un pool ne liste que les fiches que le laboratoire peut ouvrir (reçues ou envoyées par lui), réduites au numéro, au statut et au type de destinataire. Le LNR ne voit pas la fiche SVI → LVD d'origine
+  - FTP annulée : elle libère ses pools, qui peuvent repartir vers un autre laboratoire. Le laboratoire destinataire garde l'en-tête de la fiche (motif, date), mais ses pools lui sont renvoyés sans résultat, document, échantillon retiré ni référence d'un autre laboratoire. Le pool, ses échantillons, ses documents et ses références ne lui sont accessibles que par une fiche partie (`isFtpPartie`) : s'il reçoit la nouvelle fiche, il garde l'accès
 - **LVD / LNR** : `canEdit = true` uniquement sur les champs résultat du pool (pas sur la carcasse)
 - **CHASSEUR (1er détenteur)** : capacité étendue de retrait carcasse FEI si résultat positif / non-négatif / parasite non identifié — mutation dédiée `POST /carcasse/:id/retirer-de-fei`
 
