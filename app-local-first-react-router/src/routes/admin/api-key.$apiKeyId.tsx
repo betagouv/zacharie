@@ -31,6 +31,7 @@ const initialState: State = {
     dedicated_to_entity_id: null,
     access_token: null,
     access_token_read_at: null,
+    access_token_expires_at: null,
     private_key: '',
     public_key: '',
     description: '',
@@ -296,7 +297,7 @@ export default function AdminApiKey() {
                         }).then((res) => {
                           const link = `${import.meta.env.VITE_API_URL}/v1/api-key/access-token/${res.data.apiKey.access_token}`;
                           window.open(
-                            `mailto:?subject=Votre lien pour accéder à la clé privée de l'API Zacharie&body=Bonjour%0A%0AVoici votre lien pour accéder à la clé privée de l'API Zacharie: ${link}%0AUne fois ouvert, ce lien ne sera plus valide. Si vous avez perdu votre clé et que vous avez besoin d'un nouveau lien, veuillez nous contacter.%0A%0AN'hésitez pas à nous contacter si vous avez des questions.%0A%0ACordialement,%0AL'équipe Zacharie.`,
+                            `mailto:?subject=Votre lien pour accéder à la clé privée de l'API Zacharie&body=Bonjour%0A%0AVoici votre lien pour accéder à la clé privée de l'API Zacharie: ${link}%0ACe lien est valable 7 jours. Une fois ouvert, il ne sera plus valide. Si vous avez perdu votre clé et que vous avez besoin d'un nouveau lien, veuillez nous contacter.%0A%0AN'hésitez pas à nous contacter si vous avez des questions.%0A%0ACordialement,%0AL'équipe Zacharie.`,
                             '_blank'
                           );
                         });
