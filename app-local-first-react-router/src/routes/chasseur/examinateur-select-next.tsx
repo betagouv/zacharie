@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Input } from '@app/components/Input';
-import { Prisma, Entity, UserRoles, EntityTypes, FeiOwnerRole } from '@prisma/client';
+import { Prisma, UserRoles, EntityTypes, FeiOwnerRole } from '@prisma/client';
 import type { UserPartenaireResponse } from '@api/src/types/responses';
+import type { EntityForFiche } from '@api/src/types/entity';
 import { mergeUserPartenaire } from '@app/utils/merge-user-partenaire';
 import type { UserForFei } from '~/src/types/user';
 import { Button } from '@codegouvfr/react-dsfr/Button';
@@ -503,7 +504,7 @@ export default function SelectNextForExaminateur({
 }
 
 type NextOwnerOptionProps = {
-  potentielOwner: UserForFei | Entity;
+  potentielOwner: UserForFei | EntityForFiche;
   user: UserForFei;
   nextOwnerIsEntity?: boolean;
   nextOwnerIsUser?: boolean;
@@ -517,7 +518,7 @@ const NextOwnerOption = ({
 }: NextOwnerOptionProps) => {
   let label = '';
   if (nextOwnerIsEntity) {
-    potentielOwner = potentielOwner as unknown as Entity;
+    potentielOwner = potentielOwner as unknown as EntityForFiche;
     label = `${potentielOwner.nom_d_usage}`;
     if (potentielOwner.code_postal) {
       label += ` - ${potentielOwner.code_postal} ${potentielOwner.ville}`;

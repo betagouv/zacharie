@@ -19,6 +19,7 @@ import type { SyncScope } from '~/utils/sync-scope';
 import { isCarcassePriseEnChargeEnAval } from '~/utils/carcasse-prise-en-charge';
 import { SyncRejectedError } from '~/utils/sync-errors';
 import { assertNoNewDeletedEntity } from '~/utils/deleted-entities';
+import { assertCanDesignateEntityIds } from '~/utils/designated-entities';
 import { carcasseHasResultatTrichineNegatif, TRICHINE_ESPECE_CONCERNEE } from '~/utils/trichine';
 import { isStaleWrite, nextVersion } from '~/utils/sync-version';
 import { isAllowedPremierDetenteurUserId } from '~/utils/premier-detenteur-user-id';
@@ -273,6 +274,31 @@ export async function syncCarcasse(
       ...(canWriteOwnership ? (['premier_detenteur_entity_id'] as const) : []),
     ],
     opts.deletedEntityIds
+  );
+
+  // Une entité désignée sur la carcasse est ensuite renvoyée par GET /carcasse (et /user/my-relations
+  // via la relation CAN_TRANSMIT créée plus bas) : on refuse une entité confidentielle (CCG,
+  // association, circuit court, particulier…) que l'utilisateur ne connaît pas déjà.
+  // Seuls les champs que l'utilisateur écrit réellement sont vérifiés (les autres sont ignorés plus bas).
+  await assertCanDesignateEntities(
+    body,
+    existingCarcasse,
+    existingFei,
+    [
+      ...(canWriteTransmission
+        ? ([
+            Prisma.CarcasseScalarFieldEnum.next_owner_entity_id,
+            Prisma.CarcasseScalarFieldEnum.current_owner_entity_id,
+            Prisma.CarcasseScalarFieldEnum.prev_owner_entity_id,
+            Prisma.CarcasseScalarFieldEnum.svi_entity_id,
+          ] as const)
+        : []),
+      ...(canWriteOwnership ? ([Prisma.CarcasseScalarFieldEnum.premier_detenteur_entity_id] as const) : []),
+      ...(isPremierDetenteur
+        ? ([Prisma.CarcasseScalarFieldEnum.premier_detenteur_depot_entity_id] as const)
+        : []),
+    ],
+    user
   );
 
   // Pas de gel après l'inspection SVI : toute écriture est tracée (logs, `version_user_id`), donc une
@@ -884,6 +910,42 @@ function ensureCanTransmitRelation(
   })();
   ensuredRelations?.set(entityId, promise);
   return promise;
+}
+
+type DesignatedEntityField =
+  | typeof Prisma.CarcasseScalarFieldEnum.next_owner_entity_id
+  | typeof Prisma.CarcasseScalarFieldEnum.current_owner_entity_id
+  | typeof Prisma.CarcasseScalarFieldEnum.prev_owner_entity_id
+  | typeof Prisma.CarcasseScalarFieldEnum.svi_entity_id
+  | typeof Prisma.CarcasseScalarFieldEnum.premier_detenteur_entity_id
+  | typeof Prisma.CarcasseScalarFieldEnum.premier_detenteur_depot_entity_id;
+
+// Seules les valeurs qui changent sont vérifiées, et une entité déjà portée par la carcasse ou la
+// fiche enregistrées (la fiche est synchronisée avant ses carcasses) est acceptée sans requête.
+async function assertCanDesignateEntities(
+  body: Prisma.CarcasseUncheckedCreateInput,
+  existingCarcasse: Carcasse,
+  existingFei: Fei,
+  fields: Array<DesignatedEntityField>,
+  user: User
+) {
+  const knownOnCarcasse = new Set(
+    [
+      existingCarcasse.current_owner_entity_id,
+      existingCarcasse.next_owner_entity_id,
+      existingCarcasse.prev_owner_entity_id,
+      existingCarcasse.svi_entity_id,
+      existingCarcasse.premier_detenteur_entity_id,
+      existingCarcasse.premier_detenteur_depot_entity_id,
+      existingCarcasse.latest_intermediaire_entity_id,
+      existingFei.premier_detenteur_entity_id,
+    ].filter(Boolean)
+  );
+  const newEntityIds = fields
+    .filter((field) => body.hasOwnProperty(field))
+    .map((field) => body[field] as string | null | undefined)
+    .filter((entityId): entityId is string => !!entityId && !knownOnCarcasse.has(entityId));
+  await assertCanDesignateEntityIds(newEntityIds, existingCarcasse.fei_numero, user);
 }
 
 // L'auteur d'une carcasse ajoutée en aval l'annule avec sa demande NEW_CARCASSE encore en attente

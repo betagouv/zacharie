@@ -6,6 +6,7 @@ const router: express.Router = express.Router();
 import prisma from '~/prisma';
 import { linkBrevoCompanyToContact, sendEmail, unlinkBrevoCompanyToContact } from '~/third-parties/brevo';
 import type { UserEntityResponse } from '~/types/responses';
+import { pickEntityFiche } from '~/types/entity';
 import {
   EntityRelationType,
   EntityTypes,
@@ -204,6 +205,20 @@ router.post(
         return;
       }
 
+      // un chasseur ne fait que déposer ses carcasses dans un CCG : seule l'équipe Zacharie
+      // rattache les utilisateurs qui traitent les fiches au nom du CCG (routes /admin/user-entity)
+      if (
+        entity.type === EntityTypes.CCG &&
+        body.relation === EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY
+      ) {
+        res.status(403).send({
+          ok: false,
+          data: { relation: null, entity: null },
+          error: 'Unauthorized',
+        });
+        return;
+      }
+
       const nextEntityRelation: Prisma.EntityAndUserRelationsUncheckedCreateInput = {
         owner_id: body.owner_id,
         entity_id: entity.id,
@@ -322,7 +337,7 @@ router.post(
         }
       }
 
-      res.status(200).send({ ok: true, data: { relation, entity }, error: '' });
+      res.status(200).send({ ok: true, data: { relation, entity: pickEntityFiche(entity) }, error: '' });
       return;
     }
   )
@@ -433,7 +448,7 @@ router.put(
         await linkBrevoCompanyToContact(entity, req.user);
       }
 
-      res.status(200).send({ ok: true, data: { relation, entity }, error: '' });
+      res.status(200).send({ ok: true, data: { relation, entity: pickEntityFiche(entity) }, error: '' });
       return;
     }
   )

@@ -213,6 +213,11 @@ describe('ETG — récupération des carcasses refusées de la fiche', () => {
     expect(res.body.data.carcasses[0].zacharie_carcasse_id).toBe(`${FEI}_001`);
     expect(res.body.data.carcassesIntermediaires).toHaveLength(1);
     expect(res.body.data.entities).toHaveLength(1);
+    // l'entité est lue avec les seuls champs affichés sur une fiche
+    const entityQuery = vi.mocked(prisma.entity.findMany).mock.calls[0][0] as any;
+    expect(entityQuery.select.nom_d_usage).toBe(true);
+    expect(entityQuery.select.nom_prenom_responsable).toBeUndefined();
+    expect(entityQuery.select.brevo_id).toBeUndefined();
   });
 
   test('fiche dispatchée à plusieurs destinataires → seuls les groupes de l’ETG sont interrogés', async () => {

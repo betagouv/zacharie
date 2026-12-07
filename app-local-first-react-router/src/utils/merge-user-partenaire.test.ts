@@ -12,15 +12,12 @@ const partenaire = {
 };
 
 describe('mergeUserPartenaire', () => {
-  test('garde le téléphone et l’adresse déjà reçus avec les fiches', () => {
+  test('garde le téléphone et la commune déjà reçus avec les fiches', () => {
     const existing: UserForFei = {
       ...partenaire,
       telephone: '0606060606',
-      addresse_ligne_1: '1 rue des Bois',
-      addresse_ligne_2: null,
       code_postal: '03000',
       ville: 'Moulins',
-      est_forme_a_l_examen_initial: true,
       numero_cfei: 'CFEI-03-1',
     };
     expect(mergeUserPartenaire(existing, { ...partenaire, prenom: 'Pierrot' })).toEqual({
@@ -32,7 +29,7 @@ describe('mergeUserPartenaire', () => {
   test('sans fiche commune : pas de coordonnées', () => {
     const merged = mergeUserPartenaire(undefined, partenaire);
     expect(merged.telephone).toBeNull();
-    expect(merged.addresse_ligne_1).toBeNull();
+    expect(merged.ville).toBeNull();
     expect(merged.prenom).toBe('Pierre');
   });
 });
