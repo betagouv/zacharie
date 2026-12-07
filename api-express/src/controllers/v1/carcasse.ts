@@ -80,7 +80,7 @@ router.get(
         );
       }
 
-      const querySchema = z.object({ email: z.string().email("Format d'email invalide") });
+      const querySchema = z.object({ email: z.email("Format d'email invalide") });
       const queryResult = querySchema.safeParse(req.query);
       if (!queryResult.success) {
         res.status(400);
@@ -198,7 +198,7 @@ router.get(
       const querySchema = z.object({
         date_from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Format de date attendu: YYYY-MM-DD'),
         date_to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Format de date attendu: YYYY-MM-DD'),
-        email: z.string().email("Format d'email invalide"),
+        email: z.email("Format d'email invalide"),
       });
       const queryResult = querySchema.safeParse(req.query);
       if (!queryResult.success) {

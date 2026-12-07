@@ -37,7 +37,7 @@ router.post(
       next: express.NextFunction
     ) => {
       const bodySchema = z.object({
-        email: z.string().email("Format d'email invalide"),
+        email: z.email("Format d'email invalide"),
       });
 
       const bodyResult = bodySchema.safeParse(req.body);

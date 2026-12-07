@@ -63,26 +63,26 @@ import { requestCarcassesReload } from '~/utils/carcasses-reload';
 
 // Schemas for validation
 const loginSchema = z.object({
-  email: z.string().email('Email invalide'),
+  email: z.email('Email invalide'),
   username: z.string().optional(),
   passwordUser: z.string().min(1, 'Le mot de passe est requis'),
 });
 
 const signupSchema = z.object({
-  email: z.string().email('Email invalide'),
+  email: z.email('Email invalide'),
   username: z.string().optional(),
   passwordUser: z.string().min(12, 'Le mot de passe doit contenir au moins 12 caractères'),
 });
 
 const signupWithInvitationTokenSchema = z.object({
-  email: z.string().email('Email invalide'),
+  email: z.email('Email invalide'),
   username: z.string().optional(),
   passwordUser: z.string().min(12, 'Le mot de passe doit contenir au moins 12 caractères'),
   invitationToken: z.string().optional(),
 });
 
 const forgetPasswordSchema = z.object({
-  email: z.string().email('Email invalide'),
+  email: z.email('Email invalide'),
   username: z.string().optional(),
 });
 
@@ -107,7 +107,7 @@ router.post(
           ok: false,
           data: { user: null },
           message: '',
-          error: result.error.errors[0].message,
+          error: result.error.issues[0].message,
         });
         return;
       }
@@ -299,7 +299,7 @@ router.post(
           ok: false,
           data: { user: null },
           message: '',
-          error: result.error.errors[0].message,
+          error: result.error.issues[0].message,
         });
         return;
       }
@@ -402,7 +402,7 @@ router.post(
           ok: false,
           data: { user: null },
           message: '',
-          error: result.error.errors[0].message,
+          error: result.error.issues[0].message,
         });
         return;
       }
@@ -571,7 +571,7 @@ router.post(
           ok: false,
           data: { user: null },
           message: '',
-          error: result.error.errors[0].message,
+          error: result.error.issues[0].message,
         });
         return;
       }
@@ -683,7 +683,7 @@ router.post(
           ok: false,
           data: { user: null },
           message: '',
-          error: result.error.errors[0].message,
+          error: result.error.issues[0].message,
         });
         return;
       }
@@ -822,7 +822,7 @@ router.post(
           ok: false,
           data: { user: null },
           message: '',
-          error: result.error.errors[0].message,
+          error: result.error.issues[0].message,
         });
         return;
       }
@@ -920,7 +920,7 @@ router.post(
 );
 
 const trouverPremierDetenteurBodySchema = z.object({
-  email: z.string().email("Format d'email invalide"),
+  email: z.email("Format d'email invalide"),
   numero: z.string().min(1, 'Le numéro de la fiche est obligatoire'),
 });
 router.post(
@@ -939,7 +939,7 @@ router.post(
         res.status(406).send({
           ok: false,
           data: { user: null },
-          error: result.error.errors[0].message,
+          error: result.error.issues[0].message,
         });
         return;
       }
@@ -1025,7 +1025,7 @@ router.post(
 );
 
 const inviteUserBodySchema = z.object({
-  email: z.string().email("Format d'email invalide"),
+  email: z.email("Format d'email invalide"),
   entity_id: z.string(),
 });
 
@@ -1137,7 +1137,7 @@ const userUpdateSchema = z.object({
   [Prisma.UserScalarFieldEnum.prenom]: z.string().optional(),
   [Prisma.UserScalarFieldEnum.prochain_bracelet_a_utiliser]: z.number().optional(),
   [Prisma.UserScalarFieldEnum.telephone]: z.string().optional(),
-  [Prisma.UserScalarFieldEnum.email]: z.string().email().optional(),
+  [Prisma.UserScalarFieldEnum.email]: z.email().optional(),
   [Prisma.UserScalarFieldEnum.addresse_ligne_1]: z.string().optional(),
   [Prisma.UserScalarFieldEnum.addresse_ligne_2]: z.string().optional(),
   [Prisma.UserScalarFieldEnum.code_postal]: z.string().optional(),
