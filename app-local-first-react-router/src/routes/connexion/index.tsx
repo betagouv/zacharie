@@ -13,6 +13,7 @@ import { capture } from '@app/services/sentry';
 import useUser from '@app/zustand/user';
 import useZustandStore from '@app/zustand/store';
 import API from '@app/services/api';
+import { clearPreviousSessionLocalState } from '@app/utils/disconnect';
 
 export default function Connexion() {
   const [searchParams] = useSearchParams();
@@ -67,6 +68,7 @@ export default function Connexion() {
           initialPath: getUserOnboardingRoute(response.data.user),
         })
       );
+      await clearPreviousSessionLocalState('connexion');
       const user = response.data.user as User;
       useUser.setState({ user });
       useZustandStore.setState((state) => ({

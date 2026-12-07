@@ -65,6 +65,24 @@ export async function clearLocalAppState(reason: string) {
 }
 
 /**
+ * Sur les pages de connexion et de réinitialisation du mot de passe, aucun utilisateur n'est connecté :
+ * des données métier encore présentes dans le store viennent d'une session précédente qui n'a pas été
+ * déconnectée (appareil partagé, session expirée). On les efface avant d'installer le compte qui se
+ * connecte, pour qu'il ne voie ni ne synchronise les données de l'autre compte.
+ */
+export async function clearPreviousSessionLocalState(reason: string) {
+  const state = useZustandStore.getState();
+  const hasPreviousSessionData =
+    state.lastUpdateFromServer > 0 ||
+    Object.keys(state.feis).length > 0 ||
+    Object.keys(state.carcasses).length > 0 ||
+    state.logs.length > 0;
+  if (!hasPreviousSessionData) return;
+  await clearLocalAppState(reason);
+  useZustandStore.getState().reset();
+}
+
+/**
  * Single source of truth for tearing down a user session and sending them
  * back to /app/connexion.
  *

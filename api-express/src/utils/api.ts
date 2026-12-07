@@ -155,6 +155,8 @@ export async function getDedicatedEntityLinkedToApiKey(apiKey: ApiKey): Promise<
   if (apiKey.dedicated_to_entity_id !== entity.id) {
     return null;
   }
+  // une entité supprimée par l'admin ne donne plus accès à ses données via sa clé dédiée
+  if (entity.deleted_at) return null;
 
   return entity;
 }
@@ -175,7 +177,8 @@ export async function getRequestedUser(
     },
   });
 
-  if (!user) {
+  // un utilisateur supprimé ne partage plus ses données, même s'il avait approuvé l'accès avant
+  if (!user || user.deleted_at) {
     return {
       error: `Votre clé n'est pas autorisée à accéder à des données de cet utilisateur par cette requête. Si vous pensez que c'est une erreur, veuillez contacter le support via le formulaire de contact https://zacharie.beta.gouv.fr/contact.`,
     };
@@ -217,18 +220,28 @@ export async function getRequestedUser(
   };
 }
 
+function apiKeyIsAuthorized(apiKey: ApiKey, requiredScopes: ApiKeyScope[] = [], requireAllScopes = false) {
+  if (!apiKey.active || apiKey.deleted_at || (apiKey.expires_at && apiKey.expires_at <= new Date())) {
+    return false;
+  }
+  if (!requiredScopes.length) return true;
+  return requireAllScopes
+    ? requiredScopes.every((scope) => apiKey.scopes.includes(scope))
+    : requiredScopes.some((scope) => apiKey.scopes.includes(scope));
+}
+
 export const checkApiKeyIsValidMiddleware =
   (scopes: Array<ApiKeyScope>) =>
   async (req: RequestWithApiKey, res: express.Response, next: express.NextFunction) => {
     const apiKey = req.apiKey;
-    if (!apiKey.active || (apiKey.expires_at && apiKey.expires_at < new Date())) {
+    if (!apiKeyIsAuthorized(apiKey)) {
       const error = new Error(
         "Votre clé n'est pas active. Si vous pensez que c'est une erreur, veuillez contacter le support via le formulaire de contact https://zacharie.beta.gouv.fr/contact."
       );
       res.status(401);
       return next(error);
     }
-    if (!scopes.some((scope) => apiKey.scopes.includes(scope))) {
+    if (!apiKeyIsAuthorized(apiKey, scopes)) {
       const error = new Error(
         "Votre clé n'est pas autorisée à accéder à cette ressource. Si vous pensez que c'est une erreur, veuillez contacter le support via le formulaire de contact https://zacharie.beta.gouv.fr/contact."
       );
@@ -262,6 +275,10 @@ export async function sendWebhook(
     userApprovals?: Array<ApiKeyApprovalByUserOrEntity & { ApiKey: ApiKey }>;
   }
 ) {
+  const requiredScopes = [
+    ...(feiNumero ? [ApiKeyScope.FEI_READ_FOR_USER] : []),
+    ...(carcasseZacharieId ? [ApiKeyScope.CARCASSE_READ_FOR_USER] : []),
+  ];
   if (!userApprovals) {
     // sans user, `user_id: null` matcherait toutes les approbations d'entité
     if (!userId) return;
@@ -277,6 +294,7 @@ export async function sendWebhook(
   for (const userApproval of userApprovals) {
     if (userApproval.status !== ApiKeyApprovalStatus.APPROVED) continue;
     const apiKey = userApproval.ApiKey;
+    if (!apiKeyIsAuthorized(apiKey, requiredScopes, true)) continue;
     if (!apiKey.webhook_url) continue;
     // en dev, le bac à sable de l'API reçoit les webhooks en http://localhost
     if (!apiKey.webhook_url.startsWith('https://') && !IS_DEV_OR_TEST) continue;
