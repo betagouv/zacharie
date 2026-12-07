@@ -1,6 +1,8 @@
 import * as Sentry from '@sentry/react';
-import type { Breadcrumb, ErrorEvent } from '@sentry/react';
+import type { Breadcrumb, BrowserOptions, ErrorEvent } from '@sentry/react';
 import { scrubSensitive, scrubString } from '@app/utils/scrub-sensitive';
+
+export type TransactionEvent = Parameters<NonNullable<BrowserOptions['beforeSendTransaction']>>[0];
 
 interface Context {
   extra?: Record<string, unknown>;
@@ -267,4 +269,13 @@ export function scrubSentryBreadcrumb(breadcrumb: Breadcrumb): Breadcrumb {
     message: breadcrumb.message ? scrubString(breadcrumb.message) : breadcrumb.message,
     data: breadcrumb.data ? (scrubSensitive(breadcrumb.data) as Breadcrumb['data']) : breadcrumb.data,
   };
+}
+
+// Branché en `beforeSendTransaction` : Sentry n'appelle pas `beforeSend` pour les transactions (traces de
+// performance), qui embarquent pourtant l'URL complète de la page (ex. lien de réinitialisation du mot de passe
+// ou d'invitation) dans `request.url`, les contextes et les spans.
+export function scrubSentryTransaction(event: TransactionEvent): TransactionEvent {
+  const scrubbed = scrubSensitive(event) as TransactionEvent;
+  if (event.user) scrubbed.user = { id: event.user.id, role: event.user.role };
+  return scrubbed;
 }
