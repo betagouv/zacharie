@@ -20,6 +20,7 @@ import {
   getPerformanceContext,
   scrubSentryBreadcrumb,
   scrubSentryEvent,
+  scrubSentryTransaction,
 } from './services/sentry.ts';
 import { initMatomo } from './services/matomo.ts';
 import 'dayjs/locale/fr';
@@ -114,6 +115,7 @@ if (import.meta.env.VITE_ENV === 'prod' || import.meta.env.VITE_ENV === 'test') 
 
       return scrubSentryEvent(event);
     },
+    beforeSendTransaction: scrubSentryTransaction,
     beforeBreadcrumb: scrubSentryBreadcrumb,
   });
 } else {
