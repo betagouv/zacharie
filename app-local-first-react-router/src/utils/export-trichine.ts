@@ -107,9 +107,20 @@ export function ftpToExportRow(ftp: LaboFTPListItem, mesEntites: Array<string>):
   };
 }
 
+// Un texte qui commence par = + - @ (ou tabulation / retour chariot) serait exécuté comme une formule
+// par Excel ou un LIMS : on le préfixe d'une apostrophe. Les nombres restent tels quels.
+function neutralizeFormula(text: string): string {
+  return /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+}
+
 function csvCell(value: ExportValue): string {
   if (value === null) return '';
-  const text = Array.isArray(value) ? value.join('|') : String(value);
+  const text =
+    typeof value === 'string'
+      ? neutralizeFormula(value)
+      : Array.isArray(value)
+        ? value.map(neutralizeFormula).join('|')
+        : String(value);
   return /[";\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
