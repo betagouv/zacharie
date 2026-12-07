@@ -35,7 +35,7 @@ import type {
   UserPartenaireResponse,
   UserEntityResponse,
 } from '~/types/responses';
-import { entityAdminInclude, type EntityWithUserRelation } from '~/types/entity';
+import { entityFicheSelect, entityMembersRelationsSelect, type EntityWithUserRelation } from '~/types/entity';
 import {
   EntityRelationType,
   EntityTypes,
@@ -63,26 +63,26 @@ import { requestCarcassesReload } from '~/utils/carcasses-reload';
 
 // Schemas for validation
 const loginSchema = z.object({
-  email: z.string().email('Email invalide'),
+  email: z.email('Email invalide'),
   username: z.string().optional(),
   passwordUser: z.string().min(1, 'Le mot de passe est requis'),
 });
 
 const signupSchema = z.object({
-  email: z.string().email('Email invalide'),
+  email: z.email('Email invalide'),
   username: z.string().optional(),
   passwordUser: z.string().min(12, 'Le mot de passe doit contenir au moins 12 caractères'),
 });
 
 const signupWithInvitationTokenSchema = z.object({
-  email: z.string().email('Email invalide'),
+  email: z.email('Email invalide'),
   username: z.string().optional(),
   passwordUser: z.string().min(12, 'Le mot de passe doit contenir au moins 12 caractères'),
   invitationToken: z.string().optional(),
 });
 
 const forgetPasswordSchema = z.object({
-  email: z.string().email('Email invalide'),
+  email: z.email('Email invalide'),
   username: z.string().optional(),
 });
 
@@ -107,7 +107,7 @@ router.post(
           ok: false,
           data: { user: null },
           message: '',
-          error: result.error.errors[0].message,
+          error: result.error.issues[0].message,
         });
         return;
       }
@@ -299,7 +299,7 @@ router.post(
           ok: false,
           data: { user: null },
           message: '',
-          error: result.error.errors[0].message,
+          error: result.error.issues[0].message,
         });
         return;
       }
@@ -402,7 +402,7 @@ router.post(
           ok: false,
           data: { user: null },
           message: '',
-          error: result.error.errors[0].message,
+          error: result.error.issues[0].message,
         });
         return;
       }
@@ -571,7 +571,7 @@ router.post(
           ok: false,
           data: { user: null },
           message: '',
-          error: result.error.errors[0].message,
+          error: result.error.issues[0].message,
         });
         return;
       }
@@ -683,7 +683,7 @@ router.post(
           ok: false,
           data: { user: null },
           message: '',
-          error: result.error.errors[0].message,
+          error: result.error.issues[0].message,
         });
         return;
       }
@@ -822,7 +822,7 @@ router.post(
           ok: false,
           data: { user: null },
           message: '',
-          error: result.error.errors[0].message,
+          error: result.error.issues[0].message,
         });
         return;
       }
@@ -920,7 +920,7 @@ router.post(
 );
 
 const trouverPremierDetenteurBodySchema = z.object({
-  email: z.string().email("Format d'email invalide"),
+  email: z.email("Format d'email invalide"),
   numero: z.string().min(1, 'Le numéro de la fiche est obligatoire'),
 });
 router.post(
@@ -939,7 +939,7 @@ router.post(
         res.status(406).send({
           ok: false,
           data: { user: null },
-          error: result.error.errors[0].message,
+          error: result.error.issues[0].message,
         });
         return;
       }
@@ -1025,7 +1025,7 @@ router.post(
 );
 
 const inviteUserBodySchema = z.object({
-  email: z.string().email("Format d'email invalide"),
+  email: z.email("Format d'email invalide"),
   entity_id: z.string(),
 });
 
@@ -1137,7 +1137,7 @@ const userUpdateSchema = z.object({
   [Prisma.UserScalarFieldEnum.prenom]: z.string().optional(),
   [Prisma.UserScalarFieldEnum.prochain_bracelet_a_utiliser]: z.number().optional(),
   [Prisma.UserScalarFieldEnum.telephone]: z.string().optional(),
-  [Prisma.UserScalarFieldEnum.email]: z.string().email().optional(),
+  [Prisma.UserScalarFieldEnum.email]: z.email().optional(),
   [Prisma.UserScalarFieldEnum.addresse_ligne_1]: z.string().optional(),
   [Prisma.UserScalarFieldEnum.addresse_ligne_2]: z.string().optional(),
   [Prisma.UserScalarFieldEnum.code_postal]: z.string().optional(),
@@ -1449,9 +1449,10 @@ router.get(
           },
         },
       },
-      include: {
+      select: {
+        ...entityFicheSelect,
         EntityRelationsWithUsers: {
-          ...entityAdminInclude.EntityRelationsWithUsers,
+          select: entityMembersRelationsSelect,
           where: {
             relation: EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY,
             deleted_at: null,
@@ -1509,21 +1510,20 @@ router.get(
             // l'appartenance à une fédération ne sert qu'au tableau de bord, pas à la circulation des carcasses
             EntityRelatedWithUser: { type: { notIn: FEDERATION_ENTITY_TYPES } },
           },
-          include: {
-            EntityRelatedWithUser: true,
+          select: {
+            status: true,
+            EntityRelatedWithUser: { select: { ...entityFicheSelect, etg_linked_to_svi_id: true } },
           },
           orderBy: {
             updated_at: 'desc',
           },
         })
         .then((entityRelations) =>
-          entityRelations.map(
-            (rel): EntityWithUserRelation => ({
-              ...rel.EntityRelatedWithUser,
-              relation: EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY,
-              relationStatus: rel.status,
-            })
-          )
+          entityRelations.map((rel) => ({
+            ...rel.EntityRelatedWithUser,
+            relation: EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY,
+            relationStatus: rel.status,
+          }))
         );
 
       const svisICanTransmitCarcassesTo = !user.roles.includes(UserRoles.ETG)
@@ -1539,6 +1539,7 @@ router.get(
                 },
                 deleted_at: null,
               },
+              select: entityFicheSelect,
             })
             .then((entities) =>
               entities.map(
@@ -1557,8 +1558,8 @@ router.get(
             relation: EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY,
             deleted_at: null,
           },
-          include: {
-            EntityRelatedWithUser: true,
+          select: {
+            EntityRelatedWithUser: { select: entityFicheSelect },
           },
           orderBy: {
             updated_at: 'desc',
@@ -1603,6 +1604,7 @@ router.get(
               ],
             },
           },
+          select: entityFicheSelect,
           orderBy: {
             updated_at: 'desc',
           },
@@ -1638,8 +1640,11 @@ router.get(
         detenteursInitiaux.unshift(user);
       }
 
+      const myEntities: Array<EntityWithUserRelation> = entitiesICanHandleCarcassOnBehalf.map(
+        ({ etg_linked_to_svi_id, ...entity }) => entity
+      );
       const allEntities = [
-        ...entitiesICanHandleCarcassOnBehalf,
+        ...myEntities,
         ...entitiesICanTransmitCarcasseTo,
         ...svisICanTransmitCarcassesTo,
         ...allOtherEntities.map((entity) => ({ ...entity, relation: EntityRelationType.NONE })),
@@ -1647,7 +1652,7 @@ router.get(
 
       const ccgs = entitiesICanTransmitCarcasseTo.filter((entity) => entity.type === EntityTypes.CCG);
 
-      const associationsDeChasse = entitiesICanHandleCarcassOnBehalf.filter(
+      const associationsDeChasse = myEntities.filter(
         (entity) => entity.type === EntityTypes.PREMIER_DETENTEUR
       );
 
@@ -1682,8 +1687,7 @@ router.get(
           collecteursPro: collecteursPro satisfies Array<EntityWithUserRelation>,
           etgs: etgs satisfies Array<EntityWithUserRelation>,
           svis: svis satisfies Array<EntityWithUserRelation>,
-          entitiesICanHandleCarcassOnBehalf:
-            entitiesICanHandleCarcassOnBehalf satisfies Array<EntityWithUserRelation>,
+          entitiesICanHandleCarcassOnBehalf: myEntities satisfies Array<EntityWithUserRelation>,
           circuitCourt: circuitCourt satisfies Array<EntityWithUserRelation>,
         },
         error: '',

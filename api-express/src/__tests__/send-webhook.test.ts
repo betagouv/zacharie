@@ -35,6 +35,11 @@ describe('sendWebhook', () => {
 
   test('sends the v1 API shape, without the raw user rows', async () => {
     vi.mocked(prisma.apiKeyApprovalByUserOrEntity.findMany).mockResolvedValueOnce([approval] as any);
+    vi.mocked(prisma.user.findUnique).mockResolvedValueOnce({
+      id: 'exam-1',
+      deleted_at: null,
+      roles: ['CHASSEUR'],
+    } as any);
     vi.mocked(prisma.carcasse.findUnique).mockResolvedValueOnce({
       numero_bracelet: 'BR-A',
       fei_numero: 'ZACH-1',

@@ -5,7 +5,7 @@ import {
   Prisma,
   type Entity,
   type User,
-  type UserRoles,
+  UserRoles,
 } from '@prisma/client';
 import { z } from 'zod';
 import prisma from '~/prisma';
@@ -69,15 +69,14 @@ export function chasseurDestinataireToInput(
   return { ...rest, type: particulier ? EntityTypes.CONSOMMATEUR_FINAL : EntityTypes.CIRCUIT_COURT };
 }
 
-// les entités auxquelles un chasseur transmet des carcasses
-const RECIPIENT_TYPES: Array<EntityTypes> = [
+// les entités professionnelles auxquelles un chasseur transmet des carcasses (hors particuliers)
+const PROFESSIONAL_RECIPIENT_TYPES: Array<EntityTypes> = [
   EntityTypes.ETG,
   EntityTypes.COLLECTEUR_PRO,
   EntityTypes.COMMERCE_DE_DETAIL,
   EntityTypes.CANTINE_OU_RESTAURATION_COLLECTIVE,
   EntityTypes.ASSOCIATION_CARITATIVE,
   EntityTypes.REPAS_DE_CHASSE_OU_ASSOCIATIF,
-  EntityTypes.CONSOMMATEUR_FINAL,
   EntityTypes.CIRCUIT_COURT,
 ];
 
@@ -109,21 +108,28 @@ export async function createDestinataire(
     zacharie_compatible: true,
   };
 
-  // un destinataire déjà enregistré sur Zacharie ne doit pas être créé en double.
+  // Un particulier (consommateur final) est propre au chasseur qui l'enregistre : il n'est jamais
+  // retrouvé parmi les entités existantes (ce serait révéler l'adresse d'une personne), et un
+  // professionnel n'est jamais retrouvé parmi les particuliers.
+  const isConsommateurFinal = body.type === EntityTypes.CONSOMMATEUR_FINAL;
+
+  // un destinataire professionnel déjà enregistré sur Zacharie ne doit pas être créé en double.
   // On le retrouve par SIRET, sinon par raison sociale + code postal, quel que soit le type saisi :
   // un ETG saisi comme commerce de détail est retrouvé comme ETG.
-  const existingEntity = await prisma.entity.findFirst({
-    where: {
-      deleted_at: null,
-      type: { in: RECIPIENT_TYPES },
-      ...(data.siret
-        ? { siret: data.siret }
-        : {
-            raison_sociale: { equals: data.raison_sociale, mode: 'insensitive' },
-            code_postal: data.code_postal,
-          }),
-    },
-  });
+  const existingEntity = isConsommateurFinal
+    ? null
+    : await prisma.entity.findFirst({
+        where: {
+          deleted_at: null,
+          type: { in: PROFESSIONAL_RECIPIENT_TYPES },
+          ...(data.siret
+            ? { siret: data.siret }
+            : {
+                raison_sociale: { equals: data.raison_sociale, mode: 'insensitive' },
+                code_postal: data.code_postal,
+              }),
+        },
+      });
 
   if (existingEntity) {
     return { entity: null, existingEntity, status: 406, error: 'Entité déjà existante' };
@@ -131,9 +137,9 @@ export async function createDestinataire(
 
   // un SIRET déjà porté par une entité qui ne reçoit pas de carcasses (CCG, SVI, association de chasse)
   // est une erreur de saisie : on ne crée pas de destinataire en double
-  if (data.siret) {
+  if (data.siret && !isConsommateurFinal) {
     const otherEntity = await prisma.entity.findFirst({
-      where: { deleted_at: null, siret: data.siret },
+      where: { deleted_at: null, siret: data.siret, type: { not: EntityTypes.CONSOMMATEUR_FINAL } },
     });
     if (otherEntity) {
       return {
@@ -151,7 +157,15 @@ export async function createDestinataire(
     },
   });
 
-  if (existingUser && existingUser.roles.length > 0) {
+  // le même particulier peut être enregistré par plusieurs chasseurs : chacun a sa propre entité,
+  // et son compte (déjà consommateur final) est rattaché à la nouvelle
+  const reuseConsommateurFinal =
+    isConsommateurFinal &&
+    !!existingUser &&
+    existingUser.roles.length === 1 &&
+    existingUser.roles[0] === UserRoles.CONSOMMATEUR_FINAL;
+
+  if (existingUser && existingUser.roles.length > 0 && !reuseConsommateurFinal) {
     return {
       entity: null,
       status: 409,
@@ -165,7 +179,9 @@ export async function createDestinataire(
   createdEntity = await updateOrCreateBrevoCompany(createdEntity);
 
   let ownerUser: User;
-  if (!existingUser) {
+  if (reuseConsommateurFinal) {
+    ownerUser = existingUser!;
+  } else if (!existingUser) {
     ownerUser = await prisma.user.create({
       data: {
         id: await createUserId(),

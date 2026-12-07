@@ -7,6 +7,7 @@ import { z } from 'zod';
 import type { SyncScope } from '~/utils/sync-scope';
 import { SyncRejectedError } from '~/utils/sync-errors';
 import { assertNoNewDeletedEntity } from '~/utils/deleted-entities';
+import { assertCanDesignateEntityIds } from '~/utils/designated-entities';
 import { isStaleWrite, nextVersion } from '~/utils/sync-version';
 import { isAllowedPremierDetenteurUserId } from '~/utils/premier-detenteur-user-id';
 
@@ -127,6 +128,11 @@ export async function syncFei(
   const canWriteOwnership = !existingFei || scope.isFeiOwner(existingFei);
   if (canWriteOwnership) {
     await assertNoNewDeletedEntity(body, existingFei, ['premier_detenteur_entity_id'], opts.deletedEntityIds);
+    // le premier détenteur désigné est renvoyé avec les carcasses : pas d'entité confidentielle inconnue
+    const premierDetenteurEntityId = body.premier_detenteur_entity_id;
+    if (premierDetenteurEntityId && premierDetenteurEntityId !== existingFei?.premier_detenteur_entity_id) {
+      await assertCanDesignateEntityIds([premierDetenteurEntityId], numero, user);
+    }
   }
 
   // L'approbation de mise sur le marché est la signature réglementaire de l'examinateur initial.

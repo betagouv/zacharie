@@ -1120,7 +1120,12 @@ export default function DestinataireSelectPremierDetenteur({
     [carcassesRestantes]
   );
 
-  const ccgs = ccgsIds.map((id) => entities[id]);
+  // le store contient aussi les CCG vus sur des fiches (relation NONE) : le serveur refuse un dépôt
+  // dans un CCG que le chasseur n'a pas enregistré, sauf s'il est déjà le dépôt d'une carcasse de la fiche
+  const depotsDeLaFiche = new Set(allCarcasses.map((c) => c.premier_detenteur_depot_entity_id));
+  const ccgs = ccgsIds
+    .map((id) => entities[id])
+    .filter((entity) => entity.relation !== EntityRelationType.NONE || depotsDeLaFiche.has(entity.id));
   const etgs = etgsIds.map((id) => entities[id]);
   const collecteursPros = collecteursProIds.map((id) => entities[id]);
   // le store contient aussi les partenaires circuit court vus sur des fiches (relation NONE) :

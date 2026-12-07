@@ -16,11 +16,14 @@ export type ApprovalRequestForApi = {
   ok: boolean;
   data: {
     approvalStatus: ApiKeyApprovalStatus;
-    habilitePourExamenInitial: boolean;
+    habilitePourExamenInitial: boolean | null;
   };
   error?: string;
   message?: string;
 };
+
+const APPROVAL_REQUEST_MESSAGE =
+  "La demande d'approbation a été envoyée. L'utilisateur doit désormais se rendre sur https://zacharie.beta.gouv.fr/app/chasseur/profil/partage-de-mes-donnees pour approuver ou rejeter la demande. Il se connecte puis clique sur 'Paramètres' puis 'Partage de mes données'. Pour toute question ou remarque, veuillez contacter le support via le formulaire de contact https://zacharie.beta.gouv.fr/contact.";
 
 router.post(
   '/user',
@@ -34,7 +37,7 @@ router.post(
       next: express.NextFunction
     ) => {
       const bodySchema = z.object({
-        email: z.string().email("Format d'email invalide"),
+        email: z.email("Format d'email invalide"),
       });
 
       const bodyResult = bodySchema.safeParse(req.body);
@@ -55,12 +58,15 @@ router.post(
         },
       });
 
+      // un email inconnu reçoit la même réponse qu'une demande en attente : la clé ne doit pas
+      // pouvoir tester l'existence d'un compte
       if (!user || user.deleted_at) {
-        const error = new Error(
-          `L'email ${email} n'est pas trouvé dans la base de données. Si vous pensez que c'est une erreur, veuillez contacter le support via le formulaire de contact https://zacharie.beta.gouv.fr/contact.`
-        );
-        res.status(400);
-        return next(error);
+        res.status(200).send({
+          ok: true,
+          data: { approvalStatus: ApiKeyApprovalStatus.PENDING, habilitePourExamenInitial: null },
+          message: APPROVAL_REQUEST_MESSAGE,
+        });
+        return;
       }
 
       const approval = await prisma.apiKeyApprovalByUserOrEntity.upsert({
@@ -82,14 +88,16 @@ router.post(
         ok: true,
         data: {
           approvalStatus: approval.status,
+          // donnée de l'utilisateur : seulement une fois qu'il a approuvé l'accès
           habilitePourExamenInitial:
-            user.roles.includes(UserRoles.CHASSEUR) &&
-            !!user.est_forme_a_l_examen_initial &&
-            !!user.numero_cfei &&
-            user.activated,
+            approval.status === ApiKeyApprovalStatus.APPROVED
+              ? user.roles.includes(UserRoles.CHASSEUR) &&
+                !!user.est_forme_a_l_examen_initial &&
+                !!user.numero_cfei &&
+                user.activated
+              : null,
         },
-        message:
-          "La demande d'approbation a été envoyée. L'utilisateur doit désormais se rendre sur https://zacharie.beta.gouv.fr/app/chasseur/profil/partage-de-mes-donnees pour approuver ou rejeter la demande. Il se connecte puis clique sur 'Paramètres' puis 'Partage de mes données'. Pour toute question ou remarque, veuillez contacter le support via le formulaire de contact https://zacharie.beta.gouv.fr/contact.",
+        message: APPROVAL_REQUEST_MESSAGE,
       });
     }
   )

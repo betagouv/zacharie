@@ -10,7 +10,7 @@ import type {
 import prisma from '~/prisma';
 import { EntityRelationType, Prisma, UserRoles } from '@prisma/client';
 import { RequestWithUser } from '~/types/request';
-import type { EntityWithUserRelation } from '~/types/entity';
+import { entityFicheSelect, type EntityWithUserRelation } from '~/types/entity';
 import z from 'zod';
 import { capture } from '~/third-parties/sentry';
 import { userFeiSelect } from '~/types/user';
@@ -142,7 +142,6 @@ router.get(
     for (const carcasse of carcasses) {
       if (carcasse.examinateur_initial_user_id) userIds.add(carcasse.examinateur_initial_user_id);
       if (carcasse.premier_detenteur_user_id) userIds.add(carcasse.premier_detenteur_user_id);
-      if (carcasse.svi_user_id) userIds.add(carcasse.svi_user_id);
       if (carcasse.created_by_user_id) userIds.add(carcasse.created_by_user_id);
       if (carcasse.premier_detenteur_entity_id) entityIds.add(carcasse.premier_detenteur_entity_id);
       if (carcasse.premier_detenteur_depot_entity_id)
@@ -242,7 +241,7 @@ router.get(
       select: userFeiSelect,
     });
     const entities = await prisma.entity
-      .findMany({ where: { id: { in: [...entityIds].filter(Boolean) } } })
+      .findMany({ where: { id: { in: [...entityIds].filter(Boolean) } }, select: entityFicheSelect })
       .then((entitiesFromFeis) =>
         entitiesFromFeis.map(
           (entity): EntityWithUserRelation => ({
@@ -463,7 +462,10 @@ router.get(
       if (i.intermediaire_depot_entity_id) entityIds.add(i.intermediaire_depot_entity_id);
     }
     const entities = (
-      await prisma.entity.findMany({ where: { id: { in: [...entityIds].filter(Boolean) } } })
+      await prisma.entity.findMany({
+        where: { id: { in: [...entityIds].filter(Boolean) } },
+        select: entityFicheSelect,
+      })
     ).map(
       (entity): EntityWithUserRelation => ({
         ...entity,

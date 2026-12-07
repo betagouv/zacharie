@@ -178,7 +178,6 @@ describe('POST /entite/partenaire', () => {
           EntityTypes.CANTINE_OU_RESTAURATION_COLLECTIVE,
           EntityTypes.ASSOCIATION_CARITATIVE,
           EntityTypes.REPAS_DE_CHASSE_OU_ASSOCIATIF,
-          EntityTypes.CONSOMMATEUR_FINAL,
           EntityTypes.CIRCUIT_COURT,
         ],
       },
@@ -225,6 +224,35 @@ describe('POST /entite/partenaire', () => {
     expect(sendEmail).not.toHaveBeenCalled();
   });
 
+  test('partenaire existant → seulement les champs d’une fiche, ni responsable ni données internes', async () => {
+    vi.mocked(prisma.entity.findFirst).mockResolvedValueOnce({
+      ...existingEntity,
+      nom_prenom_responsable: 'Jean Secret',
+      brevo_id: 'brevo-42',
+      code_trichine: 'CD01',
+      at_least_one_fei_treated: new Date(),
+      for_testing: false,
+    } as any);
+    vi.mocked(prisma.entityAndUserRelations.findFirst).mockResolvedValueOnce({ id: 'rel-existing' } as any);
+
+    const res = await authed(request(app).post('/entite/partenaire').send(validBody));
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.entity).toMatchObject({
+      id: 'boucherie-existante',
+      nom_d_usage: 'Boucherie Martin',
+    });
+    for (const field of [
+      'nom_prenom_responsable',
+      'brevo_id',
+      'code_trichine',
+      'at_least_one_fei_treated',
+      'for_testing',
+    ]) {
+      expect(res.body.data.entity).not.toHaveProperty(field);
+    }
+  });
+
   test('sans SIRET, le partenaire existant est retrouvé par raison sociale + code postal', async () => {
     vi.mocked(prisma.entity.findFirst).mockResolvedValueOnce(existingEntity as any);
     vi.mocked(prisma.entityAndUserRelations.findFirst).mockResolvedValueOnce({ id: 'rel-existing' } as any);
@@ -246,7 +274,6 @@ describe('POST /entite/partenaire', () => {
           EntityTypes.CANTINE_OU_RESTAURATION_COLLECTIVE,
           EntityTypes.ASSOCIATION_CARITATIVE,
           EntityTypes.REPAS_DE_CHASSE_OU_ASSOCIATIF,
-          EntityTypes.CONSOMMATEUR_FINAL,
           EntityTypes.CIRCUIT_COURT,
         ],
       },
@@ -442,5 +469,100 @@ describe('POST /entite/partenaire', () => {
     expect(vi.mocked(prisma.user.create).mock.calls[0][0].data.roles).toEqual([UserRoles.CONSOMMATEUR_FINAL]);
     expect(classifyDestinataire).not.toHaveBeenCalled();
     expect(sendEmail).toHaveBeenCalledTimes(1);
+  });
+
+  const particulierBody = {
+    raison_sociale: 'Paul Martin',
+    particulier: true,
+    address_ligne_1: '3 rue des Lilas',
+    address_ligne_2: '',
+    code_postal: '03000',
+    ville: 'Moulins',
+    siret: '',
+    email: 'paul.martin@example.fr',
+    nom_de_famille: 'Martin',
+    prenom: 'Paul',
+  };
+
+  test('particulier : jamais retrouvé parmi les entités existantes, toujours créé pour le chasseur', async () => {
+    mockCreation('particulier-created');
+
+    const res = await authed(request(app).post('/entite/partenaire').send(particulierBody));
+
+    expect(res.status).toBe(200);
+    // aucune recherche d'entité existante (ni par SIRET, ni par raison sociale + code postal)
+    expect(prisma.entity.findFirst).not.toHaveBeenCalled();
+    expect(prisma.entity.create).toHaveBeenCalledTimes(1);
+    expect(res.body.data.entity.id).toBe('particulier-created');
+    expect(res.body.data.relation).toMatchObject({
+      owner_id: regularUser.id,
+      entity_id: 'particulier-created',
+      relation: EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY,
+    });
+  });
+
+  test('particulier avec un SIRET : pas de recherche par SIRET, créé quand même', async () => {
+    mockCreation('particulier-created');
+
+    await authed(
+      request(app)
+        .post('/entite/partenaire')
+        .send({ ...particulierBody, siret: '12345678900012' })
+    ).expect(200);
+
+    expect(prisma.entity.findFirst).not.toHaveBeenCalled();
+    expect(prisma.entity.create).toHaveBeenCalledTimes(1);
+  });
+
+  test('particulier déjà enregistré par un autre chasseur (même email) : nouvelle entité, même compte', async () => {
+    mockCreation('particulier-bis');
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({
+      id: 'consommateur-existant',
+      email: particulierBody.email,
+      roles: [UserRoles.CONSOMMATEUR_FINAL],
+    } as any);
+
+    const res = await authed(request(app).post('/entite/partenaire').send(particulierBody));
+
+    expect(res.status).toBe(200);
+    expect(prisma.entity.create).toHaveBeenCalledTimes(1);
+    expect(prisma.user.create).not.toHaveBeenCalled();
+    expect(prisma.user.update).not.toHaveBeenCalled();
+    expect(prisma.entityAndUserRelations.create).toHaveBeenCalledWith({
+      data: {
+        owner_id: 'consommateur-existant',
+        entity_id: 'particulier-bis',
+        relation: EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY,
+        status: EntityRelationStatus.ADMIN,
+      },
+    });
+    expect(res.body.data.entity.id).toBe('particulier-bis');
+  });
+
+  test('particulier avec l’email d’un compte d’un autre rôle → 409, rien n’est créé', async () => {
+    mockCreation('particulier-created');
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({
+      id: 'un-chasseur',
+      email: particulierBody.email,
+      roles: [UserRoles.CHASSEUR],
+    } as any);
+
+    const res = await authed(request(app).post('/entite/partenaire').send(particulierBody));
+
+    expect(res.status).toBe(409);
+    expect(prisma.entity.create).not.toHaveBeenCalled();
+  });
+
+  test('professionnel : le SIRET d’un particulier ne bloque pas la création', async () => {
+    mockCreation('pro-created');
+
+    await authed(request(app).post('/entite/partenaire').send(validBody)).expect(200);
+
+    const otherEntityArgs = vi.mocked(prisma.entity.findFirst).mock.calls[1][0] as any;
+    expect(otherEntityArgs.where).toEqual({
+      deleted_at: null,
+      siret: '12345678900012',
+      type: { not: EntityTypes.CONSOMMATEUR_FINAL },
+    });
   });
 });

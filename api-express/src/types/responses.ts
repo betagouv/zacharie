@@ -22,6 +22,7 @@ import type { UserForFei, UserForAdmin, UserPartenaire } from './user';
 import type { BugInvestigationMessage } from './bug-investigation';
 import type {
   EntityForAdmin,
+  EntityForFiche,
   EntityWithUserRelation,
   EntityWithUserRelations,
   EntitiesByTypeAndId,
@@ -80,7 +81,7 @@ export interface UserPartenaireResponse {
 export interface UserEntityResponse {
   ok: boolean;
   data: {
-    entity: Entity | null;
+    entity: EntityForFiche | null;
     relation: EntityAndUserRelations | null;
   };
   error: string;

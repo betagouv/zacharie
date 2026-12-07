@@ -5,6 +5,7 @@ import {
   ApiKeyLogAction,
   ApiKeyScope,
   Entity,
+  Prisma,
   User,
 } from '@prisma/client';
 import prisma from '~/prisma';
@@ -12,6 +13,7 @@ import { IS_DEV_OR_TEST } from '~/config';
 import { carcasseForApiSelect, CarcasseGetForApi } from '~/types/carcasse';
 import { feiForApiSelect, FeiGetForApi } from '~/types/fei';
 import { RequestWithApiKey } from '~/types/request';
+import { getCarcasseAccessWhereForApiUser } from '~/utils/carcasse-access';
 import express from 'express';
 import dayjs from 'dayjs';
 
@@ -177,41 +179,22 @@ export async function getRequestedUser(
     },
   });
 
-  // un utilisateur supprimé ne partage plus ses données, même s'il avait approuvé l'accès avant
-  if (!user || user.deleted_at) {
-    return {
-      error: `Votre clé n'est pas autorisée à accéder à des données de cet utilisateur par cette requête. Si vous pensez que c'est une erreur, veuillez contacter le support via le formulaire de contact https://zacharie.beta.gouv.fr/contact.`,
-    };
-  }
+  // Utilisateur inconnu, supprimé, demande absente, en attente ou rejetée : même réponse, pour que la
+  // clé ne puisse pas tester l'existence d'un compte. Un utilisateur supprimé ne partage plus ses
+  // données, même s'il avait approuvé l'accès avant.
+  const approval =
+    user && !user.deleted_at
+      ? await prisma.apiKeyApprovalByUserOrEntity.findFirst({
+          where: {
+            api_key_id: apiKey?.id,
+            user_id: user.id,
+          },
+        })
+      : null;
 
-  const approval = await prisma.apiKeyApprovalByUserOrEntity.findFirst({
-    where: {
-      api_key_id: apiKey?.id,
-      user_id: user.id,
-    },
-  });
-
-  if (!approval) {
+  if (!user || user.deleted_at || approval?.status !== ApiKeyApprovalStatus.APPROVED) {
     return {
-      error: `Vous n'avez pas fait de demande d'accès pour cet email. Faites un appel POST /approval-request/user avec l'email de l'utilisateur auparavant. Si vous pensez que c'est une erreur, veuillez contacter le support via le formulaire de contact https://zacharie.beta.gouv.fr/contact.`,
-    };
-  }
-
-  if (approval.status === ApiKeyApprovalStatus.PENDING) {
-    return {
-      error: `Votre demande d'accès n'a pas encore été approuvée. L'utilisateur doit désormais se rendre sur https://zacharie.beta.gouv.fr/app/chasseur/profil/partage-de-mes-donnees pour approuver ou rejeter la demande. Il se connecte puis clique sur 'Paramètres' puis 'Partage de mes données'. Si vous pensez que c'est une erreur, veuillez contacter le support via le formulaire de contact https://zacharie.beta.gouv.fr/contact.`,
-    };
-  }
-
-  if (approval.status === ApiKeyApprovalStatus.REJECTED) {
-    return {
-      error: `Votre demande d'accès a été rejetée par l'utilisateur. Si vous pensez que c'est une erreur, veuillez contacter le support via le formulaire de contact https://zacharie.beta.gouv.fr/contact.`,
-    };
-  }
-
-  if (approval.status !== ApiKeyApprovalStatus.APPROVED) {
-    return {
-      error: `Votre demande d'accès n'a pas été approuvée. Si vous pensez que c'est une erreur, veuillez contacter le support via le formulaire de contact https://zacharie.beta.gouv.fr/contact.`,
+      error: `Votre clé n'a pas d'accès approuvé aux données de cet utilisateur. Faites d'abord un appel POST /approval-request/user avec son email : l'utilisateur doit ensuite approuver la demande sur https://zacharie.beta.gouv.fr/app/chasseur/profil/partage-de-mes-donnees (il se connecte puis clique sur 'Paramètres' puis 'Partage de mes données'). Si vous pensez que c'est une erreur, veuillez contacter le support via le formulaire de contact https://zacharie.beta.gouv.fr/contact.`,
     };
   }
 
@@ -291,6 +274,9 @@ export async function sendWebhook(
       },
     });
   }
+  // Même périmètre que les routes /user de l'API v1 : seulement les carcasses que l'utilisateur
+  // partage (les siennes, et celles des entités dont il est ADMIN). Calculé une fois, au besoin.
+  let accessWhere: Prisma.CarcasseWhereInput | null | undefined = undefined;
   for (const userApproval of userApprovals) {
     if (userApproval.status !== ApiKeyApprovalStatus.APPROVED) continue;
     const apiKey = userApproval.ApiKey;
@@ -301,40 +287,49 @@ export async function sendWebhook(
     let fei: FeiGetForApi | null = null;
     let carcasses: CarcasseGetForApi[] = [];
     let carcassesFei: FeiGetForApi | null = null;
+    if (feiNumero || carcasseZacharieId) {
+      if (accessWhere === undefined) {
+        const user = userId ? await prisma.user.findUnique({ where: { id: userId } }) : null;
+        accessWhere = user && !user.deleted_at ? await getCarcasseAccessWhereForApiUser(user) : null;
+      }
+      // hors du périmètre partagé par l'utilisateur : aucun webhook, pas même l'événement
+      if (!accessWhere) return;
+    }
     if (feiNumero) {
-      fei = await prisma.fei.findUnique({
-        where: {
-          numero: feiNumero,
-          deleted_at: null,
-        },
-        select: feiForApiSelect,
-      });
-
       carcasses = await prisma.carcasse.findMany({
         where: {
-          fei_numero: feiNumero,
-          deleted_at: null,
+          AND: [accessWhere!, { fei_numero: feiNumero, deleted_at: null }],
         },
         select: carcasseForApiSelect,
       });
+      if (carcasses.length) {
+        fei = await prisma.fei.findUnique({
+          where: {
+            numero: feiNumero,
+            deleted_at: null,
+          },
+          select: feiForApiSelect,
+        });
+      }
       carcassesFei = fei;
+      if (!fei) return;
     }
     if (carcasseZacharieId) {
       const carcasse = await prisma.carcasse.findUnique({
         where: {
           zacharie_carcasse_id: carcasseZacharieId,
           deleted_at: null,
+          AND: [accessWhere!],
         },
         select: carcasseForApiSelect,
       });
-      if (carcasse) {
-        carcasses.push(carcasse);
-        // la FEI ne sert qu'aux noms examinateur / premier détenteur de la carcasse
-        carcassesFei ??= await prisma.fei.findUnique({
-          where: { numero: carcasse.fei_numero },
-          select: feiForApiSelect,
-        });
-      }
+      if (!carcasse) return;
+      carcasses.push(carcasse);
+      // la FEI ne sert qu'aux noms examinateur / premier détenteur de la carcasse
+      carcassesFei ??= await prisma.fei.findUnique({
+        where: { numero: carcasse.fei_numero },
+        select: feiForApiSelect,
+      });
     }
     // même forme que les réponses de l'API v1 (cf WebhookPayload dans les swagger)
     const payload = {

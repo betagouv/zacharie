@@ -12,9 +12,10 @@ import { Badge } from '@codegouvfr/react-dsfr/Badge';
 import { Alert } from '@codegouvfr/react-dsfr/Alert';
 import { useNavigate } from 'react-router';
 import type { UserCCGsResponse, UserEntityResponse } from '@api/src/types/responses';
+import type { EntityForFiche } from '@api/src/types/entity';
 
 export default function MesCCGs() {
-  const [userCCGs, setUserCCGs] = useState<Array<Entity>>([]);
+  const [userCCGs, setUserCCGs] = useState<Array<EntityForFiche>>([]);
   const user = useUser((state) => state.user)!;
 
   // Add this handler for CCG radio buttons
@@ -410,7 +411,7 @@ export default function MesCCGs() {
   );
 }
 
-function InputCCG({ addCCG }: { addCCG: (ccg: Entity) => void }) {
+function InputCCG({ addCCG }: { addCCG: (ccg: EntityForFiche) => void }) {
   const user = useUser((state) => state.user)!;
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
