@@ -111,5 +111,8 @@
     "semi": true,
     "printWidth": 110,
     "tabWidth": 2
+  },
+  "overrides": {
+    "uuid": "11.1.1"
   }
 }
