@@ -217,18 +217,28 @@ export async function getRequestedUser(
   };
 }
 
+function apiKeyIsAuthorized(apiKey: ApiKey, requiredScopes: ApiKeyScope[] = [], requireAllScopes = false) {
+  if (!apiKey.active || apiKey.deleted_at || (apiKey.expires_at && apiKey.expires_at <= new Date())) {
+    return false;
+  }
+  if (!requiredScopes.length) return true;
+  return requireAllScopes
+    ? requiredScopes.every((scope) => apiKey.scopes.includes(scope))
+    : requiredScopes.some((scope) => apiKey.scopes.includes(scope));
+}
+
 export const checkApiKeyIsValidMiddleware =
   (scopes: Array<ApiKeyScope>) =>
   async (req: RequestWithApiKey, res: express.Response, next: express.NextFunction) => {
     const apiKey = req.apiKey;
-    if (!apiKey.active || (apiKey.expires_at && apiKey.expires_at < new Date())) {
+    if (!apiKeyIsAuthorized(apiKey)) {
       const error = new Error(
         "Votre clé n'est pas active. Si vous pensez que c'est une erreur, veuillez contacter le support via le formulaire de contact https://zacharie.beta.gouv.fr/contact."
       );
       res.status(401);
       return next(error);
     }
-    if (!scopes.some((scope) => apiKey.scopes.includes(scope))) {
+    if (!apiKeyIsAuthorized(apiKey, scopes)) {
       const error = new Error(
         "Votre clé n'est pas autorisée à accéder à cette ressource. Si vous pensez que c'est une erreur, veuillez contacter le support via le formulaire de contact https://zacharie.beta.gouv.fr/contact."
       );
@@ -262,6 +272,10 @@ export async function sendWebhook(
     userApprovals?: Array<ApiKeyApprovalByUserOrEntity & { ApiKey: ApiKey }>;
   }
 ) {
+  const requiredScopes = [
+    ...(feiNumero ? [ApiKeyScope.FEI_READ_FOR_USER] : []),
+    ...(carcasseZacharieId ? [ApiKeyScope.CARCASSE_READ_FOR_USER] : []),
+  ];
   if (!userApprovals) {
     // sans user, `user_id: null` matcherait toutes les approbations d'entité
     if (!userId) return;
@@ -277,6 +291,7 @@ export async function sendWebhook(
   for (const userApproval of userApprovals) {
     if (userApproval.status !== ApiKeyApprovalStatus.APPROVED) continue;
     const apiKey = userApproval.ApiKey;
+    if (!apiKeyIsAuthorized(apiKey, requiredScopes, true)) continue;
     if (!apiKey.webhook_url) continue;
     // en dev, le bac à sable de l'API reçoit les webhooks en http://localhost
     if (!apiKey.webhook_url.startsWith('https://') && !IS_DEV_OR_TEST) continue;
