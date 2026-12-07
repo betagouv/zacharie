@@ -47,7 +47,7 @@ import utilsRouter from './controllers/utils.ts';
 import statsRouter from './controllers/stats.ts';
 import v1Router from './controllers/v1/index.ts';
 import apiKeyApprovalRouter from './controllers/api-key-approval.ts';
-import quizResultRouter from './controllers/quiz-result.ts';
+import quizResultRouter, { quizResultBodyParser } from './controllers/quiz-result.ts';
 import trichineRouter from './controllers/trichine.ts';
 import laboratoireRouter from './controllers/laboratoire.ts';
 import trichineAliasRouter from './controllers/trichine-alias.ts';
@@ -147,6 +147,7 @@ app.use((_req, res, next) => {
 });
 
 // Pre middleware
+app.use('/quiz-result', quizResultBodyParser);
 app.use(express.urlencoded({ extended: true }));
 app.use(express.json({ limit: '5mb' }));
 // ProConnect factice (dev/test) : monté avant helmet pour servir sa page HTML sans CSP

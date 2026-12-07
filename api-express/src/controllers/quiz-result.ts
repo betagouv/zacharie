@@ -7,6 +7,10 @@ import prisma from '~/prisma';
 
 const router: express.Router = express.Router();
 
+// Route publique et anonyme : un résultat de quiz pèse moins de 5 ko, on refuse tout corps plus gros.
+// Monté avant le parseur JSON global (5 Mo), qui ne relit pas un corps déjà parsé.
+export const quizResultBodyParser = express.json({ limit: '10kb' });
+
 const answerSchema = z.object({
   questionId: z.string().min(1).max(20),
   givenAnswer: z.boolean(),
