@@ -188,13 +188,71 @@ describe('GET /entite/working-for', () => {
     expect(authorizedCallArgs.include.EntityRelationsWithUsers.select.UserRelatedWithEntity).toBeDefined();
   });
 
-  test('allEntities query excludes CCG and for_testing entities for non-admins', async () => {
+  const CIRCUIT_COURT_TYPES = [
+    EntityTypes.COMMERCE_DE_DETAIL,
+    EntityTypes.CANTINE_OU_RESTAURATION_COLLECTIVE,
+    EntityTypes.ASSOCIATION_CARITATIVE,
+    EntityTypes.REPAS_DE_CHASSE_OU_ASSOCIATIF,
+    EntityTypes.CIRCUIT_COURT,
+  ];
+
+  async function hiddenTypesFor(user: object) {
+    vi.mocked(prisma.entity.findMany).mockResolvedValue([] as any);
+    await authed(request(app).get('/entite/working-for'), user).expect(200);
+    const firstCallArgs = vi.mocked(prisma.entity.findMany).mock.calls[0][0] as any;
+    return firstCallArgs.where.type.notIn as Array<EntityTypes>;
+  }
+
+  test('allEntities never lists CCG nor CONSOMMATEUR_FINAL (particuliers), whatever the user', async () => {
+    for (const user of [
+      regularUser,
+      adminUser,
+      { ...regularUser, roles: [UserRoles.CHASSEUR], activated: false },
+      { ...regularUser, roles: [UserRoles.COMMERCE_DE_DETAIL] },
+    ]) {
+      vi.mocked(prisma.entity.findMany).mockReset();
+      const hidden = await hiddenTypesFor(user);
+      expect(hidden).toContain(EntityTypes.CCG);
+      expect(hidden).toContain(EntityTypes.CONSOMMATEUR_FINAL);
+    }
+  });
+
+  test('allEntities hides every circuit court type from a chasseur, activated or not', async () => {
+    for (const activated of [true, false]) {
+      vi.mocked(prisma.entity.findMany).mockReset();
+      const hidden = await hiddenTypesFor({ ...regularUser, roles: [UserRoles.CHASSEUR], activated });
+      expect(hidden).toEqual(expect.arrayContaining(CIRCUIT_COURT_TYPES));
+      expect(hidden).not.toContain(EntityTypes.PREMIER_DETENTEUR);
+    }
+  });
+
+  test('allEntities lists only its own circuit court type to an activated circuit court account', async () => {
+    const hidden = await hiddenTypesFor({
+      ...regularUser,
+      roles: [UserRoles.COMMERCE_DE_DETAIL],
+      activated: true,
+    });
+    expect(hidden).not.toContain(EntityTypes.COMMERCE_DE_DETAIL);
+    expect(hidden).toEqual(
+      expect.arrayContaining(CIRCUIT_COURT_TYPES.filter((type) => type !== EntityTypes.COMMERCE_DE_DETAIL))
+    );
+  });
+
+  test('allEntities hides its own circuit court type from a non-activated circuit court account', async () => {
+    const hidden = await hiddenTypesFor({
+      ...regularUser,
+      roles: [UserRoles.COMMERCE_DE_DETAIL],
+      activated: false,
+    });
+    expect(hidden).toEqual(expect.arrayContaining(CIRCUIT_COURT_TYPES));
+  });
+
+  test('allEntities query excludes for_testing entities for non-admins', async () => {
     vi.mocked(prisma.entity.findMany).mockResolvedValue([] as any);
 
     await authed(request(app).get('/entite/working-for')).expect(200);
 
     const firstCallArgs = vi.mocked(prisma.entity.findMany).mock.calls[0][0] as any;
-    expect(firstCallArgs.where.type).toEqual({ not: EntityTypes.CCG });
     expect(firstCallArgs.where.for_testing).toBe(false);
     expect(firstCallArgs.where.deleted_at).toBeNull();
     // No include — that's the whole point of the fix

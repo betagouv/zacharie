@@ -48,6 +48,15 @@ import {
   MAX_ASSOCIATIONS_DE_CHASSE_ERROR,
 } from '~/utils/associations-de-chasse-limit';
 
+// les types circuit court dont le nom est aussi un rôle utilisateur
+const CIRCUIT_COURT_ENTITY_TYPES = [
+  EntityTypes.COMMERCE_DE_DETAIL,
+  EntityTypes.CANTINE_OU_RESTAURATION_COLLECTIVE,
+  EntityTypes.ASSOCIATION_CARITATIVE,
+  EntityTypes.REPAS_DE_CHASSE_OU_ASSOCIATIF,
+  EntityTypes.CIRCUIT_COURT,
+] as const;
+
 router.get(
   '/working-for',
   passport.authenticate('user', { session: false }),
@@ -59,11 +68,19 @@ router.get(
     ) => {
       const user = req.user!;
 
+      // les CCG et les particuliers (consommateurs finaux) ne sont jamais listés ;
+      // un type circuit court n'est listé que pour un compte activé de ce type, qui cherche son entreprise
+      const hiddenTypes: Array<EntityTypes> = [
+        EntityTypes.CCG,
+        EntityTypes.CONSOMMATEUR_FINAL,
+        ...CIRCUIT_COURT_ENTITY_TYPES.filter((type) => !(user.activated && user.roles.includes(type))),
+      ];
+
       const allEntities = await prisma.entity
         .findMany({
           where: {
             deleted_at: null,
-            type: { not: EntityTypes.CCG },
+            type: { notIn: hiddenTypes },
             ...(user.isZacharieAdmin ? {} : { for_testing: false }),
           },
           orderBy: {
