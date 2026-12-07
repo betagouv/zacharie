@@ -32,7 +32,7 @@ import {
 } from './config.ts';
 import { errorHandlers } from './middlewares/errors.ts';
 import { migrateLegacySessionCookie } from './middlewares/migrate-legacy-session-cookie.ts';
-import { capture, SENTRY_SCRUB_OPTIONS } from './third-parties/sentry.ts';
+import { SENTRY_SCRUB_OPTIONS } from './third-parties/sentry.ts';
 
 import userRouter from './controllers/user.ts';
 import userEntityRouter from './controllers/user-entity.ts';
@@ -233,11 +233,6 @@ mountE2eRoutes(app, process.env.NODE_ENV);
 //   if (currentroute) Sentry.setTag('currentroute', currentroute as string);
 //   next();
 // });
-
-app.post('/sentry-check', async (req, res) => {
-  capture('sentry-check', { extra: { test: 'test' } });
-  res.status(200).send({ ok: true, data: 'Sentry checked!' });
-});
 
 // Public quiz endpoint (anonymous, no auth)
 app.use('/quiz-result', quizResultRouter);
