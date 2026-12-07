@@ -1,5 +1,5 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
-import { ApiKeyApprovalStatus } from '@prisma/client';
+import { ApiKeyApprovalStatus, ApiKeyScope } from '@prisma/client';
 import prisma from '~/prisma';
 import { sendWebhook } from '~/utils/api';
 
@@ -14,7 +14,15 @@ beforeEach(() => {
 
 const approval = {
   status: ApiKeyApprovalStatus.APPROVED,
-  ApiKey: { id: 'key-1', webhook_url: 'https://partenaire.example.fr/webhook', private_key: 'secret' },
+  ApiKey: {
+    id: 'key-1',
+    active: true,
+    deleted_at: null as Date | null,
+    expires_at: null as Date | null,
+    scopes: [ApiKeyScope.CARCASSE_READ_FOR_USER],
+    webhook_url: 'https://partenaire.example.fr/webhook',
+    private_key: 'secret',
+  },
 };
 
 describe('sendWebhook', () => {
@@ -52,5 +60,52 @@ describe('sendWebhook', () => {
     });
     expect(payload.carcasses[0]).not.toHaveProperty('FeiExaminateurInitialUser');
     await vi.waitFor(() => expect(prisma.apiKeyLog.create).toHaveBeenCalledOnce());
+  });
+
+  test.each([
+    ['inactive', { active: false }],
+    ['soft deleted', { deleted_at: new Date() }],
+    ['expired', { expires_at: new Date(0) }],
+  ])('does not send data for an %s key', async (_label, keyState) => {
+    vi.mocked(prisma.apiKeyApprovalByUserOrEntity.findMany).mockResolvedValueOnce([
+      { ...approval, ApiKey: { ...approval.ApiKey, ...keyState } },
+    ] as any);
+
+    await sendWebhook('exam-1', 'CARCASSE_ASSIGNEE_AU_SVI', { carcasseZacharieId: 'ZACH-1_BR-A' });
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(prisma.carcasse.findUnique).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['FEI with no scopes', 'FEI_APPROBATION_MISE_SUR_LE_MARCHE' as const, { feiNumero: 'ZACH-1' }, []],
+    [
+      'FEI with only carcass scope',
+      'FEI_APPROBATION_MISE_SUR_LE_MARCHE' as const,
+      { feiNumero: 'ZACH-1' },
+      [ApiKeyScope.CARCASSE_READ_FOR_USER],
+    ],
+    [
+      'carcass with no scopes',
+      'CARCASSE_ASSIGNEE_AU_SVI' as const,
+      { carcasseZacharieId: 'ZACH-1_BR-A' },
+      [],
+    ],
+    [
+      'carcass with only FEI scope',
+      'CARCASSE_ASSIGNEE_AU_SVI' as const,
+      { carcasseZacharieId: 'ZACH-1_BR-A' },
+      [ApiKeyScope.FEI_READ_FOR_USER],
+    ],
+  ])('does not send %s', async (_label, event, identifiers, scopes) => {
+    vi.mocked(prisma.apiKeyApprovalByUserOrEntity.findMany).mockResolvedValueOnce([
+      { ...approval, ApiKey: { ...approval.ApiKey, scopes } },
+    ] as any);
+
+    await sendWebhook('exam-1', event, identifiers);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(prisma.fei.findUnique).not.toHaveBeenCalled();
+    expect(prisma.carcasse.findUnique).not.toHaveBeenCalled();
   });
 });
