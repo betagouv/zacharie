@@ -116,6 +116,14 @@ export const investigatorTools: Array<AlbertTool> = [
   },
 ];
 
+// Les résultats d'outils contiennent du texte saisi par les utilisateurs (journaux, commentaires,
+// noms…) : on les encadre pour que le modèle les lise comme des données, jamais comme des consignes.
+// Une balise fermante présente dans le texte est neutralisée pour qu'il ne puisse pas sortir du cadre.
+export function wrapToolResult(name: string, result: string): string {
+  const escaped = result.replace(/<(\/?)resultat_outil/gi, '<$1resultat-outil-neutralise');
+  return `<resultat_outil nom="${name}">\n${escaped}\n</resultat_outil>`;
+}
+
 export async function executeInvestigatorTool(name: string, rawArgs: string): Promise<string> {
   let args: Record<string, unknown>;
   try {
