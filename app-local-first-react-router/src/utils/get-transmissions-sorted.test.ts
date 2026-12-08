@@ -701,6 +701,18 @@ describe('computeTransmissions — fiches de CCG', () => {
     });
     expect(result[TID]).toBeUndefined();
   });
+
+  it('la fiche d’une carcasse lue seulement comme propriétaire du CCG n’apparaît pas comme fiche vide « À compléter »', () => {
+    const result = computeTransmissions({
+      carcasses: { C1: carcasse({ zacharie_carcasse_id: 'C1' }) },
+      carcassesIntermediaireById: {},
+      feis: { 'FEI-1': fei() },
+      user: chasseur,
+      entitiesWorkingDirectlyFor: noEntities,
+      ccgCarcasseIds: new Set(['C1']),
+    });
+    expect(Object.keys(result)).toEqual([]);
+  });
 });
 
 describe('computeTransmissions — allCarcassesDone', () => {

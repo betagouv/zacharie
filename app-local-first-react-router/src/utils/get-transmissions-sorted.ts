@@ -152,6 +152,8 @@ export function computeTransmissions({
   const meIsChassseur = user.roles.includes(UserRoles.CHASSEUR);
 
   const transmissionIdsByFeiNumero: Record<Fei['numero'], Array<string>> = {};
+  // fiches reçues seulement comme propriétaire du CCG : ce ne sont pas des fiches vides à compléter
+  const ccgOnlyFeiNumeros = new Set<Fei['numero']>();
   const feiDispatches: Record<Fei['numero'], number> = {};
 
   const transmissions: Record<string, CarcasseTransmissionWihMetadata> = {};
@@ -235,7 +237,10 @@ export function computeTransmissions({
   for (const carcasse of Object.values(allCarcasses)) {
     if (carcasse.deleted_at) continue;
     // carcasse lue seulement comme propriétaire du CCG : affichée dans l'onglet « Chambres froides »
-    if (ccgCarcasseIds.has(carcasse.zacharie_carcasse_id)) continue;
+    if (ccgCarcasseIds.has(carcasse.zacharie_carcasse_id)) {
+      ccgOnlyFeiNumeros.add(carcasse.fei_numero);
+      continue;
+    }
     const transmissionId = getTransmissionId(carcasse);
     if (transmissions[transmissionId]) {
       transmissions[transmissionId].carcasses.push(carcasse);
@@ -437,6 +442,7 @@ export function computeTransmissions({
       // ni de prochain détenteur
       // on simule la transmissionId par fei.numero : aucun risque de conflit encore
       if (transmissionIdsByFeiNumero[fei.numero]) continue;
+      if (ccgOnlyFeiNumeros.has(fei.numero)) continue;
       const tempTransmissionId = buildTransmissionId(fei.numero);
       // garde défensive : injoignable en pratique, toute transmission existante pour cette fei a été
       // créée par une carcasse, ce qui aurait aussi rempli transmissionIdsByFeiNumero[fei.numero] ci-dessus.
