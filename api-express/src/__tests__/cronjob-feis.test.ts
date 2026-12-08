@@ -1,5 +1,5 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
-import { CarcasseStatus, FeiOwnerRole } from '@prisma/client';
+import { CarcasseStatus, EntityTypes, FeiOwnerRole } from '@prisma/client';
 import prisma from '~/prisma';
 import { automaticClosingOfFeis } from '~/cronjobs/feis';
 import sendNotificationToUser from '~/service/notifications';
@@ -73,6 +73,22 @@ describe('automaticClosingOfFeis — carcasse selection (per-carcasse)', () => {
     expect(args.where.deleted_at).toBeNull();
     expect(args.where.svi_assigned_at).toHaveProperty('lte');
     expect(args.where.svi_assigned_at.lte).toBeInstanceOf(Date);
+  });
+
+  // Sans prise en charge par un ETG ni entité SVI, une assignation posée par un autre acteur ne doit
+  // pas aboutir à une acceptation automatique.
+  test("n'accepte que les carcasses prises en charge par un ETG et assignées à une entité SVI", async () => {
+    await automaticClosingOfFeis();
+
+    const args = vi.mocked(prisma.carcasse.findMany).mock.calls[0][0] as any;
+    expect(args.where.CarcasseIntermediaire).toEqual({
+      some: {
+        deleted_at: null,
+        prise_en_charge_at: { not: null },
+        CarcasseIntermediaireEntity: { type: EntityTypes.ETG },
+      },
+    });
+    expect(args.where.CarcasseSviEntity).toEqual({ type: EntityTypes.SVI });
   });
 
   test('une demande de modification en cours ne retient plus la carcasse (demande indicative)', async () => {

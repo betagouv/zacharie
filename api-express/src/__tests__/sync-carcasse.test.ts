@@ -1,4 +1,4 @@
-import { describe, test, expect, vi, beforeEach } from 'vitest';
+import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
 import { syncCarcasse } from '~/utils/sync-carcasse';
 import prisma from '~/prisma';
 
@@ -7,8 +7,10 @@ import {
   EntityRelationType,
   EntityRelationStatus,
   CarcasseStatus,
+  EntityTypes,
   FeiOwnerRole,
 } from '@prisma/client';
+import { carcasseAcceptableAutomatiquementWhere } from '~/utils/carcasse-prise-en-charge';
 import type { User } from '@prisma/client';
 import { fakeSyncScope } from './fake-sync-scope';
 
@@ -45,8 +47,24 @@ const baseCarcasse = {
   examinateur_anomalies_abats: ['old-abat'],
 } as any;
 
+// Type des entités des tests, lu par le contrôle des entités désignées et par celui de l'assignation
+// au SVI. Une entité absente de la table n'existe pas.
+const ENTITY_TYPES: Record<string, EntityTypes> = {
+  'entity-svi': EntityTypes.SVI,
+  'entity-etg': EntityTypes.ETG,
+  'entity-collecteur': EntityTypes.COLLECTEUR_PRO,
+};
+
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(prisma.entity.findUnique).mockImplementation((async (args: any) => {
+    const type = ENTITY_TYPES[args?.where?.id];
+    return type ? { type } : null;
+  }) as any);
+});
+
+afterEach(() => {
+  vi.mocked(prisma.entity.findUnique).mockReset();
 });
 
 describe('syncCarcasse — validation', () => {
@@ -266,11 +284,7 @@ describe('syncCarcasse — update', () => {
 describe('syncCarcasse — deletion', () => {
   test('soft-delete cascades to CarcasseIntermediaire', async () => {
     vi.mocked(prisma.fei.findUnique).mockResolvedValueOnce(baseFei);
-    // First findFirst → returns existing carcasse for the initial lookup
-    // Second findFirst → returns existing carcasse for the delete branch
-    vi.mocked(prisma.carcasse.findFirst)
-      .mockResolvedValueOnce(baseCarcasse)
-      .mockResolvedValueOnce(baseCarcasse);
+    vi.mocked(prisma.carcasse.findFirst).mockResolvedValueOnce(baseCarcasse);
     vi.mocked(prisma.carcasse.update).mockResolvedValueOnce({
       ...baseCarcasse,
       deleted_at: '2026-03-01',
@@ -386,9 +400,9 @@ describe('syncCarcasse — SVI-only fields', () => {
     expect(updateCall.data.svi_closed_by_user_id).toBe('user-svi');
   });
 
-  // L'assignation au SVI est faite par l'ETG, et le statut est recalculé par le client à chaque
-  // modification quel que soit le rôle : ces champs ne doivent pas tomber dans le périmètre SVI.
-  test('assignation SVI et statut restent écrivables par un non-SVI', async () => {
+  // Le statut est recalculé par le client à chaque modification quel que soit le rôle : il ne tombe
+  // pas dans le périmètre SVI. L'assignation au SVI, elle, n'appartient qu'à l'ETG détenteur en cours.
+  test("un chasseur n'assigne pas sa carcasse au SVI, mais le statut reste écrivable par un non-SVI", async () => {
     vi.mocked(prisma.fei.findUnique).mockResolvedValueOnce(baseFei);
     vi.mocked(prisma.carcasse.findFirst).mockResolvedValueOnce(baseCarcasse);
     vi.mocked(prisma.carcasse.update).mockResolvedValueOnce(baseCarcasse);
@@ -409,10 +423,41 @@ describe('syncCarcasse — SVI-only fields', () => {
     );
 
     const updateCall = vi.mocked(prisma.carcasse.update).mock.calls[0][0];
-    expect(updateCall.data.svi_assigned_at).toBe(assignedAt);
-    expect(updateCall.data.svi_entity_id).toBe('entity-svi');
+    expect(updateCall.data).not.toHaveProperty('svi_assigned_at');
+    expect(updateCall.data).not.toHaveProperty('svi_entity_id');
     expect(updateCall.data.svi_carcasse_status).toBe('REFUS_ETG_COLLECTEUR');
     expect(updateCall.data.svi_carcasse_status_set_at).toBe(assignedAt);
+  });
+
+  // Scénario d'attaque : une fiche et une carcasse créées dans le même envoi, assignées à un SVI par
+  // le chasseur lui-même, pour être acceptées automatiquement à J+10 sans ETG ni inspection.
+  test("un chasseur ne peut pas assigner au SVI une carcasse qu'il vient de créer", async () => {
+    vi.mocked(prisma.fei.findUnique).mockResolvedValueOnce(baseFei);
+    vi.mocked(prisma.carcasse.findFirst).mockResolvedValueOnce(null);
+    vi.mocked(prisma.carcasse.create).mockResolvedValueOnce({
+      ...baseCarcasse,
+      created_by_user_id: chasseur.id,
+    });
+    vi.mocked(prisma.carcasse.update).mockResolvedValueOnce(baseCarcasse);
+
+    await syncCarcasse(
+      'FEI-1',
+      'ZC-1',
+      {
+        fei_numero: 'FEI-1',
+        numero_bracelet: 'BR-1',
+        svi_assigned_at: new Date(),
+        svi_entity_id: 'entity-svi',
+        current_owner_role: FeiOwnerRole.PREMIER_DETENTEUR,
+      } as any,
+      chasseur,
+      scope
+    );
+
+    expect(prisma.carcasse.create).toHaveBeenCalled();
+    const updateCall = vi.mocked(prisma.carcasse.update).mock.calls[0][0];
+    expect(updateCall.data).not.toHaveProperty('svi_assigned_at');
+    expect(updateCall.data).not.toHaveProperty('svi_entity_id');
   });
 });
 
@@ -730,16 +775,142 @@ describe('syncCarcasse — champs réservés à un rôle', () => {
     expect(data).not.toHaveProperty('svi_carcasse_status');
   });
 
-  test("acceptation automatique 10 jours après l'assignation au SVI", async () => {
+  const carcasseAssigneeIlYA11Jours = {
+    ...carcasseDuChasseur,
+    svi_carcasse_status: CarcasseStatus.SANS_DECISION,
+    svi_assigned_at: new Date(Date.now() - 11 * 24 * 3600 * 1000),
+  };
+
+  test("acceptation automatique 10 jours après l'assignation au SVI, pour une carcasse prise en charge par un ETG", async () => {
+    vi.mocked(prisma.carcasse.count).mockResolvedValueOnce(1);
     const data = await syncAsEtg(
       { svi_carcasse_status: CarcasseStatus.ACCEPTE },
-      {
-        ...carcasseDuChasseur,
-        svi_carcasse_status: CarcasseStatus.SANS_DECISION,
-        svi_assigned_at: new Date(Date.now() - 11 * 24 * 3600 * 1000),
-      }
+      carcasseAssigneeIlYA11Jours
     );
     expect(data.svi_carcasse_status).toBe(CarcasseStatus.ACCEPTE);
+    expect(vi.mocked(prisma.carcasse.count).mock.calls[0][0]?.where).toMatchObject({
+      zacharie_carcasse_id: 'ZC-1',
+      ...carcasseAcceptableAutomatiquementWhere,
+    });
+  });
+
+  test("pas d'acceptation automatique sans prise en charge par un ETG ni entité SVI", async () => {
+    vi.mocked(prisma.carcasse.count).mockResolvedValueOnce(0);
+    const data = await syncAsEtg(
+      { svi_carcasse_status: CarcasseStatus.ACCEPTE },
+      carcasseAssigneeIlYA11Jours
+    );
+    expect(data).not.toHaveProperty('svi_carcasse_status');
+  });
+
+  test("l'ETG détenteur en cours assigne la carcasse à une entité SVI", async () => {
+    const assigneeLe = new Date();
+    const data = await syncAsEtg({ svi_assigned_at: assigneeLe, svi_entity_id: 'entity-svi' });
+    expect(data.svi_assigned_at).toBe(assigneeLe);
+    expect(data.svi_entity_id).toBe('entity-svi');
+  });
+
+  test("l'assignation à une entité qui n'est pas un SVI est ignorée", async () => {
+    const data = await syncAsEtg({ svi_assigned_at: new Date(), svi_entity_id: 'entity-collecteur' });
+    expect(data).not.toHaveProperty('svi_assigned_at');
+    expect(data).not.toHaveProperty('svi_entity_id');
+  });
+
+  test("l'ETG qui prend en charge et assigne au SVI dans le même envoi (hors ligne)", async () => {
+    const assigneeLe = new Date();
+    const data = await syncAsEtg(
+      {
+        current_owner_role: FeiOwnerRole.ETG,
+        current_owner_entity_id: 'entity-etg',
+        svi_assigned_at: assigneeLe,
+        svi_entity_id: 'entity-svi',
+      },
+      {
+        ...carcasseDuChasseur,
+        current_owner_role: FeiOwnerRole.COLLECTEUR_PRO,
+        current_owner_entity_id: 'entity-autre-collecteur',
+        next_owner_role: FeiOwnerRole.ETG,
+        next_owner_entity_id: 'entity-etg',
+      }
+    );
+    expect(data.svi_assigned_at).toBe(assigneeLe);
+    expect(data.svi_entity_id).toBe('entity-svi');
+  });
+
+  test("un ETG qui n'est pas détenteur en cours n'assigne pas au SVI", async () => {
+    const data = await syncAsEtg(
+      { svi_assigned_at: new Date(), svi_entity_id: 'entity-svi' },
+      {
+        ...carcasseDuChasseur,
+        current_owner_role: FeiOwnerRole.COLLECTEUR_PRO,
+        current_owner_entity_id: 'entity-autre-collecteur',
+        next_owner_role: FeiOwnerRole.ETG,
+        next_owner_entity_id: 'entity-etg',
+      }
+    );
+    expect(data).not.toHaveProperty('svi_assigned_at');
+    expect(data).not.toHaveProperty('svi_entity_id');
+  });
+
+  test("un collecteur qui ajoute une carcasse manquante recopie l'assignation d'une carcasse sœur", async () => {
+    const collecteur = { id: 'user-collecteur', roles: [UserRoles.COLLECTEUR_PRO] } as unknown as User;
+    const assigneeLe = new Date(Date.now() - 5 * 24 * 3600 * 1000);
+    vi.mocked(prisma.carcasse.create).mockResolvedValueOnce({
+      ...baseCarcasse,
+      created_by_user_id: collecteur.id,
+    });
+    vi.mocked(prisma.carcasse.update).mockResolvedValueOnce(baseCarcasse);
+    vi.mocked(prisma.carcasse.findFirst)
+      .mockResolvedValueOnce(null) // choix du premier détenteur repris d'une carcasse sœur
+      .mockResolvedValueOnce({ zacharie_carcasse_id: 'ZC-SOEUR' } as any) // assignation recopiée
+      .mockResolvedValueOnce({ zacharie_carcasse_id: 'ZC-SOEUR' } as any); // date d'assignation
+    await syncCarcasse(
+      'FEI-1',
+      'ZC-1',
+      {
+        fei_numero: 'FEI-1',
+        numero_bracelet: 'BR-2',
+        svi_assigned_at: assigneeLe,
+        svi_entity_id: 'entity-svi',
+      } as any,
+      collecteur,
+      etgScope,
+      { existingFei: baseFei, existingCarcasse: null }
+    );
+    const data = vi.mocked(prisma.carcasse.update).mock.calls[0][0].data;
+    expect(data.svi_assigned_at).toBe(assigneeLe);
+    expect(data.svi_entity_id).toBe('entity-svi');
+    expect(vi.mocked(prisma.carcasse.findFirst).mock.calls[1][0]?.where).toMatchObject({
+      fei_numero: 'FEI-1',
+      svi_entity_id: 'entity-svi',
+      svi_assigned_at: assigneeLe,
+    });
+  });
+
+  test("une carcasse ajoutée qui ne recopie aucune assignation existante n'est pas assignée au SVI", async () => {
+    const collecteur = { id: 'user-collecteur', roles: [UserRoles.COLLECTEUR_PRO] } as unknown as User;
+    vi.mocked(prisma.carcasse.create).mockResolvedValueOnce({
+      ...baseCarcasse,
+      created_by_user_id: collecteur.id,
+    });
+    vi.mocked(prisma.carcasse.update).mockResolvedValueOnce(baseCarcasse);
+    vi.mocked(prisma.carcasse.findFirst).mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+    await syncCarcasse(
+      'FEI-1',
+      'ZC-1',
+      {
+        fei_numero: 'FEI-1',
+        numero_bracelet: 'BR-2',
+        svi_assigned_at: new Date(),
+        svi_entity_id: 'entity-svi',
+      } as any,
+      collecteur,
+      etgScope,
+      { existingFei: baseFei, existingCarcasse: null }
+    );
+    const data = vi.mocked(prisma.carcasse.update).mock.calls[0][0].data;
+    expect(data).not.toHaveProperty('svi_assigned_at');
+    expect(data).not.toHaveProperty('svi_entity_id');
   });
 
   test("une date d'assignation au SVI antidatée par le client est remplacée par celle du serveur", async () => {
