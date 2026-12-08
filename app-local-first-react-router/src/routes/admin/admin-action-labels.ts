@@ -31,6 +31,20 @@ const ADMIN_ACTION_LABELS: Record<string, string> = {
   'POST /stats-ref': 'Ajout de référence stats',
   'PUT /stats-ref/:id': 'Modification de référence stats',
   'DELETE /stats-ref/:id': 'Suppression de référence stats',
+  'GET /users': 'Consultation des utilisateurs',
+  'GET /user/:user_id': 'Consultation d’utilisateur',
+  'GET /entities': 'Consultation des entités',
+  'GET /entity/:entity_id': 'Consultation d’entité',
+  'GET /feis': 'Consultation des fiches',
+  'GET /fei/:fei_numero': 'Consultation de fiche',
+  'GET /carcasses': 'Consultation des carcasses',
+  'GET /carcasse/:zacharie_carcasse_id': 'Consultation de carcasse',
+  'GET /api-keys': 'Consultation des clés API',
+  'GET /api-key/:id': 'Consultation de clé API',
+  'GET /search': 'Recherche',
+  'GET /history': 'Consultation de l’historique',
+  'GET /history/:type/:id': 'Consultation de l’historique',
+  'GET /audit-log': 'Consultation du journal admin',
 };
 
 export function adminActionLabel(action: string) {
