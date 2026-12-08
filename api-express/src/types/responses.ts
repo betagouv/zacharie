@@ -20,6 +20,7 @@ import type {
 } from '@prisma/client';
 import type { UserForFei, UserForAdmin, UserPartenaire } from './user';
 import type { BugInvestigationMessage } from './bug-investigation';
+import type { ApiKeyAdminUser, ApiKeyForAdmin, ApiKeySafe } from './api-key';
 import type {
   EntityForAdmin,
   EntityForFiche,
@@ -169,7 +170,7 @@ export interface AdminGetEntityResponse {
   ok: boolean;
   data: null | {
     entity: EntityForAdmin;
-    dedicatedApiKey: ApiKey | null;
+    dedicatedApiKey: ApiKeySafe | null;
     canTakeFichesForEntity: Array<UserForAdmin>;
     canSendFichesToEntity: Array<UserForAdmin>;
     sviRelatedToETG: Entity | null;
@@ -417,9 +418,7 @@ export interface CertificatResponse {
 export interface AdminApiKeysResponse {
   ok: boolean;
   data: {
-    apiKeys: Array<
-      ApiKey & { approvals: Array<ApiKeyApprovalByUserOrEntity & { User: User; Entity: Entity }> }
-    >;
+    apiKeys: Array<ApiKeyForAdmin>;
   };
   error: string;
 }
@@ -427,7 +426,15 @@ export interface AdminApiKeysResponse {
 export interface AdminApiKeyResponse {
   ok: boolean;
   data: {
-    apiKey: ApiKey;
+    apiKey: ApiKeySafe;
+  };
+  error: string;
+}
+
+export interface AdminApiKeyAccessTokenResponse {
+  ok: boolean;
+  data: {
+    access_token: string;
   };
   error: string;
 }
@@ -451,8 +458,8 @@ export interface AdminStatsRefResponse {
 export interface AdminApiKeyAndApprovalsResponse {
   ok: boolean;
   data: {
-    apiKey: ApiKey & { approvals: Array<ApiKeyApprovalByUserOrEntity & { User: User; Entity: Entity }> };
-    allUsers: Record<string, User>;
+    apiKey: ApiKeyForAdmin;
+    allUsers: Record<string, ApiKeyAdminUser>;
     allEntities: Record<string, Entity>;
   };
   error: string;

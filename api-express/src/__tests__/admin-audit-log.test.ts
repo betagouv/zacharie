@@ -111,14 +111,17 @@ describe('Journal des actions admin', () => {
     });
   });
 
-  test('les lectures ne sont pas journalisées', async () => {
+  test('les lectures sont journalisées, avec leurs paramètres de recherche', async () => {
     (prisma.user.findMany as any).mockResolvedValue([]);
     (prisma as any).$queryRaw = vi.fn().mockResolvedValue([]);
 
-    await request(app).get('/users');
+    await request(app).get('/users?q=dupont');
 
-    await new Promise((resolve) => setImmediate(resolve));
-    expect(create).not.toHaveBeenCalled();
+    expect(await lastAuditLog()).toMatchObject({
+      admin_user_id: 'admin-1',
+      action: 'GET /users',
+      body: { q: 'dupont' },
+    });
   });
 
   test('les secrets sont masqués et les gros contenus raccourcis', () => {

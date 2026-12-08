@@ -3,8 +3,8 @@ import type { Page } from '@playwright/test';
 import { resetDb } from '../../scripts/reset-db';
 import { connectWith } from '../../utils/connect-with';
 
-// Scenario 158 — Chaque écriture faite depuis /admin est journalisée (AdminAuditLog, écrit par
-// api-express/src/middlewares/admin-audit-log.ts) et se relit sur /app/admin/journal.
+// Scenario 158 — Chaque requête faite depuis /admin, lectures comprises, est journalisée (AdminAuditLog,
+// écrit par api-express/src/middlewares/admin-audit-log.ts) et se relit sur /app/admin/journal.
 
 const API_URL = 'http://localhost:3291';
 
@@ -21,7 +21,7 @@ async function openAdminJournal(page: Page) {
   await page.locator('a[href*="/user/proconnect/start"]').click();
   await page.getByRole('button', { name: "S'identifier avec ProConnect" }).click();
   await expect(page).toHaveURL(/\/app\/admin\/journal/, { timeout: 10000 });
-  await expect(page.getByRole('heading', { name: 'Journal admin (0)' })).toBeVisible({ timeout: 10000 });
+  await expect(page.getByRole('heading', { name: /Journal admin \(\d+\)/ })).toBeVisible({ timeout: 10000 });
 }
 
 async function getUserId(page: Page, email: string) {
@@ -43,10 +43,9 @@ test("les écritures de l'admin apparaissent dans le journal, réussies ou refus
   expect(twoRoles.status()).toBe(400);
 
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Journal admin (2)' })).toBeVisible({ timeout: 10000 });
 
   const unblockRow = page.getByRole('row').filter({ hasText: 'Déblocage de la connexion' });
-  await expect(unblockRow).toContainText('admin@example.fr');
+  await expect(unblockRow).toContainText('admin@example.fr', { timeout: 10000 });
   await expect(unblockRow).toContainText('examinateur@example.fr');
   await expect(unblockRow).toContainText('OK');
 
@@ -59,4 +58,27 @@ test("les écritures de l'admin apparaissent dans le journal, réussies ou refus
   // le lien de la cible mène à la fiche de l'utilisateur
   await unblockRow.getByRole('link', { name: 'examinateur@example.fr' }).click();
   await expect(page).toHaveURL(new RegExp(`/app/admin/user/${userId}`));
+});
+
+test("la page admin d'une clé API ne reçoit pas la clé privée, et sa consultation est journalisée", async ({
+  page,
+}) => {
+  await openAdminJournal(page);
+  await page.goto('http://localhost:3290/app/admin/api-keys');
+  const apiKeyResponse = page.waitForResponse((response) => /\/admin\/api-key\/[^/]+$/.test(response.url()));
+  await page
+    .getByRole('link', { name: /Test API Key User/ })
+    .first()
+    .click();
+  const { data } = await (await apiKeyResponse).json();
+  expect(data.apiKey.private_key).toBeUndefined();
+  expect(data.apiKey.public_key).toBeUndefined();
+  expect(data.apiKey.access_token).toBeUndefined();
+  await expect(page.getByRole('heading', { name: /Test API Key User/ })).toBeVisible({ timeout: 10000 });
+  await expect(page.getByLabel('Clé privée')).toHaveCount(0);
+
+  await page.goto('http://localhost:3290/app/admin/journal');
+  await expect(page.getByRole('row').filter({ hasText: 'Consultation de clé API' }).first()).toBeVisible({
+    timeout: 10000,
+  });
 });

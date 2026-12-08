@@ -13,6 +13,7 @@ import {
   UserRoles,
 } from '@prisma/client';
 import { userAdminSelect } from '~/types/user';
+import { apiKeySafeSelect } from '~/types/api-key';
 import { setAdminAuditTarget } from '~/middlewares/admin-audit-log';
 import type {
   AdminGetEntityResponse,
@@ -266,6 +267,7 @@ router.get(
         where: {
           dedicated_to_entity_id: entity.id,
         },
+        select: apiKeySafeSelect,
       });
 
       res.status(200).send({
@@ -319,6 +321,7 @@ router.post(
           scopes: [ApiKeyScope.FEI_READ_FOR_ENTITY, ApiKeyScope.CARCASSE_READ_FOR_ENTITY],
           active: true,
         },
+        select: apiKeySafeSelect,
       });
 
       await prisma.apiKeyApprovalByUserOrEntity.create({
