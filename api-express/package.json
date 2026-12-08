@@ -35,7 +35,7 @@
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1114.0",
     "@getbrevo/brevo": "3.0.1",
-    "@prisma/client": "6.8.2",
+    "@prisma/client": "6.19.3",
     "@react-pdf/renderer": "^4.3.1",
     "@sentry/node": "^7.84.0",
     "@sentry/tracing": "^7.84.0",
@@ -64,7 +64,7 @@
     "passport": "^0.7.0",
     "passport-headerapikey": "^1.2.2",
     "passport-jwt": "^4.0.1",
-    "prisma": "6.8.2",
+    "prisma": "6.19.3",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "short-unique-id": "^5.2.0",
@@ -115,6 +115,8 @@
   "overrides": {
     "uuid": "11.1.1",
     "glob": "^14.0.8",
-    "unzipper": "^0.12.4"
+    "unzipper": "^0.12.4",
+    "effect": "^3.22.6",
+    "deepmerge-ts": "^8.0.2"
   }
 }
