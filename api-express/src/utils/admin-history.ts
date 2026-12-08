@@ -198,7 +198,8 @@ async function loadLogs(where: Prisma.LogWhereInput): Promise<Array<RawEvent>> {
 
 async function loadAdminAuditLogs(where: Prisma.AdminAuditLogWhereInput): Promise<Array<RawEvent>> {
   const logs = await prisma.adminAuditLog.findMany({
-    where,
+    // l'historique ne montre que les modifications : les consultations restent dans le journal admin
+    where: { AND: [where, { NOT: { action: { startsWith: 'GET ' } } }] },
     orderBy: { created_at: 'desc' },
     take: TIMELINE_MAX_EVENTS,
   });

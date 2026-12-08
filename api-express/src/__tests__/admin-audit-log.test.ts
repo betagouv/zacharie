@@ -100,25 +100,28 @@ describe('Journal des actions admin', () => {
       .post('/user/target-1')
       .send({ roles: ['CHASSEUR', 'ETG'] });
 
-    expect(res.status).toBe(406);
+    expect(res.status).toBe(400);
     expect(prisma.user.update).not.toHaveBeenCalled();
     const log = await lastAuditLog();
     expect(log).toMatchObject({
       action: 'POST /user/:user_id',
       target_type: 'user',
       target_id: 'target-1',
-      status_code: 406,
+      status_code: 400,
     });
   });
 
-  test('les lectures ne sont pas journalisées', async () => {
+  test('les lectures sont journalisées, avec leurs paramètres de recherche', async () => {
     (prisma.user.findMany as any).mockResolvedValue([]);
     (prisma as any).$queryRaw = vi.fn().mockResolvedValue([]);
 
-    await request(app).get('/users');
+    await request(app).get('/users?q=dupont');
 
-    await new Promise((resolve) => setImmediate(resolve));
-    expect(create).not.toHaveBeenCalled();
+    expect(await lastAuditLog()).toMatchObject({
+      admin_user_id: 'admin-1',
+      action: 'GET /users',
+      body: { q: 'dupont' },
+    });
   });
 
   test('les secrets sont masqués et les gros contenus raccourcis', () => {

@@ -4,14 +4,24 @@ import { setAdminAuditTarget } from '~/middlewares/admin-audit-log';
 import crypto from 'crypto';
 const router: express.Router = express.Router();
 import prisma from '~/prisma';
-import { ApiKeyApprovalStatus, ApiKeyScope, Entity, EntityTypes, Prisma, User } from '@prisma/client';
+import { ApiKeyApprovalStatus, ApiKeyScope, Entity, EntityTypes, Prisma } from '@prisma/client';
+import {
+  apiKeyAdminSelect,
+  apiKeyAdminUserSelect,
+  apiKeySafeSelect,
+  type ApiKeyAdminUser,
+} from '~/types/api-key';
 import type {
+  AdminApiKeyAccessTokenResponse,
   AdminApiKeysResponse,
   AdminApiKeyResponse,
   AdminApiKeyAndApprovalsResponse,
 } from '~/types/responses';
 import slugify from 'slugify';
 import { z } from 'zod';
+
+// durée de validité du lien d'accès à la clé privée envoyé par mail
+const ACCESS_TOKEN_VALIDITY_MS = 7 * 24 * 60 * 60 * 1000;
 
 router.get(
   '/api-keys',
@@ -21,14 +31,7 @@ router.get(
         orderBy: {
           created_at: 'desc',
         },
-        include: {
-          approvals: {
-            include: {
-              User: true,
-              Entity: true,
-            },
-          },
-        },
+        select: apiKeyAdminSelect,
       });
 
       res.status(200).send({ ok: true, data: { apiKeys }, error: '' });
@@ -58,6 +61,7 @@ router.post(
           scopes: body[Prisma.ApiKeyScalarFieldEnum.scopes] as ApiKeyScope[],
           active: true,
         },
+        select: apiKeySafeSelect,
       });
 
       setAdminAuditTarget(res, 'api_key', createdApiKey.id);
@@ -69,23 +73,30 @@ router.post(
 router.post(
   '/api-key/new-access-token/:id',
   catchErrors(
-    async (req: express.Request, res: express.Response<AdminApiKeyResponse>, next: express.NextFunction) => {
+    async (
+      req: express.Request,
+      res: express.Response<AdminApiKeyAccessTokenResponse>,
+      next: express.NextFunction
+    ) => {
       const apiKey = await prisma.apiKey.findUnique({
         where: { id: req.params.id },
+        select: { id: true },
       });
       if (!apiKey) {
         res.status(404).send({ ok: false, data: null, error: 'API key not found' });
         return;
       }
       const accessToken = crypto.randomBytes(32).toString('hex');
-      const updatedApiKey = await prisma.apiKey.update({
+      await prisma.apiKey.update({
         where: { id: req.params.id },
         data: {
           access_token: accessToken,
           access_token_read_at: null,
+          access_token_expires_at: new Date(Date.now() + ACCESS_TOKEN_VALIDITY_MS),
         },
       });
-      res.status(200).send({ ok: true, data: { apiKey: updatedApiKey }, error: '' });
+      // le lien d'accès part par mail depuis la page admin : seul ce jeton est renvoyé, jamais la clé privée
+      res.status(200).send({ ok: true, data: { access_token: accessToken }, error: '' });
     }
   )
 );
@@ -100,14 +111,7 @@ router.get(
     ) => {
       const apiKey = await prisma.apiKey.findUnique({
         where: { id: req.params.id },
-        include: {
-          approvals: {
-            include: {
-              User: true,
-              Entity: true,
-            },
-          },
-        },
+        select: apiKeyAdminSelect,
       });
       if (!apiKey) {
         res.status(404).send({ ok: false, data: null, error: 'API key not found' });
@@ -122,16 +126,18 @@ router.get(
           approvalsRecord[approval.entity_id] = true;
         }
       }
-      const allUsers = await prisma.user.findMany({ where: { deleted_at: null } }).then((users) => {
-        const allUsersRecord: Record<string, User> = {};
-        for (const user of users) {
-          if (approvalsRecord[user.id]) {
-            continue;
+      const allUsers = await prisma.user
+        .findMany({ where: { deleted_at: null }, select: apiKeyAdminUserSelect })
+        .then((users) => {
+          const allUsersRecord: Record<string, ApiKeyAdminUser> = {};
+          for (const user of users) {
+            if (approvalsRecord[user.id]) {
+              continue;
+            }
+            allUsersRecord[user.id] = user;
           }
-          allUsersRecord[user.id] = user;
-        }
-        return allUsersRecord;
-      });
+          return allUsersRecord;
+        });
       const allEntities = await prisma.entity
         .findMany({ where: { deleted_at: null, type: { not: EntityTypes.CCG } } })
         .then((entities) => {
@@ -175,7 +181,7 @@ router.post(
         });
         return;
       }
-      const apiKey = await prisma.apiKey.findUnique({ where: { id: req.params.id } });
+      const apiKey = await prisma.apiKey.findUnique({ where: { id: req.params.id }, select: { id: true } });
       if (!apiKey) {
         res.status(404).send({ ok: false, data: null, error: 'API key not found' });
         return;
@@ -183,6 +189,7 @@ router.post(
       const updatedApiKey = await prisma.apiKey.update({
         where: { id: apiKey.id },
         data: result.data,
+        select: apiKeySafeSelect,
       });
       setAdminAuditTarget(res, 'api_key', updatedApiKey.id);
       res.status(200).send({ ok: true, data: { apiKey: updatedApiKey }, error: '' });
@@ -233,14 +240,7 @@ router.post(
       }
       const apiKey = await prisma.apiKey.findUnique({
         where: { id: body.api_key_id },
-        include: {
-          approvals: {
-            include: {
-              User: true,
-              Entity: true,
-            },
-          },
-        },
+        select: apiKeyAdminSelect,
       });
       if (!apiKey) {
         res.status(404).send({ ok: false, data: null, error: 'API key not found' });
@@ -255,16 +255,18 @@ router.post(
           approvalsRecord[approval.entity_id] = true;
         }
       }
-      const allUsers = await prisma.user.findMany({ where: { deleted_at: null } }).then((users) => {
-        const allUsersRecord: Record<string, User> = {};
-        for (const user of users) {
-          if (approvalsRecord[user.id]) {
-            continue;
+      const allUsers = await prisma.user
+        .findMany({ where: { deleted_at: null }, select: apiKeyAdminUserSelect })
+        .then((users) => {
+          const allUsersRecord: Record<string, ApiKeyAdminUser> = {};
+          for (const user of users) {
+            if (approvalsRecord[user.id]) {
+              continue;
+            }
+            allUsersRecord[user.id] = user;
           }
-          allUsersRecord[user.id] = user;
-        }
-        return allUsersRecord;
-      });
+          return allUsersRecord;
+        });
       const allEntities = await prisma.entity.findMany({ where: { deleted_at: null } }).then((entities) => {
         const allEntitiesRecord: Record<string, Entity> = {};
         for (const entity of entities) {

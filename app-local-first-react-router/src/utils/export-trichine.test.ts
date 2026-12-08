@@ -22,4 +22,11 @@ describe('toCsv', () => {
     const csv = toCsv([{ a: 'un; deux', b: 'dit "oui"', c: 'ligne 1\nligne 2', d: 'un, deux' }]);
     expect(csv).toBe('a;b;c;d\r\n"un; deux";"dit ""oui""";"ligne 1\nligne 2";un, deux\r\n');
   });
+
+  it('neutralise un texte qui serait lu comme une formule par un tableur, pas un nombre', () => {
+    const csv = toCsv([
+      { a: '=HYPERLINK("http://x")', b: '+1', c: '-2', d: '@SUM(A1)', e: -3, f: ['ok', '=1+1'] },
+    ]);
+    expect(csv).toBe(`a;b;c;d;e;f\r\n"'=HYPERLINK(""http://x"")";'+1;'-2;'@SUM(A1);-3;ok|'=1+1\r\n`);
+  });
 });

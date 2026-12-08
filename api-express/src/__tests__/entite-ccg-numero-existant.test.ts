@@ -85,6 +85,26 @@ describe('POST /entite/ccg avec un numéro déjà enregistré', () => {
     expect(sendEmail).not.toHaveBeenCalled();
   });
 
+  test("ne renvoie que l'identité du CCG existant, ni son responsable ni ses champs internes", async () => {
+    vi.mocked(prisma.entity.findUnique).mockResolvedValue({
+      ...existingCCG,
+      nom_prenom_responsable: 'Jean Dupont',
+      brevo_id: 'brevo-1',
+      code_trichine: 'CG01',
+      for_testing: false,
+    } as any);
+    vi.mocked(prisma.entityAndUserRelations.findFirst).mockResolvedValue({ id: 'rel-existante' } as any);
+
+    const res = await authed(request(app).post('/entite/ccg')).send(body);
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.createdEntity.nom_d_usage).toBe('CCG officiel');
+    expect(res.body.data.createdEntity).not.toHaveProperty('nom_prenom_responsable');
+    expect(res.body.data.createdEntity).not.toHaveProperty('brevo_id');
+    expect(res.body.data.createdEntity).not.toHaveProperty('code_trichine');
+    expect(res.body.data.createdEntity).not.toHaveProperty('for_testing');
+  });
+
   test('ne crée pas de deuxième rattachement si le chasseur est déjà rattaché', async () => {
     vi.mocked(prisma.entity.findUnique).mockResolvedValue(existingCCG as any);
     vi.mocked(prisma.entityAndUserRelations.findFirst).mockResolvedValue({ id: 'rel-existante' } as any);

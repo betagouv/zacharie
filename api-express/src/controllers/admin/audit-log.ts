@@ -7,7 +7,7 @@ import type { AdminAuditLogResponse } from '~/types/responses';
 
 const router: express.Router = express.Router();
 
-// Journal des écritures faites depuis /admin (voir middlewares/admin-audit-log.ts)
+// Journal des requêtes faites depuis /admin, lectures comprises (voir middlewares/admin-audit-log.ts)
 router.get(
   '/audit-log',
   catchErrors(async (req: express.Request, res: express.Response<AdminAuditLogResponse>) => {

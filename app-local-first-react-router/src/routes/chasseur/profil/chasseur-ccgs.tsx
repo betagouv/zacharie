@@ -3,7 +3,7 @@ import { useState, useCallback, useEffect, useRef } from 'react';
 import { Button } from '@codegouvfr/react-dsfr/Button';
 import { Input } from '@app/components/Input';
 import { EntityTypes, EntityRelationType, EntityRelationStatus, Prisma, Entity, User } from '@prisma/client';
-import type { EntityWithUserRelations } from '@api/src/types/entity';
+import type { EntityForFiche, EntityWithUserRelations } from '@api/src/types/entity';
 import { createModal } from '@app/components/Modal';
 import { useIsModalOpen } from '@codegouvfr/react-dsfr/Modal/useIsModalOpen';
 import RelationEntityUsersList from '@app/components/RelationEntityUsersList';
@@ -423,7 +423,7 @@ export default function MesCCGs({ editBasePath = '/app/chasseur/profil/ccgs' }: 
   );
 }
 
-function InputCCG({ addCCG }: { addCCG: (ccg: Entity) => void }) {
+function InputCCG({ addCCG }: { addCCG: (ccg: EntityForFiche) => void }) {
   const user = useUser((state) => state.user)!;
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');

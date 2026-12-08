@@ -1,7 +1,7 @@
 import { EntityRelationType, EntityTypes } from '@prisma/client';
 import prisma from '~/prisma';
 
-export const MAX_ASSOCIATIONS_DE_CHASSE = 5;
+export const MAX_ASSOCIATIONS_DE_CHASSE = 10;
 
 export const MAX_ASSOCIATIONS_DE_CHASSE_ERROR = `Vous ne pouvez pas être rattaché à plus de ${MAX_ASSOCIATIONS_DE_CHASSE} associations de chasse.`;
 

@@ -14,7 +14,7 @@ import {
   getRequestedUser,
   mapFeiForApi,
 } from '~/utils/api';
-import { getCarcasseAccessWhere, getCarcasseAccessWhereForEntity } from '~/utils/carcasse-access';
+import { getCarcasseAccessWhereForApiUser, getCarcasseAccessWhereForEntity } from '~/utils/carcasse-access';
 import dayjs from 'dayjs';
 import utc from 'dayjs/plugin/utc';
 import { feiForApiSelect } from '~/types/fei';
@@ -135,7 +135,7 @@ router.get(
       const querySchema = z.object({
         date_from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Format de date attendu: YYYY-MM-DD'),
         date_to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Format de date attendu: YYYY-MM-DD'),
-        email: z.string().email("Format d'email invalide"),
+        email: z.email("Format d'email invalide"),
       });
       const queryResult = querySchema.safeParse(req.query);
       if (!queryResult.success) {
@@ -152,7 +152,7 @@ router.get(
         return next(new Error(error));
       }
 
-      const accessWhere = await getCarcasseAccessWhere(user!);
+      const accessWhere = await getCarcasseAccessWhereForApiUser(user!);
       if (!accessWhere) {
         res.status(403);
         return next(new Error(`Votre rôle ne permet pas d'accéder à des fiches. ${CONTACT_SUFFIX}`));
@@ -175,7 +175,7 @@ router.get(
       res: express.Response<FeiGetByNumeroForApi>,
       next: express.NextFunction
     ) => {
-      const querySchema = z.object({ email: z.string().email("Format d'email invalide") });
+      const querySchema = z.object({ email: z.email("Format d'email invalide") });
       const queryResult = querySchema.safeParse(req.query);
       if (!queryResult.success) {
         res.status(400);
@@ -200,7 +200,7 @@ router.get(
         return next(new Error(error));
       }
 
-      const accessWhere = await getCarcasseAccessWhere(user!);
+      const accessWhere = await getCarcasseAccessWhereForApiUser(user!);
       if (!accessWhere) {
         res.status(403);
         return next(new Error(`Votre rôle ne permet pas d'accéder à des fiches. ${CONTACT_SUFFIX}`));
@@ -243,7 +243,7 @@ router.get(
   '/',
   apiRateLimit,
   passport.authenticate('apiKey', { session: false }),
-  checkApiKeyIsValidMiddleware([ApiKeyScope.FEI_READ_FOR_ENTITY, ApiKeyScope.FEI_READ_FOR_USER]),
+  checkApiKeyIsValidMiddleware([ApiKeyScope.FEI_READ_FOR_ENTITY]),
   catchErrors(
     async (req: RequestWithApiKey, res: express.Response<FeiGetForApi>, next: express.NextFunction) => {
       const querySchema = z.object({
