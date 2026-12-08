@@ -111,20 +111,21 @@ test("Pas de stockage - J'envoie au SVI", async ({ page, context }) => {
   // await new Promise((resolve) => setTimeout(resolve, 200)); // to maybe prevent cache-lookup bug from postgres in backend
   await expect(page.getByText('SVI 1 a été notifié')).toBeVisible({ timeout: 5000 });
   await expect(page.locator('#content')).toMatchAriaSnapshot(`
-      - 'button /Daim N° MM-\\d+-\\d+ Mise à mort : \\d+\\/\\d+\\/\\d+ Acceptée par ETG 1 1 anomalie/':
+      - 'button /Daim N° MM-\\d+-\\d+ Mise à mort : \\d+\\/\\d+\\/\\d+ Acceptée par ETG 1 Abcès/':
         - paragraph: Daim
         - paragraph: /N° MM-\\d+-\\d+/
         - paragraph: "/Mise à mort : \\\\d+\\\\/\\\\d+\\\\/\\\\d+/"
         - paragraph: Acceptée par ETG 1
-        - paragraph: 1 anomalie
+        - paragraph: Abcès
       `);
   await expect(page.locator('#content')).toMatchAriaSnapshot(`
-        - 'button /Daim N° MM-\\d+-\\d+ Mise à mort : \\d+\\/\\d+\\/\\d+ Refusée par ETG 1 1 anomalie, 1 commentaire/':
+        - 'button /Daim N° MM-\\d+-\\d+ Mise à mort : \\d+\\/\\d+\\/\\d+ Refusée par ETG 1 Abcès unique 1 commentaire/':
           - paragraph: Daim
           - paragraph: /N° MM-\\d+-\\d+/
           - paragraph: "/Mise à mort : \\\\d+\\\\/\\\\d+\\\\/\\\\d+/"
           - paragraph: Refusée par ETG 1
-          - paragraph: 1 anomalie, 1 commentaire
+          - paragraph: Abcès unique
+          - paragraph: 1 commentaire
         `);
   await expect(page.locator('#content')).toMatchAriaSnapshot(`
       - 'button /Daim N° MM-\\d+-\\d+ Mise à mort : \\d+\\/\\d+\\/\\d+ Manquante pour ETG 1/':
@@ -527,12 +528,13 @@ test('Pas de stockage - Je transfère à un autre ETG', async ({ page, context }
   /*
   await page.getByRole('button', { name: 'Afficher les carcasses déjà' }).click();
   await expect(page.locator('#content')).toMatchAriaSnapshot(`
-      - 'button /Daim N° MM-\\d+-\\d+ Mise à mort : \\d+\\/\\d+\\/\\d+ Refusée par ETG 1 1 anomalie, 1 commentaire/':
+      - 'button /Daim N° MM-\\d+-\\d+ Mise à mort : \\d+\\/\\d+\\/\\d+ Refusée par ETG 1 Abcès unique 1 commentaire/':
         - paragraph: Daim
         - paragraph: /N° MM-\\d+-\\d+/
         - paragraph: "/Mise à mort : \\\\d+\\\\/\\\\d+\\\\/\\\\d+/"
         - paragraph: Refusée par ETG 1
-        - paragraph: 1 anomalie, 1 commentaire
+        - paragraph: Abcès unique
+        - paragraph: 1 commentaire
       `);
   await expect(page.locator('#content')).toMatchAriaSnapshot(`
     - 'button /Daim N° MM-\\d+-\\d+ Mise à mort : \\d+\\/\\d+\\/\\d+ Manquante pour ETG 1/':
