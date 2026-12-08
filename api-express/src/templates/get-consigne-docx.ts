@@ -13,7 +13,7 @@ import {
   BorderStyle,
 } from 'docx';
 import { generateHeaderDocx } from './get-header-docx';
-import { getCertificatDocxData, getSignalementTable } from './certificat-carcasses-docx';
+import { getCertificatDocxData, getDenrees, getSignalementTable } from './certificat-carcasses-docx';
 import type { CertificatWithCarcasses } from '~/types/certificat';
 import { CarcasseType, User } from '@prisma/client';
 import lesions from '../assets/lesions.json';
@@ -221,133 +221,41 @@ export async function generateConsigneDocx(certificat: CertificatWithCarcasses, 
             ],
           }),
           // Troisième tableau
-          new Table({
-            columnWidths: [2000, 3500, 5000],
-            margins: {
-              top: 50,
-            },
-            rows: [
-              new TableRow({
-                height: {
-                  value: 200,
-                  rule: 'atLeast',
+          ...getDenrees(
+            data,
+            (denrees) =>
+              new Table({
+                columnWidths: [2000, 3500, 5000],
+                margins: {
+                  top: 50,
                 },
-                children: [
-                  new TableCell({
-                    columnSpan: 1,
-                    children: [
-                      new Paragraph({
-                        children: [
-                          new TextRun({
-                            text: `Denrées`,
-                            font: 'Marianne',
-                          }),
-                        ],
-                      }),
-                    ],
-                  }),
-                  new TableCell({
-                    columnSpan: 2,
-                    children: [
-                      new Paragraph({
-                        children: [
-                          new TextRun({
-                            text: `Motifs`,
-                            font: 'Marianne',
-                          }),
-                        ],
-                      }),
-                    ],
-                  }),
-                ],
-              }),
-              new TableRow({
-                children: [
-                  new TableCell({
-                    columnSpan: 1,
-                    rowSpan: data.motifs.length,
-                    children: [
-                      new Paragraph({
-                        children: [
-                          new TextRun({
-                            text: data.pieces.join('\n'),
-                            font: 'Marianne',
-                          }),
-                        ],
-                      }),
-                    ],
-                  }),
-                  new TableCell({
-                    columnSpan: 1,
-                    children: [
-                      new Paragraph({
-                        children: [
-                          new TextRun({
-                            text: data.motifs[0],
-                            font: 'Marianne',
-                          }),
-                        ],
-                      }),
-                    ],
-                  }),
-                  new TableCell({
-                    columnSpan: 1,
-                    children: [
-                      new Paragraph({
-                        children: [
-                          new TextRun({
-                            text: getMotivationDroit(data.motifs[0], data.carcasse_type),
-                            font: 'Marianne',
-                          }),
-                        ],
-                      }),
-                    ],
-                  }),
-                ],
-              }),
-              ...data.motifs.slice(1).map((motif) => {
-                return new TableRow({
-                  cantSplit: true,
-                  children: [
-                    new TableCell({
-                      columnSpan: 1,
-                      children: [
-                        new Paragraph({
-                          children: [
-                            new TextRun({
-                              text: motif,
-                              font: 'Marianne',
-                            }),
-                          ],
-                        }),
-                      ],
-                    }),
-                    new TableCell({
-                      columnSpan: 1,
-                      children: [
-                        new Paragraph({
-                          children: [
-                            new TextRun({
-                              text: getMotivationDroit(motif, data.carcasse_type),
-                              font: 'Marianne',
-                            }),
-                          ],
-                        }),
-                      ],
-                    }),
-                  ],
-                });
-              }),
-              data.commentaire
-                ? new TableRow({
+                rows: [
+                  new TableRow({
+                    height: {
+                      value: 200,
+                      rule: 'atLeast',
+                    },
                     children: [
                       new TableCell({
-                        columnSpan: 3,
+                        columnSpan: 1,
                         children: [
                           new Paragraph({
                             children: [
                               new TextRun({
-                                text: `Informations complémentaires : ${data.commentaire}`,
+                                text: `Denrées`,
+                                font: 'Marianne',
+                              }),
+                            ],
+                          }),
+                        ],
+                      }),
+                      new TableCell({
+                        columnSpan: 2,
+                        children: [
+                          new Paragraph({
+                            children: [
+                              new TextRun({
+                                text: `Motifs`,
                                 font: 'Marianne',
                               }),
                             ],
@@ -355,18 +263,43 @@ export async function generateConsigneDocx(certificat: CertificatWithCarcasses, 
                         ],
                       }),
                     ],
-                  })
-                : null,
-              data.poids
-                ? new TableRow({
+                  }),
+                  new TableRow({
                     children: [
                       new TableCell({
-                        columnSpan: 3,
+                        columnSpan: 1,
+                        rowSpan: denrees.motifs.length,
                         children: [
                           new Paragraph({
                             children: [
                               new TextRun({
-                                text: `Poids total (en kg): ${data.poids}`,
+                                text: denrees.pieces.join('\n'),
+                                font: 'Marianne',
+                              }),
+                            ],
+                          }),
+                        ],
+                      }),
+                      new TableCell({
+                        columnSpan: 1,
+                        children: [
+                          new Paragraph({
+                            children: [
+                              new TextRun({
+                                text: denrees.motifs[0],
+                                font: 'Marianne',
+                              }),
+                            ],
+                          }),
+                        ],
+                      }),
+                      new TableCell({
+                        columnSpan: 1,
+                        children: [
+                          new Paragraph({
+                            children: [
+                              new TextRun({
+                                text: getMotivationDroit(denrees.motifs[0], data.carcasse_type),
                                 font: 'Marianne',
                               }),
                             ],
@@ -374,10 +307,81 @@ export async function generateConsigneDocx(certificat: CertificatWithCarcasses, 
                         ],
                       }),
                     ],
-                  })
-                : null,
-            ].filter((row) => row !== null),
-          }),
+                  }),
+                  ...denrees.motifs.slice(1).map((motif) => {
+                    return new TableRow({
+                      cantSplit: true,
+                      children: [
+                        new TableCell({
+                          columnSpan: 1,
+                          children: [
+                            new Paragraph({
+                              children: [
+                                new TextRun({
+                                  text: motif,
+                                  font: 'Marianne',
+                                }),
+                              ],
+                            }),
+                          ],
+                        }),
+                        new TableCell({
+                          columnSpan: 1,
+                          children: [
+                            new Paragraph({
+                              children: [
+                                new TextRun({
+                                  text: getMotivationDroit(motif, data.carcasse_type),
+                                  font: 'Marianne',
+                                }),
+                              ],
+                            }),
+                          ],
+                        }),
+                      ],
+                    });
+                  }),
+                  denrees.commentaire
+                    ? new TableRow({
+                        children: [
+                          new TableCell({
+                            columnSpan: 3,
+                            children: [
+                              new Paragraph({
+                                children: [
+                                  new TextRun({
+                                    text: `Informations complémentaires : ${denrees.commentaire}`,
+                                    font: 'Marianne',
+                                  }),
+                                ],
+                              }),
+                            ],
+                          }),
+                        ],
+                      })
+                    : null,
+                  denrees.poids
+                    ? new TableRow({
+                        children: [
+                          new TableCell({
+                            columnSpan: 3,
+                            children: [
+                              new Paragraph({
+                                children: [
+                                  new TextRun({
+                                    text: `${denrees.poidsLabel} (en kg): ${denrees.poids}`,
+                                    font: 'Marianne',
+                                  }),
+                                ],
+                              }),
+                            ],
+                          }),
+                        ],
+                      })
+                    : null,
+                ].filter((row) => row !== null),
+              })
+          ),
           // Explication de la consigne
           new Paragraph({
             children: [

@@ -13,7 +13,7 @@ import {
   BorderStyle,
 } from 'docx';
 import { generateHeaderDocx } from './get-header-docx';
-import { getCertificatDocxData, getSignalementTable } from './certificat-carcasses-docx';
+import { getCertificatDocxData, getDenrees, getSignalementTable } from './certificat-carcasses-docx';
 import type { CertificatWithCarcasses } from '~/types/certificat';
 import { User } from '@prisma/client';
 import etablissements from '../assets/etablissements-traitement-sanitaire.json';
@@ -292,137 +292,141 @@ export async function generateLaissezPasserSanitaireDocx(
             ],
           }),
           // Troisième tableau: Désignation des denrées consignées
-          new Table({
-            columnWidths: [2500, 8000],
-            margins: {
-              top: 50,
-            },
-            rows: [
-              new TableRow({
-                height: {
-                  value: 200,
-                  rule: 'atLeast',
+          ...getDenrees(
+            data,
+            (denrees) =>
+              new Table({
+                columnWidths: [2500, 8000],
+                margins: {
+                  top: 50,
                 },
-                children: [
-                  new TableCell({
-                    columnSpan: 1,
+                rows: [
+                  new TableRow({
+                    height: {
+                      value: 200,
+                      rule: 'atLeast',
+                    },
                     children: [
-                      new Paragraph({
+                      new TableCell({
+                        columnSpan: 1,
                         children: [
-                          new TextRun({
-                            text: `Denrées`,
-                            font: 'Marianne',
+                          new Paragraph({
+                            children: [
+                              new TextRun({
+                                text: `Denrées`,
+                                font: 'Marianne',
+                              }),
+                            ],
                           }),
                         ],
                       }),
-                    ],
-                  }),
-                  new TableCell({
-                    columnSpan: 1,
-                    children: [
-                      new Paragraph({
+                      new TableCell({
+                        columnSpan: 1,
                         children: [
-                          new TextRun({
-                            text: `Motifs`,
-                            font: 'Marianne',
+                          new Paragraph({
+                            children: [
+                              new TextRun({
+                                text: `Motifs`,
+                                font: 'Marianne',
+                              }),
+                            ],
                           }),
                         ],
                       }),
-                    ],
+                    ].filter((cell) => cell !== null),
                   }),
-                ].filter((cell) => cell !== null),
-              }),
-              new TableRow({
-                children: [
-                  new TableCell({
-                    columnSpan: 1,
-                    rowSpan: data.motifs.length,
+                  new TableRow({
                     children: [
-                      new Paragraph({
+                      new TableCell({
+                        columnSpan: 1,
+                        rowSpan: denrees.motifs.length,
                         children: [
-                          new TextRun({
-                            text: data.pieces.join('\n'),
-                            font: 'Marianne',
+                          new Paragraph({
+                            children: [
+                              new TextRun({
+                                text: denrees.pieces.join('\n'),
+                                font: 'Marianne',
+                              }),
+                            ],
                           }),
                         ],
                       }),
-                    ],
-                  }),
-                  new TableCell({
-                    columnSpan: 1,
-                    children: [
-                      new Paragraph({
+                      new TableCell({
+                        columnSpan: 1,
                         children: [
-                          new TextRun({
-                            text: data.motifs[0],
-                            font: 'Marianne',
+                          new Paragraph({
+                            children: [
+                              new TextRun({
+                                text: denrees.motifs[0],
+                                font: 'Marianne',
+                              }),
+                            ],
                           }),
                         ],
                       }),
-                    ],
+                    ].filter((cell) => cell !== null),
                   }),
-                ].filter((cell) => cell !== null),
-              }),
-              ...data.motifs.slice(1).map((motif) => {
-                return new TableRow({
-                  cantSplit: true,
-                  children: [
-                    new TableCell({
-                      columnSpan: 1,
+                  ...denrees.motifs.slice(1).map((motif) => {
+                    return new TableRow({
+                      cantSplit: true,
                       children: [
-                        new Paragraph({
+                        new TableCell({
+                          columnSpan: 1,
                           children: [
-                            new TextRun({
-                              text: motif,
-                              font: 'Marianne',
+                            new Paragraph({
+                              children: [
+                                new TextRun({
+                                  text: motif,
+                                  font: 'Marianne',
+                                }),
+                              ],
                             }),
                           ],
                         }),
                       ],
-                    }),
-                  ],
-                });
-              }),
-              data.commentaire
-                ? new TableRow({
-                    children: [
-                      new TableCell({
-                        columnSpan: 3,
+                    });
+                  }),
+                  denrees.commentaire
+                    ? new TableRow({
                         children: [
-                          new Paragraph({
+                          new TableCell({
+                            columnSpan: 3,
                             children: [
-                              new TextRun({
-                                text: `Informations complémentaires : ${data.commentaire}`,
-                                font: 'Marianne',
+                              new Paragraph({
+                                children: [
+                                  new TextRun({
+                                    text: `Informations complémentaires : ${denrees.commentaire}`,
+                                    font: 'Marianne',
+                                  }),
+                                ],
                               }),
                             ],
                           }),
                         ],
-                      }),
-                    ],
-                  })
-                : null,
-              data.poids
-                ? new TableRow({
-                    children: [
-                      new TableCell({
-                        columnSpan: 3,
+                      })
+                    : null,
+                  denrees.poids
+                    ? new TableRow({
                         children: [
-                          new Paragraph({
+                          new TableCell({
+                            columnSpan: 3,
                             children: [
-                              new TextRun({
-                                text: `Poids total (en kg): ${data.poids}`,
-                                font: 'Marianne',
+                              new Paragraph({
+                                children: [
+                                  new TextRun({
+                                    text: `${denrees.poidsLabel} (en kg): ${denrees.poids}`,
+                                    font: 'Marianne',
+                                  }),
+                                ],
                               }),
                             ],
                           }),
                         ],
-                      }),
-                    ],
-                  })
-                : null,
-            ].filter((row) => row !== null),
-          }),
+                      })
+                    : null,
+                ].filter((row) => row !== null),
+              })
+          ),
           // Établissement destinataire
           new Paragraph({
             style: 'subtitle-before-table',

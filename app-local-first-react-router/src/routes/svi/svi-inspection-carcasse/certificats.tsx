@@ -6,6 +6,7 @@ import { Button } from '@codegouvfr/react-dsfr/Button';
 import useZustandStore from '@app/zustand/store';
 import { useIsOnline } from '@app/utils-offline/use-is-offline';
 import API from '@app/services/api';
+import { downloadCertificat } from '@app/utils/svi-certificats';
 
 // réponse de GET /certificat/:zacharie_carcasse_id/all : un certificat peut concerner un lot de carcasses
 type Certificat = CarcasseCertificat & {
@@ -71,26 +72,7 @@ export default function CarcasseSVICertificats() {
 }
 
 function CertificatCard({ certificat }: { certificat: Certificat }) {
-  const handleDownload = () => {
-    API.get({
-      path: `/certificat/${certificat.certificat_id}`,
-      headers: {
-        Accept: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-        'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      },
-    })
-      .then((res) => res.blob())
-      .then((blob) => {
-        const url = window.URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = mapCertificatTypeToDocName(certificat)!;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        window.URL.revokeObjectURL(url);
-      });
-  };
+  const handleDownload = () => downloadCertificat(certificat);
 
   return (
     <div
@@ -107,9 +89,9 @@ function CertificatCard({ certificat }: { certificat: Certificat }) {
         <p className="order-1 text-base font-bold">{mapCertificatTypeToLabel(certificat.type!)}</p>
         <p className="order-2 text-sm/4 font-medium text-gray-600">N° {certificat.certificat_id}</p>
         <p className="order-3 text-sm/4 text-gray-500">{dayjs(certificat.created_at).format('DD/MM/YYYY')}</p>
-        {certificat.CertificatCarcasses.length > 1 && (
+        {certificat.groupe && (
           <p className="order-4 text-sm/4 text-gray-500">
-            Lot de {certificat.CertificatCarcasses.length} carcasses :{' '}
+            Certificat groupé, {certificat.CertificatCarcasses.length} carcasses :{' '}
             {certificat.CertificatCarcasses.map((c) => c.numero_bracelet).join(', ')}
           </p>
         )}
@@ -149,20 +131,5 @@ function mapCertificatTypeToLabel(type: CarcasseCertificatType) {
       return 'Certificat de levée de consigne';
     case CarcasseCertificatType.LPS:
       return 'Laissez-passer sanitaire';
-  }
-}
-
-function mapCertificatTypeToDocName(certificat: CarcasseCertificat) {
-  switch (certificat.type) {
-    case CarcasseCertificatType.CC:
-      return `consigne-${certificat.certificat_id}.docx`;
-    case CarcasseCertificatType.CSP:
-      return `saisie-partielle-${certificat.certificat_id}.docx`;
-    case CarcasseCertificatType.CST:
-      return `saisie-totale-${certificat.certificat_id}.docx`;
-    case CarcasseCertificatType.LC:
-      return `levée-consigne-${certificat.certificat_id}.docx`;
-    case CarcasseCertificatType.LPS:
-      return `laissez-passer-sanitaire-${certificat.certificat_id}.docx`;
   }
 }

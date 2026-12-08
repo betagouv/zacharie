@@ -30,9 +30,6 @@ import InputMultiSelect from '@app/components/InputMultiSelect';
 import { useGetTransmissionFromCarcasse } from '@app/utils/get-transmissions-sorted';
 import { TRICHINE_FEATURE_ENABLED } from '@app/utils/trichine';
 import { useTrichineResultat } from '@app/utils/trichine-hooks';
-import { v4 as uuidv4 } from 'uuid';
-import { LotPoidsParCarcasse } from './lot-poids-par-carcasse';
-import { getSameTransmissionCarcasseIds } from '@app/utils/svi-lot';
 
 const lesionsOuMotifsConsigneModal = createModal({
   isOpenedByDefault: false,
@@ -43,15 +40,7 @@ const piecesGibier = createModal({
   id: 'pieces-gors-gibier-modal',
 });
 
-// `lotCarcasseIds` : IPM1 faite en lot depuis le registre (mise en consigne de toutes les carcasses,
-// avec les mêmes pièces et lésions, et un seul certificat de consigne pour le lot)
-export function CarcasseIPM1({
-  canEdit = false,
-  lotCarcasseIds,
-}: {
-  canEdit?: boolean;
-  lotCarcasseIds?: Array<string>;
-}) {
+export function CarcasseIPM1({ canEdit = false }: { canEdit?: boolean }) {
   const params = useParams();
   const user = useUser((state) => state.user)!;
 
@@ -59,9 +48,7 @@ export function CarcasseIPM1({
   const updateCarcassesTransmission = useZustandStore((state) => state.updateCarcassesTransmission);
   const addLog = useZustandStore((state) => state.addLog);
   const allCarcasses = useZustandStore((state) => state.carcasses);
-  const isLot = !!lotCarcasseIds;
-  const lotCarcasses = (lotCarcasseIds ?? []).map((id) => allCarcasses[id]).filter(Boolean);
-  const carcasse = isLot ? lotCarcasses[0] : allCarcasses[params.zacharie_carcasse_id!];
+  const carcasse = allCarcasses[params.zacharie_carcasse_id!];
   const transmission = useGetTransmissionFromCarcasse(carcasse);
   // on ne met à jour que les carcasses du même groupe de transmission
   const carcasseIds = transmission.carcasses
@@ -74,7 +61,7 @@ export function CarcasseIPM1({
 
   // Circuit agréé : pas d'acceptation d'un sanglier sans résultat trichine négatif (cf doc/trichine.md §6.2).
   // Fail-closed : on bloque aussi tant que les analyses ne sont pas chargées.
-  const trichineConcernee = !isLot && TRICHINE_FEATURE_ENABLED && carcasse.espece === 'Sanglier';
+  const trichineConcernee = TRICHINE_FEATURE_ENABLED && carcasse.espece === 'Sanglier';
   const trichine = useTrichineResultat(carcasse.zacharie_carcasse_id, trichineConcernee);
   const trichineBloqueAcceptation = trichineConcernee && !trichine.hasNegatif;
 
@@ -95,7 +82,6 @@ export function CarcasseIPM1({
   const [sviIpm1DureeConsigne, setSviIpm1DureeConsigne] = useState(carcasse.svi_ipm1_duree_consigne);
   const [sviIpm1PoidsConsigne, setSviIpm1PoidsConsigne] = useState(carcasse.svi_ipm1_poids_consigne);
   const [sviIpm1PoidsType, setSviIpm1PoidsType] = useState(carcasse.svi_ipm1_poids_type);
-  const [lotPoidsConsigne, setLotPoidsConsigne] = useState<Record<string, number | null>>({});
   const [sviIpm1UserName, setSviIpm1UserName] = useState(
     carcasse.svi_ipm1_user_name_cache ?? `${user.prenom} ${user.nom_de_famille}`
   );
@@ -149,78 +135,66 @@ export function CarcasseIPM1({
       setSaved(false);
       return;
     }
-    const lotId = isLot ? uuidv4() : null;
-    const carcassesToSave = isLot ? lotCarcasses : [carcasse];
-    for (const carcasseToSave of carcassesToSave) {
-      // lu dans le store : une carcasse précédente du lot a pu changer la transmission de celle-ci
-      const current = useZustandStore.getState().carcasses[carcasseToSave.zacharie_carcasse_id];
-      let newCarcasseCommentaire = '';
-      if (sviIpm1Commentaire) {
-        newCarcasseCommentaire += `IPM1\u00A0: ${sviIpm1Commentaire}`;
-        if (current.svi_ipm2_commentaire) {
-          newCarcasseCommentaire += `\n\n`;
-        }
+    console.log('SAVING IPM1');
+    let newCarcasseCommentaire = '';
+    if (sviIpm1Commentaire) {
+      newCarcasseCommentaire += `IPM1\u00A0: ${sviIpm1Commentaire}`;
+      if (carcasse.svi_ipm2_commentaire) {
+        newCarcasseCommentaire += `\n\n`;
       }
-      if (current.svi_ipm2_commentaire) {
-        newCarcasseCommentaire += `IPM2\u00A0: ${current.svi_ipm2_commentaire}`;
-      }
-      const poidsConsigne = isLot
-        ? (lotPoidsConsigne[current.zacharie_carcasse_id] ?? null)
-        : sviIpm1PoidsConsigne;
-      const partialCarcasse: Partial<Carcasse> = {
-        svi_ipm1_presentee_inspection: sviIpm1PresenteeInspection,
-        svi_ipm1_date: sviIpm1Date,
-        svi_ipm1_protocole: sviIpm1Protocole,
-        svi_ipm1_pieces: sviIpm1Pieces,
-        svi_ipm1_lesions_ou_motifs: sviIpm1LesionsOuMotifs,
-        svi_ipm1_nombre_animaux: sviIpm1NombreAnimaux,
-        svi_ipm1_commentaire: sviIpm1Commentaire,
-        svi_carcasse_commentaire: newCarcasseCommentaire,
-        svi_ipm1_decision: sviIpm1Decision,
-        svi_ipm1_user_id: user.id,
-        svi_ipm1_user_name_cache: sviIpm1UserName,
-        svi_ipm1_duree_consigne: sviIpm1DureeConsigne,
-        svi_ipm1_poids_consigne: poidsConsigne,
-        svi_ipm1_poids_type: isLot ? (poidsConsigne ? sviIpm1PoidsType : null) : sviIpm1PoidsType,
-        svi_ipm1_signed_at: dayjs.utc().toDate(),
-        svi_ipm1_lot_id: lotId,
-        svi_assigned_at: current.svi_assigned_at ?? dayjs.utc().toDate(),
-      };
-      updateCarcasse(current.zacharie_carcasse_id, partialCarcasse);
-      if (current.current_owner_role !== FeiOwnerRole.SVI) {
-        updateCarcassesTransmission(
-          isLot ? getSameTransmissionCarcasseIds(useZustandStore.getState().carcasses, current) : carcasseIds,
-          {
-            current_owner_role: FeiOwnerRole.SVI,
-            current_owner_entity_id: current.next_owner_entity_id ?? null,
-            current_owner_entity_name_cache: current.next_owner_entity_name_cache ?? null,
-            current_owner_user_id: user.id,
-            current_owner_user_name_cache:
-              current.next_owner_user_name_cache || `${user.prenom} ${user.nom_de_famille}`,
-            next_owner_role: null,
-            next_owner_user_id: null,
-            next_owner_user_name_cache: null,
-            next_owner_entity_id: null,
-            next_owner_entity_name_cache: null,
-            prev_owner_role: current.current_owner_role || null,
-            prev_owner_user_id: current.current_owner_user_id || null,
-            prev_owner_entity_id: current.current_owner_entity_id || null,
-            svi_user_id: user.id,
-          }
-        );
-      }
-      addLog({
-        user_id: user.id,
-        user_role: UserRoles.SVI,
-        fei_numero: current.fei_numero,
-        action: 'svi-ipm1-edit',
-        history: createHistoryInput(current, partialCarcasse),
-        entity_id: null,
-        zacharie_carcasse_id: current.zacharie_carcasse_id,
-        intermediaire_id: null,
-        carcasse_intermediaire_id: null,
+    }
+    if (carcasse.svi_ipm2_commentaire) {
+      newCarcasseCommentaire += `IPM2\u00A0: ${carcasse.svi_ipm2_commentaire}`;
+    }
+    const partialCarcasse: Partial<Carcasse> = {
+      svi_ipm1_presentee_inspection: sviIpm1PresenteeInspection,
+      svi_ipm1_date: sviIpm1Date,
+      svi_ipm1_protocole: sviIpm1Protocole,
+      svi_ipm1_pieces: sviIpm1Pieces,
+      svi_ipm1_lesions_ou_motifs: sviIpm1LesionsOuMotifs,
+      svi_ipm1_nombre_animaux: sviIpm1NombreAnimaux,
+      svi_ipm1_commentaire: sviIpm1Commentaire,
+      svi_carcasse_commentaire: newCarcasseCommentaire,
+      svi_ipm1_decision: sviIpm1Decision,
+      svi_ipm1_user_id: user.id,
+      svi_ipm1_user_name_cache: sviIpm1UserName,
+      svi_ipm1_duree_consigne: sviIpm1DureeConsigne,
+      svi_ipm1_poids_consigne: sviIpm1PoidsConsigne,
+      svi_ipm1_poids_type: sviIpm1PoidsType,
+      svi_ipm1_signed_at: dayjs.utc().toDate(),
+      svi_assigned_at: carcasse.svi_assigned_at ?? dayjs.utc().toDate(),
+    };
+    updateCarcasse(carcasse.zacharie_carcasse_id, partialCarcasse);
+    if (carcasse.current_owner_role !== FeiOwnerRole.SVI) {
+      updateCarcassesTransmission(carcasseIds, {
+        current_owner_role: FeiOwnerRole.SVI,
+        current_owner_entity_id: carcasse.next_owner_entity_id ?? null,
+        current_owner_entity_name_cache: carcasse.next_owner_entity_name_cache ?? null,
+        current_owner_user_id: user.id,
+        current_owner_user_name_cache:
+          carcasse.next_owner_user_name_cache || `${user.prenom} ${user.nom_de_famille}`,
+        next_owner_role: null,
+        next_owner_user_id: null,
+        next_owner_user_name_cache: null,
+        next_owner_entity_id: null,
+        next_owner_entity_name_cache: null,
+        prev_owner_role: carcasse.current_owner_role || null,
+        prev_owner_user_id: carcasse.current_owner_user_id || null,
+        prev_owner_entity_id: carcasse.current_owner_entity_id || null,
+        svi_user_id: user.id,
       });
     }
+    addLog({
+      user_id: user.id,
+      user_role: UserRoles.SVI,
+      fei_numero: carcasse.fei_numero,
+      action: 'svi-ipm1-edit',
+      history: createHistoryInput(carcasse, partialCarcasse),
+      entity_id: null,
+      zacharie_carcasse_id: carcasse.zacharie_carcasse_id,
+      intermediaire_id: null,
+      carcasse_intermediaire_id: null,
+    });
     syncData('svi-ipm1-edit');
     setSaved(true);
   }
@@ -234,7 +208,6 @@ export function CarcasseIPM1({
     }
     return true;
   }, [canEdit, carcasse]);
-  const lotSaved = isLot && lotCarcasses.every((c) => c.svi_ipm1_signed_at);
 
   const Component = canDoIPM1 ? Input : InputNotEditable;
 
@@ -244,40 +217,38 @@ export function CarcasseIPM1({
       id={`svi-carcasse-${carcasse.numero_bracelet}`}
       onSubmit={(e) => e.preventDefault()}
     >
-      {!isLot && (
-        <RadioButtons
-          legend={
-            carcasse.type === CarcasseType.PETIT_GIBIER
-              ? "Lot présenté à l'inspection *"
-              : "Carcasse présentée à l'inspection *"
-          }
-          orientation="horizontal"
-          options={[
-            {
-              nativeInputProps: {
-                required: true,
-                checked: sviIpm1PresenteeInspection,
-                onChange: () => {
-                  setSviIpm1PresenteeInspection(true);
-                  setSviIpm1Decision(IPM1Decision.MISE_EN_CONSIGNE);
-                },
+      <RadioButtons
+        legend={
+          carcasse.type === CarcasseType.PETIT_GIBIER
+            ? "Lot présenté à l'inspection *"
+            : "Carcasse présentée à l'inspection *"
+        }
+        orientation="horizontal"
+        options={[
+          {
+            nativeInputProps: {
+              required: true,
+              checked: sviIpm1PresenteeInspection,
+              onChange: () => {
+                setSviIpm1PresenteeInspection(true);
+                setSviIpm1Decision(IPM1Decision.MISE_EN_CONSIGNE);
               },
-              label: 'Oui',
             },
-            {
-              nativeInputProps: {
-                required: true,
-                checked: !sviIpm1PresenteeInspection,
-                onChange: () => {
-                  setSviIpm1PresenteeInspection(false);
-                  setSviIpm1Decision(IPM1Decision.NON_RENSEIGNEE);
-                },
+            label: 'Oui',
+          },
+          {
+            nativeInputProps: {
+              required: true,
+              checked: !sviIpm1PresenteeInspection,
+              onChange: () => {
+                setSviIpm1PresenteeInspection(false);
+                setSviIpm1Decision(IPM1Decision.NON_RENSEIGNEE);
               },
-              label: 'Non, carcasse manquante',
             },
-          ]}
-        />
-      )}
+            label: 'Non, carcasse manquante',
+          },
+        ]}
+      />
       <Component
         label="Date de l'inspection *"
         key={`${sviIpm1Date}`}
@@ -473,38 +444,36 @@ export function CarcasseIPM1({
               }
             />
           )}
-          {!isLot && (
-            <RadioButtons
-              legend="Décision IPM1 *"
-              orientation="horizontal"
-              options={[
-                {
-                  nativeInputProps: {
-                    required: true,
-                    checked: sviIpm1Decision === IPM1Decision.MISE_EN_CONSIGNE,
-                    onChange: () => {
-                      setSviIpm1Decision(IPM1Decision.MISE_EN_CONSIGNE);
-                    },
+          <RadioButtons
+            legend="Décision IPM1 *"
+            orientation="horizontal"
+            options={[
+              {
+                nativeInputProps: {
+                  required: true,
+                  checked: sviIpm1Decision === IPM1Decision.MISE_EN_CONSIGNE,
+                  onChange: () => {
+                    setSviIpm1Decision(IPM1Decision.MISE_EN_CONSIGNE);
                   },
-                  label: 'Mise en consigne',
                 },
-                {
-                  hintText: trichineBloqueAcceptation
-                    ? 'Indisponible : recherche trichine sans résultat négatif'
-                    : 'Aucune anomalie constatée',
-                  nativeInputProps: {
-                    required: true,
-                    disabled: trichineBloqueAcceptation,
-                    checked: sviIpm1Decision === IPM1Decision.ACCEPTE,
-                    onChange: () => {
-                      setSviIpm1Decision(IPM1Decision.ACCEPTE);
-                    },
+                label: 'Mise en consigne',
+              },
+              {
+                hintText: trichineBloqueAcceptation
+                  ? 'Indisponible : recherche trichine sans résultat négatif'
+                  : 'Aucune anomalie constatée',
+                nativeInputProps: {
+                  required: true,
+                  disabled: trichineBloqueAcceptation,
+                  checked: sviIpm1Decision === IPM1Decision.ACCEPTE,
+                  onChange: () => {
+                    setSviIpm1Decision(IPM1Decision.ACCEPTE);
                   },
-                  label: 'Acceptée',
                 },
-              ]}
-            />
-          )}
+                label: 'Acceptée',
+              },
+            ]}
+          />
         </>
       )}
       {sviIpm1Decision === IPM1Decision.MISE_EN_CONSIGNE && (
@@ -524,39 +493,24 @@ export function CarcasseIPM1({
               },
             }}
           />
-          {isLot ? (
-            <LotPoidsParCarcasse
-              label="Poids de la consigne"
-              carcasses={lotCarcasses}
-              values={lotPoidsConsigne}
-              onChange={(id, value) => {
-                setLotPoidsConsigne((poids) => ({ ...poids, [id]: value }));
+          <Input
+            label="Poids de la consigne"
+            hintText="En kg, facultatif"
+            nativeInputProps={{
+              type: 'number',
+              min: 0,
+              name: Prisma.CarcasseScalarFieldEnum.svi_ipm1_poids_consigne,
+              form: `svi-carcasse-ipm1-${carcasse.numero_bracelet}`,
+              value: sviIpm1PoidsConsigne || '',
+              onChange: (e) => {
+                setSviIpm1PoidsConsigne(Number(e.target.value));
                 if (!sviIpm1PoidsType) {
                   setSviIpm1PoidsType(PoidsType.DEPOUILLE);
                 }
-              }}
-            />
-          ) : (
-            <Input
-              label="Poids de la consigne"
-              hintText="En kg, facultatif"
-              nativeInputProps={{
-                type: 'number',
-                min: 0,
-                name: Prisma.CarcasseScalarFieldEnum.svi_ipm1_poids_consigne,
-                form: `svi-carcasse-ipm1-${carcasse.numero_bracelet}`,
-                value: sviIpm1PoidsConsigne || '',
-                onChange: (e) => {
-                  setSviIpm1PoidsConsigne(Number(e.target.value));
-                  if (!sviIpm1PoidsType) {
-                    setSviIpm1PoidsType(PoidsType.DEPOUILLE);
-                  }
-                },
-              }}
-            />
-          )}
-          {((isLot && Object.values(lotPoidsConsigne).some((poids) => poids && poids > 0)) ||
-            (!isLot && sviIpm1PoidsConsigne && sviIpm1PoidsConsigne > 0)) && (
+              },
+            }}
+          />
+          {sviIpm1PoidsConsigne && sviIpm1PoidsConsigne > 0 && (
             <RadioButtons
               orientation="horizontal"
               options={[
@@ -589,9 +543,8 @@ export function CarcasseIPM1({
         <Button
           type="button"
           onClick={handleSave}
-          disabled={lotSaved}
         >
-          {isLot ? `Mettre en consigne les ${lotCarcasses.length} carcasses` : 'Enregistrer'}
+          Enregistrer
         </Button>
       </div>
       <IpmSaveStatus

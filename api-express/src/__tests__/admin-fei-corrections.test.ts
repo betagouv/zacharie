@@ -56,7 +56,7 @@ beforeEach(() => {
   vi.mocked(prisma.fei.findUniqueOrThrow).mockResolvedValue(fei as any);
   vi.mocked(prisma.fei.update).mockResolvedValue(fei as any);
   vi.mocked(prisma.carcasse.findFirst).mockResolvedValue(null);
-  vi.mocked(prisma.carcasseCertificatCarcasse.findFirst).mockResolvedValue(null);
+  vi.mocked(prisma.carcasseCertificat.findFirst).mockResolvedValue(null);
   vi.mocked(prisma.carcasseIntermediaire.findFirst).mockResolvedValue(null);
   vi.mocked(prisma.entityAndUserRelations.findMany).mockResolvedValue([]);
   vi.mocked(prisma.user.findUnique).mockResolvedValue(null);
@@ -249,7 +249,7 @@ describe('POST /fei/:fei_numero/corrections', () => {
   });
 
   test('une fiche avec un certificat SVI ne peut plus être corrigée', async () => {
-    vi.mocked(prisma.carcasseCertificatCarcasse.findFirst).mockResolvedValue({
+    vi.mocked(prisma.carcasseCertificat.findFirst).mockResolvedValue({
       certificat_id: 'cert-1',
     } as any);
 

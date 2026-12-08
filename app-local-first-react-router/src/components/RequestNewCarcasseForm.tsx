@@ -158,7 +158,6 @@ export default function RequestNewCarcasseButton({
       svi_ipm1_poids_consigne: null,
       svi_ipm1_poids_type: null,
       svi_ipm1_signed_at: null,
-      svi_ipm1_lot_id: null,
       svi_ipm2_date: null,
       svi_ipm2_presentee_inspection: null,
       svi_ipm2_user_id: null,
@@ -181,7 +180,6 @@ export default function RequestNewCarcasseButton({
       svi_ipm2_poids_saisie: null,
       svi_ipm2_poids_type: null,
       svi_ipm2_signed_at: null,
-      svi_ipm2_lot_id: null,
       // ownership copies (from FEI)
       created_by_user_id: user.id,
       examinateur_initial_offline: null,

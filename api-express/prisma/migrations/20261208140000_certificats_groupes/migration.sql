@@ -1,23 +1,14 @@
--- Un certificat peut désormais concerner plusieurs carcasses (IPM1 / IPM2 faite en lot).
--- Le signalement de chaque carcasse passe dans "CarcasseCertificatCarcasse".
-
--- AlterTable
-ALTER TABLE "Carcasse" ADD COLUMN     "svi_ipm1_lot_id" TEXT,
-ADD COLUMN     "svi_ipm2_lot_id" TEXT;
-
--- AlterTable
-ALTER TABLE "CarcasseHistory" ADD COLUMN     "svi_ipm1_lot_id" TEXT,
-ADD COLUMN     "svi_ipm2_lot_id" TEXT;
+-- Un certificat peut concerner plusieurs carcasses d'une même fiche (certificat groupé émis par le SVI).
+-- Le signalement et la décision de chaque carcasse passent dans "CarcasseCertificatCarcasse".
 
 -- AlterTable
 ALTER TABLE "CarcasseCertificat" ADD COLUMN     "etg_entity_id" TEXT,
-ADD COLUMN     "lot_id" TEXT;
+ADD COLUMN     "groupe" BOOLEAN NOT NULL DEFAULT false;
 
 -- CreateTable
 CREATE TABLE "CarcasseCertificatCarcasse" (
     "certificat_id" TEXT NOT NULL,
     "zacharie_carcasse_id" TEXT NOT NULL,
-    "fei_numero" TEXT,
     "numero_bracelet" TEXT,
     "espece" TEXT,
     "nombre_d_animaux" INTEGER,
@@ -29,6 +20,10 @@ CREATE TABLE "CarcasseCertificatCarcasse" (
     "numero_bon_reception" TEXT,
     "date_consigne" TEXT,
     "numero_decision_ipm1" TEXT,
+    "pieces" TEXT[],
+    "motifs" TEXT[],
+    "commentaire" TEXT,
+    "duree_consigne" INTEGER,
     "poids" DOUBLE PRECISION,
     "svi_ipm1_signed_at" TIMESTAMP(3),
     "svi_ipm2_signed_at" TIMESTAMP(3),
@@ -39,16 +34,16 @@ CREATE TABLE "CarcasseCertificatCarcasse" (
 
 -- Data: chaque certificat existant concerne une seule carcasse
 INSERT INTO "CarcasseCertificatCarcasse" (
-    "certificat_id", "zacharie_carcasse_id", "fei_numero", "numero_bracelet", "espece", "nombre_d_animaux",
+    "certificat_id", "zacharie_carcasse_id", "numero_bracelet", "espece", "nombre_d_animaux",
     "date_mise_a_mort", "commune_mise_a_mort", "examinateur_initial", "premier_detenteur", "collecteur_pro",
-    "numero_bon_reception", "date_consigne", "numero_decision_ipm1", "poids", "svi_ipm1_signed_at",
-    "svi_ipm2_signed_at", "created_at"
+    "numero_bon_reception", "date_consigne", "numero_decision_ipm1", "pieces", "motifs", "commentaire",
+    "duree_consigne", "poids", "svi_ipm1_signed_at", "svi_ipm2_signed_at", "created_at"
 )
 SELECT
-    "certificat_id", "zacharie_carcasse_id", "fei_numero", "numero_bracelet", "espece", "nombre_d_animaux",
+    "certificat_id", "zacharie_carcasse_id", "numero_bracelet", "espece", "nombre_d_animaux",
     "date_mise_a_mort", "commune_mise_a_mort", "examinateur_initial", "premier_detenteur", "collecteur_pro",
-    "numero_bon_reception", "date_consigne", "numero_decision_ipm1", "poids", "svi_ipm1_signed_at",
-    "svi_ipm2_signed_at", "created_at"
+    "numero_bon_reception", "date_consigne", "numero_decision_ipm1", "pieces", "motifs", "commentaire",
+    "duree_consigne", "poids", "svi_ipm1_signed_at", "svi_ipm2_signed_at", "created_at"
 FROM "CarcasseCertificat";
 
 -- DropForeignKey
@@ -57,18 +52,21 @@ ALTER TABLE "CarcasseCertificat" DROP CONSTRAINT "CarcasseCertificat_zacharie_ca
 -- DropIndex
 DROP INDEX "CarcasseCertificat_zacharie_carcasse_id_idx";
 
--- AlterTable
+-- AlterTable ("fei_numero" reste sur le certificat : une seule fiche par certificat)
 ALTER TABLE "CarcasseCertificat" DROP COLUMN "collecteur_pro",
+DROP COLUMN "commentaire",
 DROP COLUMN "commune_mise_a_mort",
 DROP COLUMN "date_consigne",
 DROP COLUMN "date_mise_a_mort",
+DROP COLUMN "duree_consigne",
 DROP COLUMN "espece",
 DROP COLUMN "examinateur_initial",
-DROP COLUMN "fei_numero",
+DROP COLUMN "motifs",
 DROP COLUMN "nombre_d_animaux",
 DROP COLUMN "numero_bon_reception",
 DROP COLUMN "numero_bracelet",
 DROP COLUMN "numero_decision_ipm1",
+DROP COLUMN "pieces",
 DROP COLUMN "poids",
 DROP COLUMN "premier_detenteur",
 DROP COLUMN "svi_ipm1_signed_at",
@@ -79,10 +77,7 @@ DROP COLUMN "zacharie_carcasse_id";
 CREATE INDEX "CarcasseCertificatCarcasse_zacharie_carcasse_id_idx" ON "CarcasseCertificatCarcasse"("zacharie_carcasse_id");
 
 -- CreateIndex
-CREATE INDEX "CarcasseCertificatCarcasse_fei_numero_idx" ON "CarcasseCertificatCarcasse"("fei_numero");
-
--- CreateIndex
-CREATE UNIQUE INDEX "CarcasseCertificat_lot_id_type_etg_entity_id_key" ON "CarcasseCertificat"("lot_id", "type", "etg_entity_id");
+CREATE INDEX "CarcasseCertificat_fei_numero_idx" ON "CarcasseCertificat"("fei_numero");
 
 -- AddForeignKey
 ALTER TABLE "CarcasseCertificatCarcasse" ADD CONSTRAINT "CarcasseCertificatCarcasse_certificat_id_fkey" FOREIGN KEY ("certificat_id") REFERENCES "CarcasseCertificat"("certificat_id") ON DELETE CASCADE ON UPDATE CASCADE;

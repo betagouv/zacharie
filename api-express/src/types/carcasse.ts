@@ -60,7 +60,6 @@ export const carcasseForApiSelect: Prisma.CarcasseSelect = {
   svi_ipm1_poids_consigne: true,
   svi_ipm1_poids_type: true,
   svi_ipm1_signed_at: true,
-  svi_ipm1_lot_id: true,
   /**
    * SVI IPM2
    */
@@ -86,7 +85,6 @@ export const carcasseForApiSelect: Prisma.CarcasseSelect = {
   svi_ipm2_poids_saisie: true,
   svi_ipm2_poids_type: true,
   svi_ipm2_signed_at: true,
-  svi_ipm2_lot_id: true,
   /**
    * CLÔTURE (par carcasse)
    */

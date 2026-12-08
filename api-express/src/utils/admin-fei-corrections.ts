@@ -21,7 +21,7 @@ export async function getAdminFeiCorrectionsBlocage(fei: Pick<Fei, 'numero' | 'd
       },
       select: { zacharie_carcasse_id: true },
     }),
-    prisma.carcasseCertificatCarcasse.findFirst({ where: { fei_numero }, select: { certificat_id: true } }),
+    prisma.carcasseCertificat.findFirst({ where: { fei_numero }, select: { certificat_id: true } }),
     prisma.carcasseIntermediaire.findFirst({
       where: { fei_numero, deleted_at: null },
       select: { intermediaire_id: true },

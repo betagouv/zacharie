@@ -31,6 +31,14 @@ import { loadData, useLoaderEffect } from '@app/utils/load-data';
 import { loadCarcassesRefusees } from '@app/utils/load-carcasses-refusees';
 import { useGetTransmissionFromURLParams } from '@app/utils/get-transmissions-sorted';
 import { CarcasseTransmission } from '@app/types/carcasse';
+import { toast } from 'react-toastify';
+import API from '@app/services/api';
+import {
+  certificatsGroupes,
+  downloadCertificat,
+  isCarcasseEligibleCertificatGroupe,
+  type CertificatGroupeType,
+} from '@app/utils/svi-certificats';
 
 export default function SviFeiLoader() {
   const params = useParams();
@@ -129,6 +137,48 @@ function FEI_SVI() {
 
   const [showRefusedCarcasses, setShowRefusedCarcasses] = useState(false);
 
+  // Certificat groupé : un seul certificat pour plusieurs carcasses de la fiche, en plus des certificats
+  // émis pour chaque carcasse à la signature de son IPM
+  const isOnline = useZustandStore((state) => state.isOnline);
+  const [certificatGroupeType, setCertificatGroupeType] = useState<CertificatGroupeType | null>(null);
+  const [certificatGroupeIds, setCertificatGroupeIds] = useState<Array<string>>([]);
+  const [isEmittingCertificat, setIsEmittingCertificat] = useState(false);
+  // la décision doit être synchronisée : le serveur émet le certificat à partir de ses données
+  const isCarcasseSelectionnable = (carcasse: Carcasse) =>
+    !!certificatGroupeType &&
+    carcasse.is_synced &&
+    isCarcasseEligibleCertificatGroupe(carcasse, certificatGroupeType);
+  const certificatGroupeSelection = carcassesAAfficher.filter(
+    (carcasse) =>
+      certificatGroupeIds.includes(carcasse.zacharie_carcasse_id) && isCarcasseSelectionnable(carcasse)
+  );
+  function fermerCertificatGroupe() {
+    setCertificatGroupeType(null);
+    setCertificatGroupeIds([]);
+  }
+  async function emettreCertificatGroupe() {
+    if (!certificatGroupeType || certificatGroupeSelection.length < 2 || isEmittingCertificat) return;
+    setIsEmittingCertificat(true);
+    const res = await API.post({
+      path: 'certificat/groupe',
+      body: {
+        type: certificatGroupeType,
+        zacharie_carcasse_ids: certificatGroupeSelection.map((carcasse) => carcasse.zacharie_carcasse_id),
+      },
+    });
+    setIsEmittingCertificat(false);
+    if (!res?.ok || !res.data?.certificat) {
+      toast.error(res?.error || "Le certificat n'a pas pu être émis");
+      return;
+    }
+    const certificat = res.data.certificat;
+    toast.success(
+      `Certificat n° ${certificat.certificat_id} émis pour ${certificatGroupeSelection.length} carcasses`
+    );
+    fermerCertificatGroupe();
+    downloadCertificat(certificat);
+  }
+
   const isSviWorkingFor = useMemo(() => {
     if (transmission.svi_entity_id) {
       if (user.roles.includes(UserRoles.SVI)) {
@@ -215,17 +265,102 @@ function FEI_SVI() {
         <FEIDonneesDeChasse intermediaires={transmissionMetadata.intermediaires} />
       </Section>
       <Section title={`Carcasses à inspecter (${carcassesAAfficher.length})`}>
+        {user.roles.includes(UserRoles.SVI) && (
+          <div className="mb-6 flex flex-col gap-2">
+            {!certificatGroupeType ? (
+              <>
+                <p className="m-0 text-sm">Émettre un certificat pour plusieurs carcasses :</p>
+                <div className="flex flex-wrap gap-2">
+                  {certificatsGroupes.map(({ type, label }) => {
+                    const nbEligibles = carcassesAAfficher.filter((carcasse) =>
+                      isCarcasseEligibleCertificatGroupe(carcasse, type)
+                    ).length;
+                    return (
+                      <Button
+                        key={type}
+                        type="button"
+                        priority="secondary"
+                        size="small"
+                        disabled={nbEligibles < 2}
+                        onClick={() => setCertificatGroupeType(type)}
+                      >
+                        {`${label} (${nbEligibles})`}
+                      </Button>
+                    );
+                  })}
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="m-0 text-sm">
+                  Certificat groupé ·{' '}
+                  {certificatsGroupes.find(({ type }) => type === certificatGroupeType)?.label}. Cochez au
+                  moins 2 carcasses : un seul certificat les listera, en plus de leurs certificats
+                  individuels.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    size="small"
+                    disabled={certificatGroupeSelection.length < 2 || !isOnline || isEmittingCertificat}
+                    onClick={emettreCertificatGroupe}
+                  >
+                    {`Émettre le certificat (${certificatGroupeSelection.length} carcasses)`}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="small"
+                    priority="tertiary"
+                    onClick={fermerCertificatGroupe}
+                  >
+                    Annuler
+                  </Button>
+                </div>
+                {!isOnline && (
+                  <p className="m-0 text-sm text-gray-600">
+                    L'émission d'un certificat nécessite une connexion internet.
+                  </p>
+                )}
+              </>
+            )}
+          </div>
+        )}
         <div className="flex flex-col gap-4">
           {carcassesAAfficher.map((carcasse) => {
+            const selectionnable = isCarcasseSelectionnable(carcasse);
             return (
               <div
                 className="flex flex-col"
                 key={carcasse.zacharie_carcasse_id}
               >
-                <CardCarcasseSvi
-                  canClick
-                  carcasse={carcasse}
-                />
+                <div
+                  className={[
+                    'flex flex-row items-center gap-3',
+                    certificatGroupeType && !selectionnable ? 'opacity-50' : '',
+                  ].join(' ')}
+                >
+                  {certificatGroupeType && (
+                    <input
+                      type="checkbox"
+                      aria-label={`Ajouter la carcasse ${carcasse.numero_bracelet} au certificat`}
+                      className="checked:accent-action-high-blue-france h-5 w-5 shrink-0"
+                      disabled={!selectionnable}
+                      checked={selectionnable && certificatGroupeIds.includes(carcasse.zacharie_carcasse_id)}
+                      onChange={(e) => {
+                        const id = carcasse.zacharie_carcasse_id;
+                        setCertificatGroupeIds((ids) =>
+                          e.target.checked ? [...ids, id] : ids.filter((selectedId) => selectedId !== id)
+                        );
+                      }}
+                    />
+                  )}
+                  <div className="flex min-w-0 flex-1">
+                    <CardCarcasseSvi
+                      canClick
+                      carcasse={carcasse}
+                    />
+                  </div>
+                </div>
                 <PendingModificationBanner carcasse={carcasse} />
               </div>
             );

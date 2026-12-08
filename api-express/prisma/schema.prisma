@@ -409,7 +409,6 @@ model CarcasseHistory {
   svi_ipm1_poids_consigne                                 Float?
   svi_ipm1_poids_type                                     PoidsType?
   svi_ipm1_signed_at                                      DateTime?
-  svi_ipm1_lot_id                                         String? // IPM1 faite en lot : même certificat pour toutes les carcasses du lot
   svi_ipm2_date                                           DateTime?
   svi_ipm2_presentee_inspection                           Boolean?
   svi_ipm2_user_id                                        String?
@@ -431,7 +430,6 @@ model CarcasseHistory {
   svi_ipm2_poids_saisie                                   Float?
   svi_ipm2_poids_type                                     PoidsType?
   svi_ipm2_signed_at                                      DateTime?
-  svi_ipm2_lot_id                                         String? // IPM2 faite en lot : même certificat pour toutes les carcasses du lot
   trichine_action_requise                                 String?
   consommateur_final_email                                String?
   notifier_consommateur                                   Boolean?
@@ -835,7 +833,6 @@ model Carcasse {
   svi_ipm1_poids_consigne                                 Float? // en kg
   svi_ipm1_poids_type                                     PoidsType?
   svi_ipm1_signed_at                                      DateTime?
-  svi_ipm1_lot_id                                         String? // IPM1 faite en lot : même certificat pour toutes les carcasses du lot
   /**
    * SVI IPM2
    */
@@ -861,7 +858,6 @@ model Carcasse {
   svi_ipm2_poids_saisie                                   Float?
   svi_ipm2_poids_type                                     PoidsType?
   svi_ipm2_signed_at                                      DateTime?
-  svi_ipm2_lot_id                                         String? // IPM2 faite en lot : même certificat pour toutes les carcasses du lot
   /**
    * TRICHINE
    * Champs ajoutés pour la traçabilité des analyses trichine (cf doc/trichine.md).
@@ -981,8 +977,11 @@ enum CarcasseCertificatType {
 
 model CarcasseCertificat {
   certificat_id                         String                       @id // {code_etbt_certificat}-{type}-{année}-{inc_certificat}
-  // IPM faite en lot : un seul certificat par lot (et par ETG), qui liste toutes ses carcasses
-  lot_id                                String?
+  // un certificat concerne toujours des carcasses d'une seule fiche
+  fei_numero                            String?
+  // false : certificat émis automatiquement pour une carcasse à la signature de l'IPM
+  // true : certificat émis par le SVI pour plusieurs carcasses de la fiche
+  groupe                                Boolean                      @default(false)
   etg_entity_id                         String?
   remplace_certificat_id                String?
   numero_decision                       String?
@@ -997,22 +996,17 @@ model CarcasseCertificat {
   traitement_type                       String?
   traitement_parametre                  String?
   carcasse_type                         CarcasseType?
-  pieces                                String[]
-  motifs                                String[]
-  commentaire                           String?
-  duree_consigne                        Int?
   created_at                            DateTime                     @default(now())
   updated_at                            DateTime                     @default(now()) @updatedAt
   CertificatCarcasses                   CarcasseCertificatCarcasse[]
 
-  @@unique([lot_id, type, etg_entity_id])
+  @@index([fei_numero])
 }
 
-// Une ligne par carcasse d'un certificat : signalement de la carcasse au moment de la décision.
+// Une ligne par carcasse d'un certificat : signalement et décision de la carcasse au moment de l'émission.
 model CarcasseCertificatCarcasse {
   certificat_id        String
   zacharie_carcasse_id String
-  fei_numero           String?
   numero_bracelet      String?
   espece               String?
   nombre_d_animaux     Int?
@@ -1024,6 +1018,10 @@ model CarcasseCertificatCarcasse {
   numero_bon_reception String?
   date_consigne        String?
   numero_decision_ipm1 String?
+  pieces               String[]
+  motifs               String[]
+  commentaire          String?
+  duree_consigne       Int?
   poids                Float?
   svi_ipm1_signed_at   DateTime?
   svi_ipm2_signed_at   DateTime?
@@ -1033,7 +1031,6 @@ model CarcasseCertificatCarcasse {
 
   @@id([certificat_id, zacharie_carcasse_id])
   @@index([zacharie_carcasse_id])
-  @@index([fei_numero])
 }
 
 model CarcasseIntermediaire {
