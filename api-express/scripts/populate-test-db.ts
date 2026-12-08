@@ -1,5 +1,6 @@
 import {
   ApiKeyScope,
+  CarcasseSexe,
   CarcasseStatus,
   CarcasseType,
   DepotType,
@@ -923,6 +924,11 @@ Christine
       //     prise_en_charge_at: dayjs().subtract(2, 'day').toDate(),
       //   })),
       // });
+      // Infos complémentaires saisies par l'examinateur sur un daim, affichées à l'ETG (spec 168)
+      await prisma.carcasse.updateMany({
+        where: { zacharie_carcasse_id: `${fei.numero}_MM-001-004` },
+        data: { examinateur_sexe: CarcasseSexe.FEMELLE, examinateur_poids: 52.5, heure_mise_a_mort: '08:15' },
+      });
       console.log(`Fei ${fei.numero} created with ${carcasses.count} carcasses (for etg)`);
     }
     if (role === FeiOwnerRole.COLLECTEUR_PRO) {
