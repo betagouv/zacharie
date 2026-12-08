@@ -4,6 +4,7 @@ import {
   Carcasse,
   CarcasseModificationRequestStatus,
   CarcasseModificationRequestType,
+  CarcasseSexe,
   CarcasseStatus,
   EntityRelationStatus,
   EntityRelationType,
@@ -356,6 +357,25 @@ export async function syncCarcasse(
   }
   if (canWriteIdentity && body.hasOwnProperty(Prisma.CarcasseScalarFieldEnum.heure_mise_a_mort)) {
     nextCarcasse.heure_mise_a_mort = body[Prisma.CarcasseScalarFieldEnum.heure_mise_a_mort];
+  }
+  // infos complémentaires optionnelles : une valeur invalide est ignorée, null efface
+  const sexe = body[Prisma.CarcasseScalarFieldEnum.examinateur_sexe];
+  if (
+    canWriteIdentity &&
+    body.hasOwnProperty(Prisma.CarcasseScalarFieldEnum.examinateur_sexe) &&
+    (sexe === null || Object.values(CarcasseSexe).includes(sexe))
+  ) {
+    nextCarcasse.examinateur_sexe = sexe;
+  }
+  for (const field of ['examinateur_poids', 'examinateur_temperature'] as const) {
+    const value = body[field];
+    if (
+      canWriteIdentity &&
+      body.hasOwnProperty(field) &&
+      (value === null || (typeof value === 'number' && Number.isFinite(value)))
+    ) {
+      nextCarcasse[field] = value;
+    }
   }
   if (
     canWriteIdentity &&
