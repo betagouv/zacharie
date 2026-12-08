@@ -11,6 +11,12 @@ import useUser from '@app/zustand/user';
 import { useCarcassesForFei } from '@app/utils/get-carcasses-for-fei';
 import { createHistoryInput } from '@app/utils/create-history-entry';
 import AnomaliePicker from '@app/components/AnomaliePicker';
+import CarcasseInfosComplementairesForm from '@app/components/CarcasseInfosComplementairesForm';
+import { matomoClickId } from '@app/services/matomo';
+import {
+  countInfosComplementaires,
+  INFOS_COMPLEMENTAIRES_VIDES,
+} from '@app/utils/infos-complementaires-carcasse';
 import { buildCarcasseAutresAnomalies, buildCarcasseNavSections } from '@app/utils/update-carcasse-anomalies';
 
 const gibierSelect = {
@@ -56,6 +62,8 @@ export default function CarcasseExamenInitialForm({ carcasse }: { carcasse: Carc
   const [commentaire, setCommentaire] = useState(carcasse.examinateur_commentaire ?? '');
   // Les anomalies sont une seconde étape : masquées à l'ouverture, accessibles via un bouton.
   const [showAnomalies, setShowAnomalies] = useState(false);
+  const [showInfos, setShowInfos] = useState(false);
+  const infosCount = countInfosComplementaires(carcasse);
 
   const anomaliesCount =
     (carcasse.examinateur_anomalies_carcasse?.length ?? 0) +
@@ -105,11 +113,12 @@ export default function CarcasseExamenInitialForm({ carcasse }: { carcasse: Carc
           onChange: (e) => {
             const newEspece = e.currentTarget.value;
             setEspece(newEspece);
+            const isPetitGibier = petitGibier.especes.includes(newEspece);
             updateCarcasse({
               espece: newEspece,
-              type: petitGibier.especes.includes(newEspece)
-                ? CarcasseType.PETIT_GIBIER
-                : CarcasseType.GROS_GIBIER,
+              type: isPetitGibier ? CarcasseType.PETIT_GIBIER : CarcasseType.GROS_GIBIER,
+              // les infos complémentaires ne concernent que le grand gibier
+              ...(isPetitGibier ? INFOS_COMPLEMENTAIRES_VIDES : {}),
               examinateur_signed_at: dayjs().toDate(),
             });
           },
@@ -180,6 +189,29 @@ export default function CarcasseExamenInitialForm({ carcasse }: { carcasse: Carc
           maxLength: 500,
         }}
       />
+
+      {espece && carcasse.type === CarcasseType.GROS_GIBIER && (
+        <>
+          <Button
+            type="button"
+            priority="secondary"
+            iconId="fr-icon-add-line"
+            onClick={() => setShowInfos((show) => !show)}
+            nativeButtonProps={{
+              ...matomoClickId('carcasse-infos-complementaires'),
+              'aria-expanded': showInfos,
+            }}
+          >
+            {infosCount > 0 ? `Infos complémentaires (${infosCount})` : 'Infos complémentaires (facultatif)'}
+          </Button>
+          {showInfos && (
+            <CarcasseInfosComplementairesForm
+              carcasse={carcasse}
+              onChange={(partial) => updateCarcasse({ ...partial, examinateur_signed_at: dayjs().toDate() })}
+            />
+          )}
+        </>
+      )}
 
       {espece && (
         <Button
