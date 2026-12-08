@@ -13,7 +13,9 @@ import {
   BorderStyle,
 } from 'docx';
 import { generateHeaderDocx } from './get-header-docx';
-import { CarcasseCertificat, CarcasseType, User } from '@prisma/client';
+import { getCertificatDocxData, getSignalementTable } from './certificat-carcasses-docx';
+import type { CertificatWithCarcasses } from '~/types/certificat';
+import { CarcasseType, User } from '@prisma/client';
 import lesions from '../assets/lesions.json';
 import dayjs from 'dayjs';
 
@@ -32,7 +34,8 @@ function getMotivationDroit(motif: string, carcasseType: CarcasseType) {
     })?.['MOTIVATION EN DROIT (CERTIFICAT)'];
 }
 
-export async function generateConsigneDocx(data: CarcasseCertificat, user: User): Promise<Buffer> {
+export async function generateConsigneDocx(certificat: CertificatWithCarcasses, user: User): Promise<Buffer> {
+  const data = getCertificatDocxData(certificat);
   const doc = new Document({
     styles: {
       default: {
@@ -204,195 +207,8 @@ export async function generateConsigneDocx(data: CarcasseCertificat, user: User)
               }),
             ],
           }),
-          // Deuxième tableau
-          new Table({
-            columnWidths: [4000, 3500, 3000],
-            margins: {
-              top: 50,
-            },
-            rows: [
-              new TableRow({
-                children: [
-                  new TableCell({
-                    columnSpan: 3,
-                    children: [
-                      new Paragraph({
-                        children: [
-                          new TextRun({
-                            text: `Numéro de la fiche d’accompagnement du gibier sauvage : ${data.fei_numero}`,
-                            font: 'Marianne',
-                          }),
-                        ],
-                      }),
-                    ],
-                  }),
-                ],
-              }),
-              data.numero_bon_reception
-                ? new TableRow({
-                    children: [
-                      new TableCell({
-                        columnSpan: 3,
-                        children: [
-                          new Paragraph({
-                            children: [
-                              new TextRun({
-                                text: `N° de bon de réception : ${data.numero_bon_reception}`,
-                                font: 'Marianne',
-                              }),
-                            ],
-                          }),
-                        ],
-                      }),
-                    ],
-                  })
-                : null,
-              new TableRow({
-                children: [
-                  new TableCell({
-                    children: [
-                      new Paragraph({
-                        children: [
-                          new TextRun({
-                            text: `Numéro d'identification : ${data.numero_bracelet}`,
-                            font: 'Marianne',
-                          }),
-                        ],
-                      }),
-                    ],
-                  }),
-                  new TableCell({
-                    columnSpan: data.nombre_d_animaux! > 0 ? 1 : 2,
-                    children: [
-                      new Paragraph({
-                        children: [
-                          new TextRun({
-                            text: `Espèce : ${data.espece}`,
-                            font: 'Marianne',
-                          }),
-                        ],
-                      }),
-                    ],
-                  }),
-                  data.nombre_d_animaux! > 0
-                    ? new TableCell({
-                        // columnSpan: 2,
-                        children: [
-                          new Paragraph({
-                            children: [
-                              new TextRun({
-                                text: `Nombre d’animaux : ${data.nombre_d_animaux}`,
-                                font: 'Marianne',
-                              }),
-                            ],
-                          }),
-                        ],
-                      })
-                    : null,
-                ].filter((cell) => cell !== null),
-              }),
-              new TableRow({
-                children: [
-                  new TableCell({
-                    columnSpan: 1,
-                    children: [
-                      new Paragraph({
-                        children: [
-                          new TextRun({
-                            text: `Date de mise à mort : ${data.date_mise_a_mort}`,
-                            font: 'Marianne',
-                          }),
-                        ],
-                      }),
-                    ],
-                  }),
-                  new TableCell({
-                    columnSpan: 2,
-                    children: [
-                      new Paragraph({
-                        children: [
-                          new TextRun({
-                            text: `Commune de mise à mort\u00A0: ${data.commune_mise_a_mort}`,
-                            font: 'Marianne',
-                          }),
-                        ],
-                      }),
-                    ],
-                  }),
-                ],
-              }),
-              new TableRow({
-                children: [
-                  new TableCell({
-                    columnSpan: 3,
-                    children: [
-                      new Paragraph({
-                        children: [
-                          new TextRun({
-                            text: `Examinateur initial : ${data.examinateur_initial}`,
-                            font: 'Marianne',
-                          }),
-                        ],
-                      }),
-                    ],
-                  }),
-                ],
-              }),
-              new TableRow({
-                children: [
-                  new TableCell({
-                    columnSpan: 3,
-                    children: [
-                      new Paragraph({
-                        children: [
-                          new TextRun({
-                            text: `1er détenteur : ${data.premier_detenteur}`,
-                            font: 'Marianne',
-                          }),
-                        ],
-                      }),
-                    ],
-                  }),
-                ],
-              }),
-              data.collecteur_pro
-                ? new TableRow({
-                    children: [
-                      new TableCell({
-                        columnSpan: 3,
-                        children: [
-                          new Paragraph({
-                            children: [
-                              new TextRun({
-                                text: `Collecteur professionnel : ${data.collecteur_pro}`,
-                                font: 'Marianne',
-                              }),
-                            ],
-                          }),
-                        ],
-                      }),
-                    ],
-                  })
-                : null,
-              new TableRow({
-                children: [
-                  new TableCell({
-                    columnSpan: 3,
-                    children: [
-                      new Paragraph({
-                        children: [
-                          new TextRun({
-                            text: `Destinataire déclaré : ${data.nom_etg_personne_morale}`,
-                            font: 'Marianne',
-                          }),
-                        ],
-                      }),
-                    ],
-                  }),
-                ],
-              }),
-            ].filter((row) => row !== null),
-          }),
+          // Deuxième tableau: Signalement de la carcasse ou du lot de carcasses
+          getSignalementTable(data),
           // Désignation des denrées consignées
           new Paragraph({
             children: [

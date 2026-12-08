@@ -9,7 +9,6 @@ import type {
   CarcasseIntermediaire,
   CarcasseModificationRequest,
   Log,
-  CarcasseCertificat,
   ApiKey,
   ApiKeyApprovalByUserOrEntity,
   UserNotifications,
@@ -20,6 +19,7 @@ import type {
 } from '@prisma/client';
 import type { UserForFei, UserForAdmin, UserPartenaire } from './user';
 import type { BugInvestigationMessage } from './bug-investigation';
+import type { CertificatWithCarcasses } from './certificat';
 import type { ApiKeyAdminUser, ApiKeyForAdmin, ApiKeySafe } from './api-key';
 import type {
   EntityForAdmin,
@@ -410,7 +410,7 @@ export interface SviTracabiliteAmontResponse {
 export interface CertificatResponse {
   ok: boolean;
   data: {
-    certificat: CarcasseCertificat | null;
+    certificat: CertificatWithCarcasses | null;
   };
   error: string;
 }

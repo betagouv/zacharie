@@ -38,6 +38,7 @@ import { capture } from '@app/services/sentry';
 import type { Carcasse } from '@prisma/client';
 import type { TransmissionSimpleStatus } from '@app/types/transmission-steps';
 import { getTransmissionId, getTransmissionLinkFromCarcasse } from '@app/utils/get-transmission-id';
+import { getCarcassesEligiblesLot } from '@app/utils/svi-lot';
 
 const advancedFiltersModal = createModal({
   id: 'svi-carcasses-advanced-filters',
@@ -730,6 +731,35 @@ export default function SviCarcasses() {
   const acceptableCarcasses = selectedCarcasses.filter(
     (c) => c.svi_carcasse_status === CarcasseStatus.SANS_DECISION
   );
+  const carcassesLotIpm1 = getCarcassesEligiblesLot(selectedCarcasses, 'ipm1');
+  const carcassesLotIpm2 = getCarcassesEligiblesLot(selectedCarcasses, 'ipm2');
+  const lotMenuLinks = (
+    [
+      { ipm: 'ipm1', carcasses: carcassesLotIpm1, text: 'Mettre en consigne en lot (IPM1)' },
+      { ipm: 'ipm2', carcasses: carcassesLotIpm2, text: 'IPM2 en lot' },
+    ] as const
+  ).map(({ ipm, carcasses, text }) => ({
+    linkProps: {
+      href: '#',
+      'aria-disabled': carcasses.length < 2,
+      className: carcasses.length < 2 ? 'cursor-not-allowed opacity-50' : '',
+      title:
+        carcasses.length < 2
+          ? ipm === 'ipm1'
+            ? 'Sélectionnez au moins 2 carcasses de grand gibier sans IPM1'
+            : 'Sélectionnez au moins 2 carcasses de grand gibier mises en consigne'
+          : '',
+      onClick: (e: React.MouseEvent) => {
+        e.preventDefault();
+        if (carcasses.length < 2) return;
+        trackFeature('registre-svi-carcasses', 'lot', ipm, carcasses.length);
+        navigate(
+          `/app/svi/carcasses/lot?ipm=${ipm}&carcasses=${carcasses.map((c) => c.zacharie_carcasse_id).join(',')}`
+        );
+      },
+    },
+    text: `${text} (${carcasses.length})`,
+  }));
 
   const handleAcceptSelected = () => {
     if (isAccepting || acceptableCarcasses.length === 0) return;
@@ -1444,6 +1474,7 @@ export default function SviCarcasses() {
                     },
                     text: `Accepter (${acceptableCarcasses.length})`,
                   },
+                  ...lotMenuLinks,
                   {
                     linkProps: {
                       href: '#',

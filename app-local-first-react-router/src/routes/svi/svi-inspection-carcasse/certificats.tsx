@@ -1,13 +1,17 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router';
-import { CarcasseCertificat, CarcasseCertificatType } from '@prisma/client';
+import { CarcasseCertificat, CarcasseCertificatCarcasse, CarcasseCertificatType } from '@prisma/client';
 import dayjs from 'dayjs';
 import { Button } from '@codegouvfr/react-dsfr/Button';
 import useZustandStore from '@app/zustand/store';
 import { useIsOnline } from '@app/utils-offline/use-is-offline';
 import API from '@app/services/api';
 
-type Certificat = CarcasseCertificat & { remplace_par_certificat_id: string };
+// réponse de GET /certificat/:zacharie_carcasse_id/all : un certificat peut concerner un lot de carcasses
+type Certificat = CarcasseCertificat & {
+  remplace_par_certificat_id: string;
+  CertificatCarcasses: Array<Pick<CarcasseCertificatCarcasse, 'zacharie_carcasse_id' | 'numero_bracelet'>>;
+};
 
 export default function CarcasseSVICertificats() {
   const params = useParams();
@@ -103,6 +107,12 @@ function CertificatCard({ certificat }: { certificat: Certificat }) {
         <p className="order-1 text-base font-bold">{mapCertificatTypeToLabel(certificat.type!)}</p>
         <p className="order-2 text-sm/4 font-medium text-gray-600">N° {certificat.certificat_id}</p>
         <p className="order-3 text-sm/4 text-gray-500">{dayjs(certificat.created_at).format('DD/MM/YYYY')}</p>
+        {certificat.CertificatCarcasses.length > 1 && (
+          <p className="order-4 text-sm/4 text-gray-500">
+            Lot de {certificat.CertificatCarcasses.length} carcasses :{' '}
+            {certificat.CertificatCarcasses.map((c) => c.numero_bracelet).join(', ')}
+          </p>
+        )}
         {certificat.remplace_par_certificat_id && (
           <p className="order-4 text-sm/4 text-gray-500">
             Remplacé par {certificat.remplace_par_certificat_id}

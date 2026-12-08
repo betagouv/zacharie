@@ -4,6 +4,7 @@ import SviDashboard from './svi-dashboard';
 import SviFiches from './svi-fiches';
 import Contact from '@app/routes/contact';
 import SviCarcasses from './svi-carcasses';
+import SviIpmLot from './svi-ipm-lot';
 import SviOnboardingCoordonnees from './onboarding/1-coordonnees';
 import SviOnboardingEntreprise from './onboarding/2-entreprise';
 import SviProfilCoordonnees from './profil/svi-coordonnees';
@@ -47,6 +48,10 @@ export default function RouterSvi() {
       <Route
         path="carcasses"
         element={<SviCarcasses />}
+      />
+      <Route
+        path="carcasses/lot"
+        element={<SviIpmLot />}
       />
       <Route
         path="onboarding"

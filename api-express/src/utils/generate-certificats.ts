@@ -7,6 +7,7 @@ import {
   IPM1Decision,
   IPM2Decision,
   IPM2Traitement,
+  Prisma,
 } from '@prisma/client';
 import dayjs from 'dayjs';
 import prisma from '~/prisma';
@@ -96,6 +97,13 @@ function getTraitementAssainissant(existingCarcasse: Carcasse) {
   };
 }
 
+const certificatInclude = {
+  CertificatCarcasses: { orderBy: [{ created_at: 'asc' }, { numero_bracelet: 'asc' }] },
+} satisfies Prisma.CarcasseCertificatInclude;
+
+// Certificat d'une décision IPM1 (consigne) ou IPM2 d'une carcasse. Une décision prise en lot
+// (svi_ipm1_lot_id / svi_ipm2_lot_id) donne un seul certificat par ETG pour toutes les carcasses du lot :
+// la première carcasse synchronisée crée le certificat, les suivantes s'y ajoutent.
 export async function generateDBCertificat(
   certificatType: CarcasseCertificatType,
   zacharie_carcasse_id: Carcasse['zacharie_carcasse_id']
@@ -166,38 +174,43 @@ export async function generateDBCertificat(
     }
   }
 
-  let numero_decision_ipm1;
-  if (afterConsigne) {
-    const consigneCertificat = await prisma.carcasseCertificat.findFirst({
-      where: {
-        zacharie_carcasse_id: existingCarcasse.zacharie_carcasse_id,
-        type: CarcasseCertificatType.CC,
-        svi_ipm1_signed_at: existingCarcasse.svi_ipm1_signed_at,
-      },
-      orderBy: {
-        created_at: 'desc',
-      },
-    });
+  // certificats de la même famille (consigne, ou décision après consigne)
+  const familleWhere: Prisma.CarcasseCertificatWhereInput = afterConsigne
+    ? { type: { not: CarcasseCertificatType.CC } }
+    : { type: certificatType };
 
-    numero_decision_ipm1 = consigneCertificat?.numero_decision;
-  }
-
-  let certificat = await prisma.carcasseCertificat.findFirst({
+  const existingLigne = await prisma.carcasseCertificatCarcasse.findFirst({
     where: {
       zacharie_carcasse_id: existingCarcasse.zacharie_carcasse_id,
+      Certificat: familleWhere,
       ...(afterConsigne
-        ? {
-            svi_ipm2_signed_at: existingCarcasse.svi_ipm2_signed_at,
-          }
-        : {
-            type: certificatType,
-            svi_ipm1_signed_at: existingCarcasse.svi_ipm1_signed_at,
-          }),
+        ? { svi_ipm2_signed_at: existingCarcasse.svi_ipm2_signed_at }
+        : { svi_ipm1_signed_at: existingCarcasse.svi_ipm1_signed_at }),
     },
-    orderBy: {
-      created_at: 'desc',
-    },
+    orderBy: { created_at: 'desc' },
+    select: { certificat_id: true },
   });
+  if (existingLigne) {
+    const certificat = await prisma.carcasseCertificat.findUniqueOrThrow({
+      where: { certificat_id: existingLigne.certificat_id },
+      include: certificatInclude,
+    });
+    return { ok: true, data: { certificat }, error: '' };
+  }
+
+  let numero_decision_ipm1: string | undefined;
+  if (afterConsigne) {
+    const consigneLigne = await prisma.carcasseCertificatCarcasse.findFirst({
+      where: {
+        zacharie_carcasse_id: existingCarcasse.zacharie_carcasse_id,
+        svi_ipm1_signed_at: existingCarcasse.svi_ipm1_signed_at,
+        Certificat: { type: CarcasseCertificatType.CC },
+      },
+      orderBy: { created_at: 'desc' },
+      select: { Certificat: { select: { numero_decision: true } } },
+    });
+    numero_decision_ipm1 = consigneLigne?.Certificat.numero_decision ?? undefined;
+  }
 
   const fei = existingCarcasse.Fei;
   const examinateur = fei.FeiExaminateurInitialUser;
@@ -209,83 +222,125 @@ export async function generateDBCertificat(
     )
   ).join(', ');
 
-  if (!certificat) {
-    // l'ETG qui a reçu CETTE carcasse (en dispatch multi-destinataires, une fiche peut avoir plusieurs ETG)
-    const etg = (
-      await prisma.carcasseIntermediaire.findFirst({
-        where: {
-          zacharie_carcasse_id: existingCarcasse.zacharie_carcasse_id,
-          intermediaire_role: FeiOwnerRole.ETG,
-          deleted_at: null,
-        },
-        orderBy: { created_at: 'desc' },
-        select: { CarcasseIntermediaireEntity: true },
-      })
-    )?.CarcasseIntermediaireEntity;
-    if (!etg) {
-      return {
-        ok: false,
-        data: { certificat: null },
-        error: "Aucun ETG n'a pris en charge cette carcasse",
-      };
-    }
-
-    // Le n° de bon de réception est saisi par l'ETG au contrôle à réception, sur ses propres carcasses.
-    // On le lit sur l'intermédiaire ETG de CETTE carcasse qui l'a saisi.
-    const intermediaireEtgDeLaCarcasse = await prisma.carcasseIntermediaire.findFirst({
+  // l'ETG qui a reçu CETTE carcasse (en dispatch multi-destinataires, une fiche peut avoir plusieurs ETG)
+  const etg = (
+    await prisma.carcasseIntermediaire.findFirst({
       where: {
         zacharie_carcasse_id: existingCarcasse.zacharie_carcasse_id,
         intermediaire_role: FeiOwnerRole.ETG,
-        numero_bon_reception: { not: null },
         deleted_at: null,
       },
       orderBy: { created_at: 'desc' },
-      select: { numero_bon_reception: true },
-    });
+      select: { CarcasseIntermediaireEntity: true },
+    })
+  )?.CarcasseIntermediaireEntity;
+  if (!etg) {
+    return {
+      ok: false,
+      data: { certificat: null },
+      error: "Aucun ETG n'a pris en charge cette carcasse",
+    };
+  }
 
-    const lastCertificat = await prisma.carcasseCertificat.findFirst({
-      where: {
-        zacharie_carcasse_id: existingCarcasse.zacharie_carcasse_id,
-        ...(afterConsigne
-          ? {
-              type: { not: CarcasseCertificatType.CC },
-            }
-          : {
-              type: certificatType,
-            }),
-      },
-      orderBy: {
-        created_at: 'desc',
-      },
+  // Le n° de bon de réception est saisi par l'ETG au contrôle à réception, sur ses propres carcasses.
+  // On le lit sur l'intermédiaire ETG de CETTE carcasse qui l'a saisi.
+  const intermediaireEtgDeLaCarcasse = await prisma.carcasseIntermediaire.findFirst({
+    where: {
+      zacharie_carcasse_id: existingCarcasse.zacharie_carcasse_id,
+      intermediaire_role: FeiOwnerRole.ETG,
+      numero_bon_reception: { not: null },
+      deleted_at: null,
+    },
+    orderBy: { created_at: 'desc' },
+    select: { numero_bon_reception: true },
+  });
+
+  const ligne: Omit<Prisma.CarcasseCertificatCarcasseUncheckedCreateInput, 'certificat_id'> = {
+    zacharie_carcasse_id: existingCarcasse.zacharie_carcasse_id,
+    fei_numero: existingCarcasse.fei_numero,
+    numero_bracelet: existingCarcasse.numero_bracelet,
+    espece: existingCarcasse.espece,
+    nombre_d_animaux: existingCarcasse.nombre_d_animaux,
+    date_mise_a_mort: dayjs(fei.date_mise_a_mort).format('DD/MM/YYYY'),
+    commune_mise_a_mort: fei.commune_mise_a_mort,
+    examinateur_initial: `${examinateur?.prenom} ${examinateur?.nom_de_famille}`,
+    premier_detenteur: fei.premier_detenteur_name_cache,
+    collecteur_pro: collecteursPro,
+    numero_bon_reception: intermediaireEtgDeLaCarcasse?.numero_bon_reception,
+    date_consigne: dayjs(existingCarcasse.svi_ipm1_date!).format('DD/MM/YYYY'),
+    numero_decision_ipm1,
+    poids:
+      certificatType === CarcasseCertificatType.CC
+        ? existingCarcasse.svi_ipm1_poids_consigne
+        : existingCarcasse.svi_ipm2_poids_saisie,
+    svi_ipm1_signed_at: existingCarcasse.svi_ipm1_signed_at,
+    svi_ipm2_signed_at: existingCarcasse.svi_ipm2_signed_at,
+  };
+
+  const lot_id =
+    certificatType === CarcasseCertificatType.CC
+      ? existingCarcasse.svi_ipm1_lot_id
+      : existingCarcasse.svi_ipm2_lot_id;
+  const lotWhere = lot_id ? { lot_id, type: certificatType, etg_entity_id: etg.id } : null;
+
+  async function addLigneToLotCertificat(certificat_id: string) {
+    await prisma.carcasseCertificatCarcasse.create({ data: { ...ligne, certificat_id } });
+    const certificat = await prisma.carcasseCertificat.findUniqueOrThrow({
+      where: { certificat_id },
+      include: certificatInclude,
     });
-    const newCertificatId = await generateCertficatId(etg, certificatType);
-    certificat = await prisma.carcasseCertificat.create({
+    return { ok: true, data: { certificat }, error: '' };
+  }
+
+  if (lotWhere) {
+    const lotCertificat = await prisma.carcasseCertificat.findFirst({
+      where: lotWhere,
+      select: { certificat_id: true },
+    });
+    if (lotCertificat) {
+      return addLigneToLotCertificat(lotCertificat.certificat_id);
+    }
+  }
+
+  // Une nouvelle décision sur une carcasse annule et remplace son certificat précédent,
+  // seulement si celui-ci ne concernait que cette carcasse.
+  const lastLigne = await prisma.carcasseCertificatCarcasse.findFirst({
+    where: {
+      zacharie_carcasse_id: existingCarcasse.zacharie_carcasse_id,
+      Certificat: familleWhere,
+    },
+    orderBy: { created_at: 'desc' },
+    select: {
+      Certificat: {
+        select: {
+          certificat_id: true,
+          numero_decision: true,
+          _count: { select: { CertificatCarcasses: true } },
+        },
+      },
+    },
+  });
+  const lastCertificat = lastLigne?.Certificat._count.CertificatCarcasses === 1 ? lastLigne.Certificat : null;
+
+  const newCertificatId = await generateCertficatId(etg, certificatType);
+  try {
+    const certificat = await prisma.carcasseCertificat.create({
       data: {
         certificat_id: newCertificatId,
-        zacharie_carcasse_id: existingCarcasse.zacharie_carcasse_id,
+        lot_id,
+        etg_entity_id: etg.id,
         remplace_certificat_id: lastCertificat?.certificat_id,
-        numero_decision: lastCertificat ? lastCertificat?.numero_decision : await generateDecisionId(etg),
-        numero_decision_ipm1,
+        numero_decision: lastCertificat ? lastCertificat.numero_decision : await generateDecisionId(etg),
         type: certificatType,
         prefecture_svi: etg.prefecture_svi,
         commune_etg: etg.ville,
-        date_consigne: dayjs(existingCarcasse.svi_ipm1_date!).format('DD/MM/YYYY'),
         lieu_consigne: `${etg.nom_d_usage} sis ${etg.address_ligne_1} ${etg.address_ligne_2} ${etg.code_postal} ${etg.ville}`,
         nom_etg_personne_physique: etg.nom_prenom_responsable,
         nom_etg_personne_morale: etg.raison_sociale,
         siret_etg: etg.siret,
-        numero_bon_reception: intermediaireEtgDeLaCarcasse?.numero_bon_reception,
         traitement_assainissant_etablissement:
           existingCarcasse.svi_ipm2_traitement_assainissant_etablissement,
-        fei_numero: existingCarcasse.fei_numero,
-        numero_bracelet: existingCarcasse.numero_bracelet,
-        espece: existingCarcasse.espece,
-        nombre_d_animaux: existingCarcasse.nombre_d_animaux,
-        date_mise_a_mort: dayjs(fei.date_mise_a_mort).format('DD/MM/YYYY'),
-        commune_mise_a_mort: fei.commune_mise_a_mort,
-        examinateur_initial: `${examinateur?.prenom} ${examinateur?.nom_de_famille}`,
-        premier_detenteur: fei.premier_detenteur_name_cache,
-        collecteur_pro: collecteursPro,
+        carcasse_type: existingCarcasse.type,
         pieces:
           certificatType === CarcasseCertificatType.CC
             ? existingCarcasse.svi_ipm1_pieces
@@ -298,10 +353,6 @@ export async function generateDBCertificat(
           certificatType === CarcasseCertificatType.CC
             ? existingCarcasse.svi_ipm1_commentaire
             : existingCarcasse.svi_ipm2_commentaire,
-        poids:
-          certificatType === CarcasseCertificatType.CC
-            ? existingCarcasse.svi_ipm1_poids_consigne
-            : existingCarcasse.svi_ipm2_poids_saisie,
         duree_consigne:
           certificatType === CarcasseCertificatType.CC ? existingCarcasse.svi_ipm1_duree_consigne : null,
         traitement_type:
@@ -312,17 +363,20 @@ export async function generateDBCertificat(
           certificatType === CarcasseCertificatType.LPS
             ? getTraitementAssainissant(existingCarcasse).parametre
             : null,
-
-        svi_ipm1_signed_at: existingCarcasse.svi_ipm1_signed_at,
-        svi_ipm2_signed_at: existingCarcasse.svi_ipm2_signed_at,
-        carcasse_type: existingCarcasse.type,
+        CertificatCarcasses: { create: [ligne] },
       },
+      include: certificatInclude,
     });
+    return { ok: true, data: { certificat }, error: '' };
+  } catch (error) {
+    // deux carcasses du même lot synchronisées en même temps : l'autre a créé le certificat du lot
+    if (lotWhere && error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+      const lotCertificat = await prisma.carcasseCertificat.findFirst({
+        where: lotWhere,
+        select: { certificat_id: true },
+      });
+      if (lotCertificat) return addLigneToLotCertificat(lotCertificat.certificat_id);
+    }
+    throw error;
   }
-
-  return {
-    ok: true,
-    data: { certificat },
-    error: '',
-  };
 }

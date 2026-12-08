@@ -790,6 +790,9 @@ export async function syncCarcasse(
     if (body.hasOwnProperty(Prisma.CarcasseScalarFieldEnum.svi_ipm1_signed_at)) {
       nextCarcasse.svi_ipm1_signed_at = body[Prisma.CarcasseScalarFieldEnum.svi_ipm1_signed_at];
     }
+    if (body.hasOwnProperty(Prisma.CarcasseScalarFieldEnum.svi_ipm1_lot_id)) {
+      nextCarcasse.svi_ipm1_lot_id = body[Prisma.CarcasseScalarFieldEnum.svi_ipm1_lot_id];
+    }
     if (body.hasOwnProperty(Prisma.CarcasseScalarFieldEnum.svi_ipm2_date)) {
       nextCarcasse.svi_ipm2_date = body[Prisma.CarcasseScalarFieldEnum.svi_ipm2_date];
     }
@@ -870,6 +873,9 @@ export async function syncCarcasse(
     }
     if (body.hasOwnProperty(Prisma.CarcasseScalarFieldEnum.svi_ipm2_signed_at)) {
       nextCarcasse.svi_ipm2_signed_at = body[Prisma.CarcasseScalarFieldEnum.svi_ipm2_signed_at];
+    }
+    if (body.hasOwnProperty(Prisma.CarcasseScalarFieldEnum.svi_ipm2_lot_id)) {
+      nextCarcasse.svi_ipm2_lot_id = body[Prisma.CarcasseScalarFieldEnum.svi_ipm2_lot_id];
     }
   }
 
