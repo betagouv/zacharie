@@ -31,7 +31,6 @@ type TransmissionSorted = {
   transmissionsEnCours: Array<CarcasseTransmissionWihMetadata>;
   transmissionsACompleter: Array<CarcasseTransmissionWihMetadata>;
   transmissionsCloturees: Array<CarcasseTransmissionWihMetadata>;
-  transmissionsDeposeesAuCcg: Array<CarcasseTransmissionWihMetadata>;
 };
 
 export function useTransmissions(): Record<
@@ -235,6 +234,8 @@ export function computeTransmissions({
 
   for (const carcasse of Object.values(allCarcasses)) {
     if (carcasse.deleted_at) continue;
+    // carcasse lue seulement comme propriétaire du CCG : affichée dans l'onglet « Chambres froides »
+    if (ccgCarcasseIds.has(carcasse.zacharie_carcasse_id)) continue;
     const transmissionId = getTransmissionId(carcasse);
     if (transmissions[transmissionId]) {
       transmissions[transmissionId].carcasses.push(carcasse);
@@ -282,17 +283,6 @@ export function computeTransmissions({
         allCarcassesDone: true,
       };
       transmissions[transmissionId] = transmissionWithIntermediaires;
-    }
-    // carcasse lue comme propriétaire du CCG : son statut n'est pas connu
-    if (ccgCarcasseIds.has(carcasse.zacharie_carcasse_id)) {
-      transmissions[transmissionId].labels = getTransmissionLabels(
-        'Dépôt en chambre froide',
-        transmissions[transmissionId].content,
-        role,
-        entitiesWorkingDirectlyFor,
-        user.etg_role
-      );
-      continue;
     }
     const partialRefusal = getCarcassePartialRefusal(carcasse, dernierAccepteParCarcasse);
     if (partialRefusal) transmissions[transmissionId].partialRefusals.push(partialRefusal);
@@ -520,7 +510,6 @@ export function useTransmissionsSorted(): TransmissionSorted {
     transmissionsEnCours: [],
     transmissionsACompleter: [],
     transmissionsCloturees: [],
-    transmissionsDeposeesAuCcg: [],
   };
 
   if (!user) return transmissionsSorted;
@@ -535,9 +524,6 @@ export function useTransmissionsSorted(): TransmissionSorted {
     if (transmission.labels.simpleStatus === 'Clôturée') {
       transmissionsSorted.transmissionsCloturees.push(transmission);
     }
-    if (transmission.labels.simpleStatus === 'Dépôt en chambre froide') {
-      transmissionsSorted.transmissionsDeposeesAuCcg.push(transmission);
-    }
   }
   return {
     transmissionsACompleter: [...transmissionsSorted.transmissionsACompleter].sort((a, b) =>
@@ -545,7 +531,6 @@ export function useTransmissionsSorted(): TransmissionSorted {
     ),
     transmissionsEnCours: [...transmissionsSorted.transmissionsEnCours].sort(sortTransmissions),
     transmissionsCloturees: [...transmissionsSorted.transmissionsCloturees].sort(sortTransmissions),
-    transmissionsDeposeesAuCcg: [...transmissionsSorted.transmissionsDeposeesAuCcg].sort(sortTransmissions),
   };
 }
 

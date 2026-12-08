@@ -1220,7 +1220,8 @@ Christine
     }
     // Propriétaires du « CCG Chasseurs » : fnc@example.fr (rôle FEDERATION) et fdc@example.fr (chasseur).
     // Une fiche y a été déposée par le premier détenteur puis sortie par l'ETG 1, qui a refusé MM-001-002 ;
-    // le SVI a saisi MM-001-001. Les deux voient la fiche, sans le refus ni la saisie.
+    // le SVI a saisi MM-001-001. Les deux voient la fiche, sans le refus ni la saisie (« Collectées »).
+    // Une seconde fiche y est encore déposée (« En cours »).
     if ((role as string) === 'FEDERATION_CCG') {
       await prisma.entityAndUserRelations.createMany({
         data: ['fnc@example.fr', 'fdc@example.fr'].map((email) => ({
@@ -1272,6 +1273,23 @@ Christine
         })),
       });
       console.log(`Fei ${fei.numero} created with ${carcasses.count} carcasses (déposées au CCG de la FDC)`);
+      // seconde fiche, encore dans la chambre froide : aucun détenteur suivant ne l'a prise en charge
+      const feiEnCours = await prisma.fei.create({
+        data: {
+          ...feiValidatedByPremierDetenteur,
+          numero: 'ZACH-20250707-QZ6E0-245243',
+          date_mise_a_mort: today,
+        },
+      });
+      const carcassesEnCours = await prisma.carcasse.createMany({
+        data: getCarcasses(feiEnCours, ownershipValidatedByPremierDetenteur).map((c) => ({
+          ...c,
+          date_mise_a_mort: today,
+        })),
+      });
+      console.log(
+        `Fei ${feiEnCours.numero} created with ${carcassesEnCours.count} carcasses (encore au CCG)`
+      );
     }
     // Tableau de bord ETG 1 : une fiche du jour (saison en cours), 3 daims + 1 lot de 10 pigeons.
     //   - MM-001-001 : acceptée, saisie totale pour balle d'abdomen (motif BPH et disqualifiant)
