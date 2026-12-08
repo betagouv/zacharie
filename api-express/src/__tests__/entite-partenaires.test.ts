@@ -6,6 +6,7 @@ import prisma from '~/prisma';
 import { sendEmail } from '~/third-parties/brevo';
 import { inviteUser } from '~/utils/invite-user';
 import { classifyDestinataire } from '~/utils/classify-destinataire';
+import { findSameDestinataire } from '~/utils/match-destinataire-existant';
 import { EntityRelationStatus, EntityRelationType, EntityTypes, UserRoles } from '@prisma/client';
 
 vi.mock('~/third-parties/brevo', () => ({
@@ -22,6 +23,10 @@ vi.mock('~/utils/invite-user', () => ({
 
 vi.mock('~/utils/classify-destinataire', () => ({
   classifyDestinataire: vi.fn().mockResolvedValue('CIRCUIT_COURT'),
+}));
+
+vi.mock('~/utils/match-destinataire-existant', () => ({
+  findSameDestinataire: vi.fn().mockResolvedValue(null),
 }));
 
 vi.mock('~/third-parties/sentry', () => ({
@@ -280,6 +285,131 @@ describe('POST /entite/partenaire', () => {
       raison_sociale: { equals: 'boucherie MARTIN', mode: 'insensitive' },
       code_postal: '75015',
     });
+    expect(prisma.entity.create).not.toHaveBeenCalled();
+  });
+
+  describe('email du représentant d’un destinataire déjà enregistré, autre raison sociale', () => {
+    const boucherExistant = {
+      id: 'boucher-existant',
+      email: validBody.email,
+      prenom: 'Paul',
+      nom_de_famille: 'Martin',
+      roles: [UserRoles.COMMERCE_DE_DETAIL],
+    };
+    const autreBoutique = {
+      ...existingEntity,
+      id: 'boucherie-rue-haute',
+      nom_d_usage: 'Boucherie Martin Haute',
+    };
+    const saisie = { ...validBody, siret: '', raison_sociale: 'Boucherie Martinn' };
+
+    beforeEach(() => {
+      vi.mocked(prisma.entity.findFirst).mockResolvedValueOnce(null); // ni SIRET, ni raison sociale + code postal
+      vi.mocked(prisma.user.findUnique).mockResolvedValueOnce(boucherExistant as any);
+      vi.mocked(prisma.entity.findMany).mockResolvedValueOnce([existingEntity, autreBoutique] as any);
+    });
+
+    test('Albert reconnaît l’un de ses établissements → rattachement silencieux, rien n’est créé', async () => {
+      vi.mocked(findSameDestinataire).mockResolvedValueOnce(autreBoutique as any);
+      vi.mocked(prisma.entityAndUserRelations.findFirst).mockResolvedValueOnce(null);
+
+      const res = await authed(request(app).post('/entite/partenaire').send(saisie));
+
+      expect(res.status).toBe(200);
+      // seuls les établissements que ce compte représente sont proposés à Albert
+      const findManyArgs = vi.mocked(prisma.entity.findMany).mock.calls[0][0] as any;
+      expect(findManyArgs.where.EntityRelationsWithUsers).toEqual({
+        some: {
+          owner_id: 'boucher-existant',
+          relation: EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY,
+          deleted_at: null,
+        },
+      });
+      expect(vi.mocked(findSameDestinataire).mock.calls[0][0]).toMatchObject({
+        raison_sociale: 'Boucherie Martinn',
+        code_postal: '75015',
+      });
+      expect(vi.mocked(findSameDestinataire).mock.calls[0][1]).toEqual([existingEntity, autreBoutique]);
+      expect(prisma.entity.create).not.toHaveBeenCalled();
+      expect(prisma.user.create).not.toHaveBeenCalled();
+      expect(prisma.user.update).not.toHaveBeenCalled();
+      expect(inviteUser).not.toHaveBeenCalled();
+      expect(vi.mocked(prisma.entityAndUserRelations.create).mock.calls[0][0].data).toEqual({
+        owner_id: regularUser.id,
+        entity_id: 'boucherie-rue-haute',
+        relation: EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY,
+        deleted_at: null,
+      });
+      expect(res.body.data.entity.id).toBe('boucherie-rue-haute');
+    });
+
+    test('Albert ne reconnaît aucun établissement → nouvel établissement représenté par le compte existant', async () => {
+      vi.mocked(findSameDestinataire).mockResolvedValueOnce(null);
+      vi.mocked(prisma.entity.create).mockImplementation((async ({ data }: any) => ({
+        id: 'nouvelle-boutique',
+        nom_d_usage: data.nom_d_usage,
+        ...data,
+      })) as any);
+
+      const res = await authed(request(app).post('/entite/partenaire').send(saisie));
+
+      expect(res.status).toBe(200);
+      // l'établissement prend le type du rôle du gérant, sans classification : un seul rôle par utilisateur
+      const created = vi.mocked(prisma.entity.create).mock.calls[0][0].data;
+      expect(created.type).toBe(EntityTypes.COMMERCE_DE_DETAIL);
+      expect(created.raison_sociale).toBe('Boucherie Martinn');
+      expect(classifyDestinataire).not.toHaveBeenCalled();
+      expect(prisma.user.create).not.toHaveBeenCalled();
+      expect(prisma.user.update).not.toHaveBeenCalled();
+
+      expect(vi.mocked(prisma.entityAndUserRelations.create).mock.calls[0][0].data).toEqual({
+        owner_id: 'boucher-existant',
+        entity_id: 'nouvelle-boutique',
+        relation: EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY,
+        status: EntityRelationStatus.ADMIN,
+      });
+      expect(vi.mocked(prisma.entityAndUserRelations.create).mock.calls[1][0].data).toEqual({
+        owner_id: regularUser.id,
+        relation: EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY,
+        entity_id: 'nouvelle-boutique',
+      });
+
+      // le gérant est prévenu comme destinataire, pas comme membre d'une équipe
+      expect(inviteUser).toHaveBeenCalledWith(
+        boucherExistant,
+        expect.objectContaining({ id: regularUser.id }),
+        expect.objectContaining({ id: 'nouvelle-boutique' }),
+        { destinataire: true }
+      );
+      // l'équipe est prévenue d'un doublon possible, avec les autres établissements du compte
+      const email = vi.mocked(sendEmail).mock.calls[0][0] as any;
+      expect(email.emails).toEqual(['contact@zacharie.beta.gouv.fr']);
+      expect(email.subject).toBe('Nouvel établissement pour un compte existant, doublon possible');
+      expect(email.text).toContain('Boucherie Martin Haute');
+
+      // la réponse ne révèle pas les autres établissements
+      expect(res.body.data.entity.id).toBe('nouvelle-boutique');
+      expect(JSON.stringify(res.body)).not.toContain('boucherie-rue-haute');
+    });
+  });
+
+  test('email d’un compte qui ne représente aucun destinataire (chasseur) → 409, rien n’est créé', async () => {
+    vi.mocked(prisma.entity.findFirst).mockResolvedValueOnce(null);
+    vi.mocked(prisma.user.findUnique).mockResolvedValueOnce({
+      id: 'un-chasseur',
+      email: validBody.email,
+      roles: [UserRoles.CHASSEUR],
+    } as any);
+    vi.mocked(prisma.entity.findMany).mockResolvedValueOnce([]);
+    vi.mocked(findSameDestinataire).mockResolvedValueOnce(null);
+
+    const res = await authed(
+      request(app)
+        .post('/entite/partenaire')
+        .send({ ...validBody, siret: '' })
+    );
+
+    expect(res.status).toBe(409);
     expect(prisma.entity.create).not.toHaveBeenCalled();
   });
 

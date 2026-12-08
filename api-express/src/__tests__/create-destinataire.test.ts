@@ -154,7 +154,12 @@ describe('POST /entity/nouvelle (admin) — destinataire', () => {
       })
     );
 
-    expect(inviteUser).toHaveBeenCalledWith(createdOwner, expect.objectContaining({ id: 'admin-1' }));
+    expect(inviteUser).toHaveBeenCalledWith(
+      createdOwner,
+      expect.objectContaining({ id: 'admin-1' }),
+      expect.objectContaining({ id: 'entity-new' }),
+      { destinataire: true }
+    );
     expect(sendEmail).toHaveBeenCalledWith(
       expect.objectContaining({ emails: ['contact@zacharie.beta.gouv.fr'] })
     );
@@ -268,7 +273,12 @@ describe('POST /entite/partenaire (chasseur)', () => {
         relation: EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY,
       },
     });
-    expect(inviteUser).toHaveBeenCalledWith(createdOwner, expect.objectContaining({ id: 'chasseur-1' }));
+    expect(inviteUser).toHaveBeenCalledWith(
+      createdOwner,
+      expect.objectContaining({ id: 'chasseur-1' }),
+      expect.objectContaining({ id: 'entity-new' }),
+      { destinataire: true }
+    );
   });
 
   test('email d’un compte existant saisi avec des majuscules → 409, aucun compte en double', async () => {
