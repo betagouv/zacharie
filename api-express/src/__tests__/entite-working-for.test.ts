@@ -185,7 +185,12 @@ describe('GET /entite/working-for', () => {
       in: [EntityRelationStatus.MEMBER, EntityRelationStatus.ADMIN],
     });
     // Validated side carries the full admin include (member PII) — gated by status, not by `activated`.
-    expect(authorizedCallArgs.include.EntityRelationsWithUsers.select.UserRelatedWithEntity).toBeDefined();
+    expect(authorizedCallArgs.select.EntityRelationsWithUsers.select.UserRelatedWithEntity).toBeDefined();
+    // l'entité elle-même part sans son responsable ni ses champs internes
+    expect(authorizedCallArgs.include).toBeUndefined();
+    expect(authorizedCallArgs.select.nom_d_usage).toBe(true);
+    expect(authorizedCallArgs.select.nom_prenom_responsable).toBeUndefined();
+    expect(authorizedCallArgs.select.brevo_id).toBeUndefined();
   });
 
   test('authorized query lists only members (CAN_HANDLE), not chasseurs who only transmit to the entity', async () => {
@@ -194,7 +199,7 @@ describe('GET /entite/working-for', () => {
     await authed(request(app).get('/entite/working-for')).expect(200);
 
     const authorizedCallArgs = vi.mocked(prisma.entity.findMany).mock.calls[1][0] as any;
-    const relationsArgs = authorizedCallArgs.include.EntityRelationsWithUsers;
+    const relationsArgs = authorizedCallArgs.select.EntityRelationsWithUsers;
     expect(relationsArgs.where.relation).toBe(EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY);
     expect(relationsArgs.where.deleted_at).toBeNull();
     // seulement ce qu'affiche la liste des utilisateurs : ni code postal, ni ville, ni rôles
@@ -325,7 +330,7 @@ describe('GET /entite/working-for', () => {
     expect(secondCallArgs.where.EntityRelationsWithUsers.some.relation).toBe(
       EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY
     );
-    // This query DOES include — it's the populated side
-    expect(secondCallArgs.include).toBeDefined();
+    // This query DOES select the relations — it's the populated side
+    expect(secondCallArgs.select.EntityRelationsWithUsers).toBeDefined();
   });
 });
