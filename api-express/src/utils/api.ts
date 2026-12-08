@@ -15,6 +15,7 @@ import { feiForApiSelect, FeiGetForApi } from '~/types/fei';
 import { RequestWithApiKey } from '~/types/request';
 import { getCarcasseAccessWhereForApiUser } from '~/utils/carcasse-access';
 import express from 'express';
+import crypto from 'crypto';
 import dayjs from 'dayjs';
 
 function formatUserName(user?: { prenom: string | null; nom_de_famille: string | null } | null): string {
@@ -337,15 +338,16 @@ export async function sendWebhook(
       fei: fei ? mapFeiForApi(fei, carcasses) : null,
       carcasses: carcasses.map((carcasse) => mapCarcasseForApi(carcasse, carcassesFei)),
     };
+    const body = JSON.stringify(payload);
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 10000); // 10s timeout
 
     fetch(apiKey.webhook_url, {
       method: 'POST',
-      body: JSON.stringify(payload),
+      body,
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey.private_key}`,
+        ...signWebhookBody(apiKey.private_key, body),
       },
       signal: controller.signal,
     })
@@ -364,4 +366,14 @@ export async function sendWebhook(
         console.error(`Failed to send webhook for event ${event} to ${apiKey.webhook_url}`, err);
       });
   }
+}
+
+// la clé privée ne quitte jamais Zacharie : elle sert seulement de secret HMAC.
+// Le destinataire recalcule HMAC-SHA256(clé, `${timestamp}.${body}`) et compare.
+export function signWebhookBody(privateKey: string, body: string, timestamp = Math.floor(Date.now() / 1000)) {
+  const signature = crypto.createHmac('sha256', privateKey).update(`${timestamp}.${body}`).digest('hex');
+  return {
+    'X-Zacharie-Timestamp': String(timestamp),
+    'X-Zacharie-Signature': `sha256=${signature}`,
+  };
 }

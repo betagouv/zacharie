@@ -1,7 +1,8 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
 import { ApiKeyApprovalStatus, ApiKeyScope } from '@prisma/client';
 import prisma from '~/prisma';
-import { sendWebhook } from '~/utils/api';
+import crypto from 'crypto';
+import { sendWebhook, signWebhookBody } from '~/utils/api';
 
 const fetchMock = vi.fn();
 
@@ -112,5 +113,36 @@ describe('sendWebhook', () => {
     expect(fetchMock).not.toHaveBeenCalled();
     expect(prisma.fei.findUnique).not.toHaveBeenCalled();
     expect(prisma.carcasse.findUnique).not.toHaveBeenCalled();
+  });
+
+  test('signs the body with the private key, and never sends the key', async () => {
+    vi.mocked(prisma.apiKeyApprovalByUserOrEntity.findMany).mockResolvedValueOnce([approval] as any);
+    vi.mocked(prisma.user.findUnique).mockResolvedValueOnce({
+      id: 'exam-1',
+      deleted_at: null,
+      roles: ['CHASSEUR'],
+    } as any);
+    vi.mocked(prisma.carcasse.findUnique).mockResolvedValueOnce({
+      numero_bracelet: 'BR-A',
+      fei_numero: 'ZACH-1',
+    } as any);
+    vi.mocked(prisma.fei.findUnique).mockResolvedValueOnce({ numero: 'ZACH-1' } as any);
+
+    await sendWebhook('exam-1', 'CARCASSE_ASSIGNEE_AU_SVI', { carcasseZacharieId: 'ZACH-1_BR-A' });
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const { body, headers } = fetchMock.mock.calls[0][1];
+    expect(JSON.stringify(headers)).not.toContain('secret');
+    expect(headers).not.toHaveProperty('Authorization');
+    const timestamp = headers['X-Zacharie-Timestamp'];
+    const expected = crypto.createHmac('sha256', 'secret').update(`${timestamp}.${body}`).digest('hex');
+    expect(headers['X-Zacharie-Signature']).toBe(`sha256=${expected}`);
+  });
+
+  test('signWebhookBody depends on the timestamp and the body', () => {
+    const signature = signWebhookBody('secret', '{"a":1}', 1000)['X-Zacharie-Signature'];
+    expect(signWebhookBody('secret', '{"a":1}', 1001)['X-Zacharie-Signature']).not.toBe(signature);
+    expect(signWebhookBody('secret', '{"a":2}', 1000)['X-Zacharie-Signature']).not.toBe(signature);
+    expect(signWebhookBody('autre', '{"a":1}', 1000)['X-Zacharie-Signature']).not.toBe(signature);
   });
 });
