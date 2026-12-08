@@ -31,6 +31,19 @@ describe('parseDecimal', () => {
     expect('error' in parseDecimal(saisie, borne)).toBe(true);
   });
 
+  test('poids nul refusé même avec une copie des bornes', () => {
+    expect('error' in parseDecimal('0', { ...bornes.poids })).toBe(true);
+  });
+
+  test('messages d’erreur', () => {
+    expect(parseDecimal('120', bornes.temperature)).toEqual({
+      error: 'Saisissez une valeur entre -30 et 50',
+    });
+    expect(parseDecimal('0', bornes.poids)).toEqual({
+      error: "Saisissez une valeur supérieure à 0 et jusqu'à 1000",
+    });
+  });
+
   test('bornes max incluses', () => {
     expect(parseDecimal('1000', bornes.poids)).toEqual({ value: 1000 });
     expect(parseDecimal('50', bornes.temperature)).toEqual({ value: 50 });

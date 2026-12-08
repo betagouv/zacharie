@@ -9,11 +9,12 @@ type InfosComplementaires = Pick<
   | 'examinateur_temperature'
 >;
 
-// poids.min est exclu, les autres bornes sont incluses
+type Bornes = { min: number; max: number; minExclusif?: boolean };
+
 export const INFOS_COMPLEMENTAIRES_BORNES = {
-  poids: { min: 0, max: 1000 },
+  poids: { min: 0, max: 1000, minExclusif: true },
   temperature: { min: -30, max: 50 },
-};
+} as const satisfies Record<string, Bornes>;
 
 export const INFOS_COMPLEMENTAIRES_VIDES: InfosComplementaires = {
   heure_mise_a_mort: null,
@@ -29,23 +30,20 @@ const SEXE_LABEL: Record<CarcasseSexe, string> = {
 };
 
 // accepte la virgule ou le point comme séparateur décimal ; une saisie vide donne `null`
-export function parseDecimal(
-  value: string,
-  bornes: { min: number; max: number }
-): { value: number | null } | { error: string } {
+export function parseDecimal(value: string, bornes: Bornes): { value: number | null } | { error: string } {
   const saisie = value.trim().replace(',', '.');
   if (saisie === '') return { value: null };
   if (!/^-?\d+(\.\d+)?$/.test(saisie)) return { error: 'Saisissez un nombre' };
   const nombre = Number(saisie);
-  const min = bornes.min.toLocaleString('fr-FR');
-  const max = bornes.max.toLocaleString('fr-FR');
-  const estPoids = bornes === INFOS_COMPLEMENTAIRES_BORNES.poids;
-  if (estPoids ? nombre <= bornes.min : nombre < bornes.min) {
+  const sousLeMin = bornes.minExclusif ? nombre <= bornes.min : nombre < bornes.min;
+  if (sousLeMin || nombre > bornes.max) {
+    const { min, max } = bornes;
     return {
-      error: estPoids ? `La valeur doit être supérieure à ${min}` : `La valeur doit être d’au moins ${min}`,
+      error: bornes.minExclusif
+        ? `Saisissez une valeur supérieure à ${min} et jusqu'à ${max}`
+        : `Saisissez une valeur entre ${min} et ${max}`,
     };
   }
-  if (nombre > bornes.max) return { error: `La valeur doit être inférieure ou égale à ${max}` };
   return { value: nombre };
 }
 
