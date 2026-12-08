@@ -84,13 +84,15 @@ Le rôle est porté par une dimension, **jamais par le nom de l'événement** : 
 
 ### Clics annotés (`data-matomo`)
 
-| Id                                         | Où                                                                     |
-| ------------------------------------------ | ---------------------------------------------------------------------- |
-| `carcasse-ouvrir-ajout`                    | carte « Ajouter une carcasse »                                         |
-| `fiche-attribuer-carcasses-restantes`      | page de confirmation d'envoi                                           |
-| `fiche-voir-toutes-les-fiches`             | page de confirmation d'envoi                                           |
-| `deconnexion-annuler-donnees-non-envoyees` | modale « Des modifications ne sont pas encore envoyées » (déconnexion) |
-| `deconnexion-forcer-donnees-non-envoyees`  | modale « Des modifications ne sont pas encore envoyées » (déconnexion) |
+| Id                                         | Où                                                                                      |
+| ------------------------------------------ | --------------------------------------------------------------------------------------- |
+| `carcasse-ouvrir-ajout`                    | carte « Ajouter une carcasse »                                                          |
+| `fiche-attribuer-carcasses-restantes`      | page de confirmation d'envoi                                                            |
+| `fiche-voir-toutes-les-fiches`             | page de confirmation d'envoi                                                            |
+| `deconnexion-annuler-donnees-non-envoyees` | modale « Des modifications ne sont pas encore envoyées » (déconnexion)                  |
+| `deconnexion-forcer-donnees-non-envoyees`  | modale « Des modifications ne sont pas encore envoyées » (déconnexion)                  |
+| `association-chasse-choisir-existante`     | alerte « Une association au nom proche existe déjà » (création d'association de chasse) |
+| `association-chasse-creer-quand-meme`      | alerte « Une association au nom proche existe déjà » (création d'association de chasse) |
 
 ### Événements antérieurs à cette taxonomie
 
@@ -152,3 +154,4 @@ Un événement déclenché hors ligne est perdu : le tracker Matomo n'a pas de f
 - 2026-10 : création de la taxonomie, parcours de création de fiche chasseur, dimension Rôle.
 - 2026-10 : export quotidien des statistiques Matomo vers Postgres pour Metabase.
 - 2026-10 : les jetons et emails en paramètre d'URL sont masqués avant l'envoi à Matomo.
+- 2026-12 : clics de l'alerte « association au nom proche » à la création d'une association de chasse.
