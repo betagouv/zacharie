@@ -20,6 +20,7 @@ import createUserId from '~/utils/createUserId';
 import { inviteUser } from '~/utils/invite-user';
 import { sanitize } from '~/utils/sanitize';
 import { classifyDestinataire } from '~/utils/classify-destinataire';
+import { findSameDestinataire } from '~/utils/match-destinataire-existant';
 import { capture } from '~/third-parties/sentry';
 
 // un destinataire ne s'inscrit pas lui-même sur Zacharie : un chasseur, un ETG ou un admin
@@ -78,6 +79,15 @@ const PROFESSIONAL_RECIPIENT_TYPES: Array<EntityTypes> = [
   EntityTypes.ASSOCIATION_CARITATIVE,
   EntityTypes.REPAS_DE_CHASSE_OU_ASSOCIATIF,
   EntityTypes.CIRCUIT_COURT,
+];
+
+// les rôles d'un gérant qui peut représenter plusieurs établissements destinataires (plusieurs boutiques)
+const CIRCUIT_COURT_ROLES: Array<UserRoles> = [
+  UserRoles.COMMERCE_DE_DETAIL,
+  UserRoles.CANTINE_OU_RESTAURATION_COLLECTIVE,
+  UserRoles.ASSOCIATION_CARITATIVE,
+  UserRoles.REPAS_DE_CHASSE_OU_ASSOCIATIF,
+  UserRoles.CIRCUIT_COURT,
 ];
 
 export type DestinataireInput = z.infer<typeof destinataireSchema>;
@@ -165,13 +175,71 @@ export async function createDestinataire(
     existingUser.roles.length === 1 &&
     existingUser.roles[0] === UserRoles.CONSOMMATEUR_FINAL;
 
+  // l'email est celui du représentant d'un ou plusieurs destinataires déjà enregistrés
   if (existingUser && existingUser.roles.length > 0 && !reuseConsommateurFinal) {
-    return {
-      entity: null,
-      status: 409,
-      error:
-        "Cette adresse email est déjà associée à un compte Zacharie existant. Veuillez utiliser une autre adresse email ou contacter l'utilisateur pour qu'il ajoute lui-même cette entité à son compte.",
-    };
+    const entitiesOfExistingUser = isConsommateurFinal
+      ? []
+      : await prisma.entity.findMany({
+          where: {
+            deleted_at: null,
+            type: { in: PROFESSIONAL_RECIPIENT_TYPES },
+            EntityRelationsWithUsers: {
+              some: {
+                owner_id: existingUser.id,
+                relation: EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY,
+                deleted_at: null,
+              },
+            },
+          },
+          orderBy: { created_at: 'asc' },
+        });
+    // saisi avec une autre raison sociale ou une autre adresse (faute de frappe, enseigne…) :
+    // Albert dit si c'est l'un d'eux, et on le rattache sans rien révéler
+    const sameEntity = await findSameDestinataire(
+      {
+        raison_sociale: data.raison_sociale!,
+        address_ligne_1: data.address_ligne_1 ?? '',
+        code_postal: data.code_postal ?? '',
+        ville: data.ville ?? '',
+        siret: data.siret ?? null,
+        qualite_du_destinataire: data.qualite_du_destinataire ?? null,
+      },
+      entitiesOfExistingUser
+    );
+    if (sameEntity) {
+      return { entity: null, existingEntity: sameEntity, status: 406, error: 'Entité déjà existante' };
+    }
+    // sinon c'est un autre établissement du même gérant (plusieurs boutiques) : on le crée et son
+    // compte le représente. L'entité prend le type du rôle du gérant : un utilisateur n'a qu'un rôle.
+    const role = existingUser.roles[0];
+    const canRepresentNewEntity =
+      entitiesOfExistingUser.length > 0 &&
+      existingUser.roles.length === 1 &&
+      CIRCUIT_COURT_ROLES.includes(role);
+    if (!canRepresentNewEntity) {
+      return {
+        entity: null,
+        status: 409,
+        error:
+          "Cette adresse email est déjà associée à un compte Zacharie existant. Veuillez utiliser une autre adresse email ou contacter l'utilisateur pour qu'il ajoute lui-même cette entité à son compte.",
+      };
+    }
+    data.type = role as unknown as EntityTypes;
+
+    let createdEntity = await prisma.entity.create({ data });
+    createdEntity = await updateOrCreateBrevoCompany(createdEntity);
+    await prisma.entityAndUserRelations.create({
+      data: {
+        owner_id: existingUser.id,
+        entity_id: createdEntity.id,
+        relation: EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY,
+        status: EntityRelationStatus.ADMIN,
+      },
+    });
+    await linkBrevoCompanyToContact(createdEntity, existingUser);
+    await inviteUser(existingUser, invitedBy, createdEntity, { destinataire: true });
+    await notifyNewEntityForExistingRepresentant(createdEntity, existingUser, entitiesOfExistingUser);
+    return { entity: createdEntity, status: 200, error: '' };
   }
 
   let createdEntity = await prisma.entity.create({ data });
@@ -215,7 +283,7 @@ export async function createDestinataire(
   ownerUser = await createBrevoContact(ownerUser, 'USER');
   await linkBrevoCompanyToContact(createdEntity, ownerUser);
 
-  await inviteUser(ownerUser, invitedBy);
+  await inviteUser(ownerUser, invitedBy, createdEntity, { destinataire: true });
 
   // le chasseur n'attend pas la classification par Albert : elle tourne après la réponse,
   // et l'équipe Zacharie est prévenue une fois le type connu
@@ -226,6 +294,27 @@ export async function createDestinataire(
   }
 
   return { entity: createdEntity, status: 200, error: '' };
+}
+
+async function notifyNewEntityForExistingRepresentant(
+  entity: Entity,
+  representant: User,
+  otherEntities: Array<Entity>
+) {
+  await sendEmail({
+    emails: ['contact@zacharie.beta.gouv.fr'],
+    subject: `Nouvel établissement pour un compte existant, doublon possible`,
+    text: [
+      `Un nouvel établissement a été pré-enregistré dans Zacharie avec l'adresse email d'un compte existant : ${entity.nom_d_usage} (${entity.address_ligne_1}, ${entity.code_postal} ${entity.ville}, SIRET ${entity.siret ?? 'inconnu'})`,
+      `Compte : ${representant.prenom} ${representant.nom_de_famille} (${representant.email})`,
+      `Albert ne l'a reconnu parmi aucun des établissements déjà représentés par ce compte :`,
+      ...otherEntities.map(
+        (other) =>
+          `- ${other.nom_d_usage} (${other.address_ligne_1}, ${other.code_postal} ${other.ville}, SIRET ${other.siret ?? 'inconnu'})`
+      ),
+      `Vérifiez qu'il ne s'agit pas d'un doublon.`,
+    ].join('\n\n'),
+  });
 }
 
 async function notifyNewPartenaire(entity: Entity) {
