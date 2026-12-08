@@ -971,8 +971,8 @@ function EtgFeiContent({
             )}
 
             <div className="m-8 flex flex-col justify-start gap-4">
-              {/* le PDF reprend les décisions de l'ETG : proposé une fois la prise en charge enregistrée */}
-              {intermediaire?.prise_en_charge_at && (
+              {/* le PDF donne la décision de chaque carcasse : proposé une fois la transmission clôturée */}
+              {transmissionWithMetadata.allCarcassesDone && (
                 <TelechargerFichePdf
                   feiNumero={fei_numero}
                   premierDetenteurProchainDetenteurId={params.premier_detenteur_prochain_detenteur_id_cache!}

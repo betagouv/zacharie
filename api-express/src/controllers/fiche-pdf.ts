@@ -7,6 +7,7 @@ import prisma from '~/prisma';
 import { RequestWithUser } from '~/types/request';
 import { getCarcasseAccessWhere } from '~/utils/carcasse-access';
 import { getCarcasseStatusLabelForEmail } from '~/utils/get-carcasse-status';
+import { isCarcasseDone } from '~/utils/is-carcasse-done';
 import { getFicheExtraitPdfBuffer } from '~/templates/get-fiche-extrait-pdf';
 import { fichePdfRateLimit } from '~/middlewares/fiche-pdf-rate-limit';
 
@@ -19,12 +20,14 @@ export const MAX_CARCASSES_FICHE_PDF = 500;
 // Les textes sont saisis librement, sans limite de longueur, et la durée du rendu suit le nombre de lignes
 // du PDF : on les tronque (les motifs de refus prédéfinis font au plus 48 caractères).
 export const LONGUEUR_MAX_TEXTE_FICHE_PDF = 60;
-export function tronquer<T extends string | null>(texte: T): T {
+// Les motifs de saisie ou de consigne sont une liste de lésions : plus de place, toujours bornée.
+export const LONGUEUR_MAX_MOTIF_FICHE_PDF = 150;
+export function tronquer<T extends string | null>(texte: T, longueurMax = LONGUEUR_MAX_TEXTE_FICHE_PDF): T {
   if (!texte) return texte;
   // par caractère complet : couper un emoji en deux fait planter le rendu du titre du PDF
   const caracteres = Array.from(texte);
-  if (caracteres.length <= LONGUEUR_MAX_TEXTE_FICHE_PDF) return texte;
-  return `${caracteres.slice(0, LONGUEUR_MAX_TEXTE_FICHE_PDF - 1).join('')}…` as T;
+  if (caracteres.length <= longueurMax) return texte;
+  return `${caracteres.slice(0, longueurMax - 1).join('')}…` as T;
 }
 
 type IntermediairePdf = Pick<
@@ -34,37 +37,42 @@ type IntermediairePdf = Pick<
   | 'intermediaire_entity_id'
   | 'intermediaire_role'
   | 'prise_en_charge_at'
-  | 'decision_at'
   | 'nombre_d_animaux_acceptes'
-  | 'ecarte_pour_inspection'
 >;
 
-// Décisions des intermédiaires : même libellé que la carte carcasse de l'écran ETG
-// (get-carcasse-card-display.ts et CardCarcasse.tsx côté front). Sinon, le libellé du statut SVI.
-function getStatutLabel(
-  carcasse: Carcasse,
-  dernierIntermediaire: IntermediairePdf | undefined,
-  nomIntermediaire: string | null
-) {
+// Décision finale de la carcasse (la transmission est clôturée) : refus ou manquante chez un
+// intermédiaire, avec son nom comme sur la carte carcasse de l'écran ; sinon la décision du SVI.
+function getDecisionLabel(carcasse: Carcasse, nomIntermediaire: string | null) {
   const isPetitGibier = carcasse.type === CarcasseType.PETIT_GIBIER;
   if (carcasse.svi_carcasse_status === CarcasseStatus.REFUS_ETG_COLLECTEUR) {
-    const refus = `${isPetitGibier ? 'Refusé' : 'Refusée'}${nomIntermediaire ? ` par ${nomIntermediaire}` : ''}`;
-    const motif = tronquer(carcasse.intermediaire_carcasse_refus_motif);
-    return motif ? `${refus} : ${motif}` : refus;
+    return `${isPetitGibier ? 'Refusé' : 'Refusée'}${nomIntermediaire ? ` par ${nomIntermediaire}` : ''}`;
   }
   if (carcasse.svi_carcasse_status === CarcasseStatus.MANQUANTE_ETG_COLLECTEUR) {
     return `${isPetitGibier ? 'Manquant' : 'Manquante'}${nomIntermediaire ? ` pour ${nomIntermediaire}` : ''}`;
   }
-  // Sans décision du SVI : seule la décision du dernier intermédiaire compte (un refus annulé repasse en
-  // SANS_DECISION avec svi_carcasse_status_set_at posé, ce n'est pas une acceptation du SVI)
-  if ((carcasse.svi_carcasse_status ?? CarcasseStatus.SANS_DECISION) === CarcasseStatus.SANS_DECISION) {
-    if (dernierIntermediaire?.ecarte_pour_inspection) return 'Écarté pour inspection';
-    if (dernierIntermediaire?.decision_at && dernierIntermediaire.intermediaire_role === FeiOwnerRole.ETG) {
-      return `${isPetitGibier ? 'Accepté' : 'Acceptée'}${nomIntermediaire ? ` par ${nomIntermediaire}` : ''}`;
-    }
-    return 'Sans décision';
-  }
   return getCarcasseStatusLabelForEmail(carcasse);
+}
+
+// Motif du refus de l'intermédiaire, de la saisie (avec les pièces pour une saisie partielle) ou de la
+// consigne du SVI
+function getMotif(carcasse: Carcasse) {
+  switch (carcasse.svi_carcasse_status) {
+    case CarcasseStatus.REFUS_ETG_COLLECTEUR:
+      return tronquer(carcasse.intermediaire_carcasse_refus_motif, LONGUEUR_MAX_MOTIF_FICHE_PDF);
+    case CarcasseStatus.SAISIE_TOTALE:
+      return tronquer(carcasse.svi_ipm2_lesions_ou_motifs.join(', ') || null, LONGUEUR_MAX_MOTIF_FICHE_PDF);
+    case CarcasseStatus.SAISIE_PARTIELLE: {
+      const pieces = carcasse.svi_ipm2_pieces.length
+        ? `Pièces : ${carcasse.svi_ipm2_pieces.join(', ')}. `
+        : '';
+      const motif = `${pieces}${carcasse.svi_ipm2_lesions_ou_motifs.join(', ')}`.trim();
+      return tronquer(motif || null, LONGUEUR_MAX_MOTIF_FICHE_PDF);
+    }
+    case CarcasseStatus.CONSIGNE:
+      return tronquer(carcasse.svi_ipm1_lesions_ou_motifs.join(', ') || null, LONGUEUR_MAX_MOTIF_FICHE_PDF);
+    default:
+      return null;
+  }
 }
 
 // Lot de petit gibier partiellement accepté par le dernier intermédiaire : « 7 sur 10 », comme à l'écran
@@ -87,9 +95,10 @@ function getIntermediaireRoleLabel(role: FeiOwnerRole | null) {
 }
 
 // Extrait PDF d'une transmission de la fiche (premier détenteur → prochain détenteur) pour le SVI et
-// l'ETG. Il reprend les carcasses que montre la page : celles du périmètre de lecture, plus celles
-// refusées ou manquantes chez un intermédiaire, sorties de ce périmètre au moment du refus (même règle
-// que GET /carcasse/refusees/:fei_numero).
+// l'ETG, une fois la transmission clôturée (toutes ses carcasses ont une décision). Il reprend les
+// carcasses que montre la page : celles du périmètre de lecture, plus celles refusées ou manquantes chez
+// un intermédiaire, sorties de ce périmètre au moment du refus (même règle que
+// GET /carcasse/refusees/:fei_numero).
 router.get(
   '/:fei_numero/:premier_detenteur_prochain_detenteur_id_cache',
   passport.authenticate('user', { session: false }),
@@ -150,6 +159,15 @@ router.get(
       });
       return;
     }
+    if (!carcasses.every(isCarcasseDone)) {
+      res.status(409).send({
+        ok: false,
+        data: null,
+        error:
+          "La fiche n'est pas encore clôturée : l'extrait PDF sera disponible une fois chaque carcasse décidée",
+      });
+      return;
+    }
 
     const carcassesIntermediaires = await prisma.carcasseIntermediaire.findMany({
       where: {
@@ -163,9 +181,7 @@ router.get(
         intermediaire_entity_id: true,
         intermediaire_role: true,
         prise_en_charge_at: true,
-        decision_at: true,
         nombre_d_animaux_acceptes: true,
-        ecarte_pour_inspection: true,
       },
     });
     // Dernier intermédiaire de chaque carcasse (le plus récent), comme la carte carcasse à l'écran
@@ -222,7 +238,8 @@ router.get(
           numeroBracelet: tronquer(carcasse.numero_bracelet),
           espece: tronquer(carcasse.espece),
           nombreAnimaux: getNombreAnimaux(carcasse, dernierIntermediaire),
-          statut: getStatutLabel(carcasse, dernierIntermediaire, nomIntermediaire),
+          decision: getDecisionLabel(carcasse, nomIntermediaire),
+          motif: getMotif(carcasse),
         };
       }),
       genereLe: new Date(),

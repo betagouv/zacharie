@@ -56,6 +56,7 @@ function SviFei() {
   const params = useParams();
   const feis = useZustandStore((state) => state.feis);
   const fei = feis[params.fei_numero!];
+  const transmissionMetadata = useGetTransmissionFromURLParams();
 
   return (
     <>
@@ -71,10 +72,13 @@ function SviFei() {
             <SviHeaderFiche />
             <FEI_SVI />
             <div className="m-8 flex flex-col justify-start gap-4">
-              <TelechargerFichePdf
-                feiNumero={fei.numero}
-                premierDetenteurProchainDetenteurId={params.premier_detenteur_prochain_detenteur_id_cache!}
-              />
+              {/* le PDF donne la décision de chaque carcasse : proposé une fois la transmission clôturée */}
+              {transmissionMetadata?.allCarcassesDone && (
+                <TelechargerFichePdf
+                  feiNumero={fei.numero}
+                  premierDetenteurProchainDetenteurId={params.premier_detenteur_prochain_detenteur_id_cache!}
+                />
+              )}
               <Button
                 priority="secondary"
                 linkProps={{

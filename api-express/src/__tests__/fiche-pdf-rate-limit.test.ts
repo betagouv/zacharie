@@ -29,7 +29,12 @@ test('production : 10 téléchargements par minute et par utilisateur, 429 au-de
   vi.mocked(prisma.entityAndUserRelations.findMany).mockResolvedValue([{ entity_id: 'entity-1' } as any]);
   vi.mocked(prisma.carcasse.count).mockResolvedValue(1);
   vi.mocked(prisma.carcasse.findMany).mockResolvedValue([
-    { zacharie_carcasse_id: 'c-1', numero_bracelet: 'B-1', svi_entity_id: null } as any,
+    {
+      zacharie_carcasse_id: 'c-1',
+      numero_bracelet: 'B-1',
+      svi_entity_id: null,
+      svi_closed_at: new Date(),
+    } as any,
   ]);
   vi.mocked(prisma.fei.findFirst).mockResolvedValue({
     numero: 'F',

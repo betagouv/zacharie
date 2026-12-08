@@ -5,6 +5,7 @@ import { CarcasseStatus, CarcasseType, FeiOwnerRole, Prisma, UserRoles } from '@
 import prisma from '~/prisma';
 import fichePdfRouter, {
   MAX_CARCASSES_FICHE_PDF,
+  LONGUEUR_MAX_MOTIF_FICHE_PDF,
   LONGUEUR_MAX_TEXTE_FICHE_PDF,
 } from '~/controllers/fiche-pdf';
 import { getFicheExtraitPdfBuffer } from '~/templates/get-fiche-extrait-pdf';
@@ -66,7 +67,19 @@ const carcasse = {
   svi_entity_id: 'entity-1',
   svi_carcasse_status: CarcasseStatus.REFUS_ETG_COLLECTEUR,
   svi_carcasse_status_set_at: new Date('2026-10-02'),
+  intermediaire_carcasse_refus_intermediaire_id: 'inter-1',
   intermediaire_carcasse_refus_motif: 'Souillure',
+  svi_ipm1_lesions_ou_motifs: [] as Array<string>,
+  svi_ipm2_lesions_ou_motifs: [] as Array<string>,
+  svi_ipm2_pieces: [] as Array<string>,
+};
+
+// Carcasse décidée par le SVI et fiche clôturée par lui
+const carcasseClotureeParSvi = {
+  ...carcasse,
+  intermediaire_carcasse_refus_intermediaire_id: null as string | null,
+  intermediaire_carcasse_refus_motif: null as string | null,
+  svi_closed_at: new Date('2026-10-05'),
 };
 
 const ciEtg = {
@@ -75,7 +88,6 @@ const ciEtg = {
   intermediaire_entity_id: 'entity-etg',
   intermediaire_role: FeiOwnerRole.ETG,
   prise_en_charge_at: new Date('2026-10-02'),
-  decision_at: new Date('2026-10-02'),
   nombre_d_animaux_acceptes: null as number | null,
 };
 
@@ -196,6 +208,47 @@ describe('Carcasses reprises', () => {
   });
 });
 
+describe('Clôture', () => {
+  test('transmission pas encore clôturée → 409, pas de rendu', async () => {
+    vi.mocked(prisma.carcasse.findMany).mockResolvedValue([
+      carcasse as any,
+      {
+        ...carcasse,
+        zacharie_carcasse_id: `${FEI}_002`,
+        numero_bracelet: 'B-002',
+        svi_carcasse_status: CarcasseStatus.SANS_DECISION,
+        intermediaire_carcasse_refus_intermediaire_id: null,
+        svi_assigned_at: new Date(),
+      } as any,
+    ]);
+    const res = await request(app).get(URL).set('x-test-user', JSON.stringify(etgUser));
+    expect(res.status).toBe(409);
+    expect(res.body.error).toContain("n'est pas encore clôturée");
+    expect(getFicheExtraitPdfBuffer).not.toHaveBeenCalled();
+  });
+
+  test('carcasse en consigne sans décision finale, pas clôturée par le SVI → 409', async () => {
+    vi.mocked(prisma.carcasse.findMany).mockResolvedValue([
+      {
+        ...carcasseClotureeParSvi,
+        svi_closed_at: null,
+        svi_carcasse_status: CarcasseStatus.CONSIGNE,
+      } as any,
+    ]);
+    const res = await request(app).get(URL).set('x-test-user', JSON.stringify(sviUser));
+    expect(res.status).toBe(409);
+  });
+
+  test('toutes les carcasses décidées (refus et clôture SVI) → 200', async () => {
+    vi.mocked(prisma.carcasse.findMany).mockResolvedValue([
+      carcasse as any,
+      { ...carcasseClotureeParSvi, zacharie_carcasse_id: `${FEI}_002`, numero_bracelet: 'B-002' } as any,
+    ]);
+    const res = await request(app).get(URL).set('x-test-user', JSON.stringify(sviUser));
+    expect(res.status).toBe(200);
+  });
+});
+
 describe('Contenu du PDF', () => {
   test('textes longs (saisis sans limite) tronqués, pour borner la durée du rendu', async () => {
     const long = 'x'.repeat(500);
@@ -232,7 +285,8 @@ describe('Contenu du PDF', () => {
       data.carcasses[0].numeroBracelet,
       data.carcasses[0].espece,
     ]).toEqual(Array(8).fill(tronque));
-    expect(data.carcasses[0].statut).toBe(`Refusée par ${tronque} : ${tronque}`);
+    expect(data.carcasses[0].decision).toBe(`Refusée par ${tronque}`);
+    expect(data.carcasses[0].motif).toBe(`${'x'.repeat(LONGUEUR_MAX_MOTIF_FICHE_PDF - 1)}…`);
   });
 
   test('SVI → données de chasse, traçabilité et carcasses', async () => {
@@ -255,7 +309,8 @@ describe('Contenu du PDF', () => {
             numeroBracelet: 'B-001',
             espece: 'Sanglier',
             nombreAnimaux: '1',
-            statut: 'Refusée par ETG 1 : Souillure',
+            decision: 'Refusée par ETG 1',
+            motif: 'Souillure',
           },
         ],
       })
@@ -314,155 +369,100 @@ describe('Contenu du PDF', () => {
     await request(app).get(URL).set('x-test-user', JSON.stringify(etgUser));
     expect(pdfData().svi).toBe('SVI 1');
   });
+});
 
-  test("carcasse acceptée par l'ETG, sans décision SVI → « Acceptée par ETG 1 »", async () => {
-    vi.mocked(prisma.carcasse.findMany).mockResolvedValue([
-      {
-        ...carcasse,
-        svi_carcasse_status: CarcasseStatus.SANS_DECISION,
-        svi_carcasse_status_set_at: null,
-        intermediaire_carcasse_refus_motif: null,
-      } as any,
-    ]);
-    await request(app).get(URL).set('x-test-user', JSON.stringify(etgUser));
-    expect(pdfData().carcasses[0].statut).toBe('Acceptée par ETG 1');
+describe('Décision et motif', () => {
+  async function decisionEtMotif(carcasseDuPdf: Record<string, unknown>) {
+    vi.mocked(prisma.carcasse.findMany).mockResolvedValue([carcasseDuPdf as any]);
+    const res = await request(app).get(URL).set('x-test-user', JSON.stringify(sviUser));
+    expect(res.status).toBe(200);
+    const { decision, motif } = pdfData().carcasses[0];
+    return { decision, motif };
+  }
+
+  test('acceptée par le SVI → « Acceptée », pas de motif', async () => {
+    expect(
+      await decisionEtMotif({ ...carcasseClotureeParSvi, svi_carcasse_status: CarcasseStatus.ACCEPTE })
+    ).toEqual({ decision: 'Acceptée', motif: null });
   });
 
-  test("carcasse prise en charge mais pas encore décidée par l'ETG → « Sans décision »", async () => {
-    vi.mocked(prisma.carcasse.findMany).mockResolvedValue([
-      {
-        ...carcasse,
-        svi_carcasse_status: CarcasseStatus.SANS_DECISION,
-        svi_carcasse_status_set_at: null,
-      } as any,
-    ]);
-    (prisma.carcasseIntermediaire as any).findMany.mockResolvedValue([{ ...ciEtg, decision_at: null }]);
-    await request(app).get(URL).set('x-test-user', JSON.stringify(etgUser));
-    expect(pdfData().carcasses[0].statut).toBe('Sans décision');
+  test('refus sans motif → « Refusée par <intermédiaire> », pas de motif', async () => {
+    expect(await decisionEtMotif({ ...carcasse, intermediaire_carcasse_refus_motif: null })).toEqual({
+      decision: 'Refusée par ETG 1',
+      motif: null,
+    });
   });
 
-  test('carcasse seulement passée par un collecteur → « Sans décision »', async () => {
-    vi.mocked(prisma.carcasse.findMany).mockResolvedValue([
-      {
-        ...carcasse,
-        svi_carcasse_status: CarcasseStatus.SANS_DECISION,
-        svi_carcasse_status_set_at: null,
-      } as any,
-    ]);
-    (prisma.carcasseIntermediaire as any).findMany.mockResolvedValue([
-      { ...ciEtg, intermediaire_entity_id: 'entity-coll', intermediaire_role: FeiOwnerRole.COLLECTEUR_PRO },
-    ]);
-    await request(app).get(URL).set('x-test-user', JSON.stringify(etgUser));
-    expect(pdfData().carcasses[0].statut).toBe('Sans décision');
-  });
-
-  test('carcasse acceptée par le SVI → « Acceptée », pas le nom de l’ETG', async () => {
-    vi.mocked(prisma.carcasse.findMany).mockResolvedValue([
-      {
-        ...carcasse,
-        svi_carcasse_status: CarcasseStatus.ACCEPTE,
-        svi_carcasse_status_set_at: new Date('2026-10-05'),
-      } as any,
-    ]);
-    await request(app).get(URL).set('x-test-user', JSON.stringify(sviUser));
-    expect(pdfData().carcasses[0].statut).toBe('Acceptée');
-  });
-
-  // Un refus annulé repasse en SANS_DECISION avec svi_carcasse_status_set_at posé par le client
-  const refusAnnule = {
-    ...carcasse,
-    svi_carcasse_status: CarcasseStatus.SANS_DECISION,
-    svi_carcasse_status_set_at: new Date('2026-10-03'),
-    intermediaire_carcasse_refus_motif: null as string | null,
-  };
-
-  test('refus du collecteur annulé, ETG pas encore décidé → « Sans décision »', async () => {
-    vi.mocked(prisma.carcasse.findMany).mockResolvedValue([refusAnnule as any]);
-    (prisma.carcasseIntermediaire as any).findMany.mockResolvedValue([
-      { ...ciEtg, intermediaire_entity_id: 'entity-coll', intermediaire_role: FeiOwnerRole.COLLECTEUR_PRO },
-    ]);
-    await request(app).get(URL).set('x-test-user', JSON.stringify(etgUser));
-    expect(pdfData().carcasses[0].statut).toBe('Sans décision');
-  });
-
-  test("refus de l'ETG annulé puis carcasse acceptée → « Acceptée par ETG 1 »", async () => {
-    vi.mocked(prisma.carcasse.findMany).mockResolvedValue([refusAnnule as any]);
-    await request(app).get(URL).set('x-test-user', JSON.stringify(etgUser));
-    expect(pdfData().carcasses[0].statut).toBe('Acceptée par ETG 1');
-  });
-
-  test('statut vide, ETG décidé → « Acceptée par ETG 1 », comme une carcasse sans décision', async () => {
-    vi.mocked(prisma.carcasse.findMany).mockResolvedValue([
-      { ...carcasse, svi_carcasse_status: null, svi_carcasse_status_set_at: null } as any,
-    ]);
-    await request(app).get(URL).set('x-test-user', JSON.stringify(etgUser));
-    expect(pdfData().carcasses[0].statut).toBe('Acceptée par ETG 1');
-  });
-
-  test("carcasse écartée pour inspection par l'ETG → « Écarté pour inspection »", async () => {
-    vi.mocked(prisma.carcasse.findMany).mockResolvedValue([
-      {
-        ...carcasse,
-        svi_carcasse_status: CarcasseStatus.SANS_DECISION,
-        svi_carcasse_status_set_at: null,
-      } as any,
-    ]);
-    (prisma.carcasseIntermediaire as any).findMany.mockResolvedValue([
-      { ...ciEtg, ecarte_pour_inspection: true },
-    ]);
-    await request(app).get(URL).set('x-test-user', JSON.stringify(etgUser));
-    expect(pdfData().carcasses[0].statut).toBe('Écarté pour inspection');
-  });
-
-  test('statut : le dernier intermédiaire de la carcasse décide du nom affiché', async () => {
-    vi.mocked(prisma.carcasse.findMany).mockResolvedValue([
-      { ...carcasse, svi_carcasse_status: CarcasseStatus.MANQUANTE_ETG_COLLECTEUR } as any,
-    ]);
+  test('manquante chez le dernier intermédiaire → « Manquante pour <intermédiaire> »', async () => {
     (prisma.carcasseIntermediaire as any).findMany.mockResolvedValue([
       { ...ciEtg, intermediaire_id: 'inter-coll', intermediaire_entity_id: 'entity-coll' },
       ciEtg,
     ]);
-    await request(app).get(URL).set('x-test-user', JSON.stringify(etgUser));
-    expect(pdfData().carcasses[0].statut).toBe('Manquante pour ETG 1');
+    expect(
+      await decisionEtMotif({
+        ...carcasse,
+        intermediaire_carcasse_refus_intermediaire_id: null,
+        intermediaire_carcasse_manquante: true,
+        svi_carcasse_status: CarcasseStatus.MANQUANTE_ETG_COLLECTEUR,
+      })
+    ).toEqual({ decision: 'Manquante pour ETG 1', motif: null });
   });
 
-  test('refus sans motif → « Refusée par <intermédiaire> »', async () => {
-    vi.mocked(prisma.carcasse.findMany).mockResolvedValue([
-      { ...carcasse, intermediaire_carcasse_refus_motif: null } as any,
-    ]);
-    await request(app).get(URL).set('x-test-user', JSON.stringify(etgUser));
-    expect(pdfData().carcasses[0].statut).toBe('Refusée par ETG 1');
+  test('saisie totale → motifs de la saisie', async () => {
+    expect(
+      await decisionEtMotif({
+        ...carcasseClotureeParSvi,
+        svi_carcasse_status: CarcasseStatus.SAISIE_TOTALE,
+        svi_ipm2_lesions_ou_motifs: ['Abcès multiples', 'Cachexie'],
+      })
+    ).toEqual({ decision: 'Saisie totale', motif: 'Abcès multiples, Cachexie' });
+  });
+
+  test('saisie partielle → pièces saisies et motifs', async () => {
+    expect(
+      await decisionEtMotif({
+        ...carcasseClotureeParSvi,
+        svi_carcasse_status: CarcasseStatus.SAISIE_PARTIELLE,
+        svi_ipm2_pieces: ['Épaule gauche', 'Cuisse'],
+        svi_ipm2_lesions_ou_motifs: ['Souillure'],
+      })
+    ).toEqual({ decision: 'Saisie partielle', motif: 'Pièces : Épaule gauche, Cuisse. Souillure' });
+  });
+
+  test('consigne clôturée par le SVI → motifs de la consigne', async () => {
+    expect(
+      await decisionEtMotif({
+        ...carcasseClotureeParSvi,
+        svi_carcasse_status: CarcasseStatus.CONSIGNE,
+        svi_ipm1_lesions_ou_motifs: ['Test trichine'],
+      })
+    ).toEqual({ decision: 'Consignée', motif: 'Test trichine' });
   });
 
   test('lot de petit gibier partiellement accepté → « 7 sur 10 », libellés au masculin', async () => {
-    vi.mocked(prisma.carcasse.findMany).mockResolvedValue([
-      {
-        ...carcasse,
-        type: CarcasseType.PETIT_GIBIER,
-        espece: 'Perdrix',
-        nombre_d_animaux: 10,
-        svi_carcasse_status: CarcasseStatus.SANS_DECISION,
-        svi_carcasse_status_set_at: null,
-        intermediaire_carcasse_refus_motif: null,
-      } as any,
-    ]);
     (prisma.carcasseIntermediaire as any).findMany.mockResolvedValue([
       { ...ciEtg, nombre_d_animaux_acceptes: 7 },
     ]);
-    await request(app).get(URL).set('x-test-user', JSON.stringify(etgUser));
-    expect(pdfData().carcasses[0]).toEqual(
-      expect.objectContaining({ nombreAnimaux: '7 sur 10', statut: 'Accepté par ETG 1' })
-    );
-  });
-
-  test('lot de petit gibier sans nombre accepté → total', async () => {
     vi.mocked(prisma.carcasse.findMany).mockResolvedValue([
-      { ...carcasse, type: CarcasseType.PETIT_GIBIER, nombre_d_animaux: 10 } as any,
+      {
+        ...carcasseClotureeParSvi,
+        type: CarcasseType.PETIT_GIBIER,
+        espece: 'Perdrix',
+        nombre_d_animaux: 10,
+        svi_carcasse_status: CarcasseStatus.ACCEPTE,
+      } as any,
     ]);
     await request(app).get(URL).set('x-test-user', JSON.stringify(etgUser));
     expect(pdfData().carcasses[0]).toEqual(
-      expect.objectContaining({ nombreAnimaux: '10', statut: 'Refusé par ETG 1 : Souillure' })
+      expect.objectContaining({ nombreAnimaux: '7 sur 10', decision: 'Accepté' })
     );
+  });
+
+  test('lot de petit gibier refusé → total, « Refusé » au masculin', async () => {
+    expect(
+      await decisionEtMotif({ ...carcasse, type: CarcasseType.PETIT_GIBIER, nombre_d_animaux: 10 })
+    ).toEqual({ decision: 'Refusé par ETG 1', motif: 'Souillure' });
+    expect(pdfData().carcasses[0].nombreAnimaux).toBe('10');
   });
 
   test('numéro de fiche avec emoji ou guillemet → 200, nom de fichier assaini', async () => {

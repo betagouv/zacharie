@@ -16,7 +16,8 @@ export type FicheExtraitData = {
     numeroBracelet: string;
     espece: string | null;
     nombreAnimaux: string | null;
-    statut: string;
+    decision: string;
+    motif: string | null;
   }>;
   genereLe: Date;
 };
@@ -38,10 +39,11 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   tableRow: { flexDirection: 'row', borderBottom: '1px solid #dddddd', paddingVertical: 4 },
-  colBracelet: { width: '30%', paddingHorizontal: 4 },
-  colEspece: { width: '25%', paddingHorizontal: 4 },
+  colBracelet: { width: '20%', paddingHorizontal: 4 },
+  colEspece: { width: '15%', paddingHorizontal: 4 },
   colNombre: { width: '10%', paddingHorizontal: 4 },
-  colStatut: { width: '35%', paddingHorizontal: 4 },
+  colDecision: { width: '25%', paddingHorizontal: 4 },
+  colMotif: { width: '30%', paddingHorizontal: 4 },
   footer: { position: 'absolute', bottom: 20, left: 32, right: 32, fontSize: 8, color: '#666666' },
 });
 
@@ -90,14 +92,16 @@ export function FicheExtraitDocument({ fiche }: { fiche: FicheExtraitData }) {
           <Text style={styles.colBracelet}>N° d'identification</Text>
           <Text style={styles.colEspece}>Espèce</Text>
           <Text style={styles.colNombre}>Nombre</Text>
-          <Text style={styles.colStatut}>Statut</Text>
+          <Text style={styles.colDecision}>Décision</Text>
+          <Text style={styles.colMotif}>Motif</Text>
         </View>
         {fiche.carcasses.map((carcasse, index) => (
           <View key={index} style={styles.tableRow} wrap={false}>
             <Text style={styles.colBracelet}>{carcasse.numeroBracelet}</Text>
             <Text style={styles.colEspece}>{carcasse.espece || '-'}</Text>
             <Text style={styles.colNombre}>{carcasse.nombreAnimaux ?? '-'}</Text>
-            <Text style={styles.colStatut}>{carcasse.statut}</Text>
+            <Text style={styles.colDecision}>{carcasse.decision}</Text>
+            <Text style={styles.colMotif}>{carcasse.motif || '-'}</Text>
           </View>
         ))}
 
