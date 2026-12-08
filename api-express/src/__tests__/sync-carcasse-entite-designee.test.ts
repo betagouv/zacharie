@@ -158,6 +158,22 @@ describe('syncCarcasse — premier détenteur et dépôt désignés', () => {
     expect(prisma.carcasse.update).not.toHaveBeenCalled();
   });
 
+  test('entité confidentielle inconnue en prochain détenteur (premier détenteur) → rejet', async () => {
+    entityOfType(EntityTypes.PREMIER_DETENTEUR);
+    await expect(
+      sync({ premier_detenteur_prochain_detenteur_id_cache: 'asso-confidentielle' })
+    ).rejects.toThrow(REJECTION);
+    expect(prisma.carcasse.update).not.toHaveBeenCalled();
+  });
+
+  test('ETG en prochain détenteur (premier détenteur) → accepté', async () => {
+    entityOfType(EntityTypes.ETG);
+    await sync({ premier_detenteur_prochain_detenteur_id_cache: 'etg-public' });
+    expect(
+      vi.mocked(prisma.carcasse.update).mock.calls[0][0].data.premier_detenteur_prochain_detenteur_id_cache
+    ).toBe('etg-public');
+  });
+
   test('son propre CCG en dépôt (relation CAN_TRANSMIT) → accepté', async () => {
     entityOfType(EntityTypes.CCG);
     vi.mocked(prisma.entityAndUserRelations.findFirst).mockResolvedValue({ id: 'rel-ccg' } as any);

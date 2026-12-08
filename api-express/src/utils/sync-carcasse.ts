@@ -297,7 +297,10 @@ export async function syncCarcasse(
         : []),
       ...(canWriteOwnership ? ([Prisma.CarcasseScalarFieldEnum.premier_detenteur_entity_id] as const) : []),
       ...(isPremierDetenteur
-        ? ([Prisma.CarcasseScalarFieldEnum.premier_detenteur_depot_entity_id] as const)
+        ? ([
+            Prisma.CarcasseScalarFieldEnum.premier_detenteur_depot_entity_id,
+            Prisma.CarcasseScalarFieldEnum.premier_detenteur_prochain_detenteur_id_cache,
+          ] as const)
         : []),
     ],
     user
@@ -926,7 +929,8 @@ type DesignatedEntityField =
   | typeof Prisma.CarcasseScalarFieldEnum.prev_owner_entity_id
   | typeof Prisma.CarcasseScalarFieldEnum.svi_entity_id
   | typeof Prisma.CarcasseScalarFieldEnum.premier_detenteur_entity_id
-  | typeof Prisma.CarcasseScalarFieldEnum.premier_detenteur_depot_entity_id;
+  | typeof Prisma.CarcasseScalarFieldEnum.premier_detenteur_depot_entity_id
+  | typeof Prisma.CarcasseScalarFieldEnum.premier_detenteur_prochain_detenteur_id_cache;
 
 // Seules les valeurs qui changent sont vérifiées, et une entité déjà portée par la carcasse ou la
 // fiche enregistrées (la fiche est synchronisée avant ses carcasses) est acceptée sans requête.
@@ -945,6 +949,7 @@ async function assertCanDesignateEntities(
       existingCarcasse.svi_entity_id,
       existingCarcasse.premier_detenteur_entity_id,
       existingCarcasse.premier_detenteur_depot_entity_id,
+      existingCarcasse.premier_detenteur_prochain_detenteur_id_cache,
       existingCarcasse.latest_intermediaire_entity_id,
       existingFei.premier_detenteur_entity_id,
     ].filter(Boolean)
