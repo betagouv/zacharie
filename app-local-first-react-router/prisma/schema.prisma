@@ -372,6 +372,9 @@ model CarcasseHistory {
   nombre_d_animaux                                        Int?
   heure_mise_a_mort                                       String?
   heure_evisceration                                      String?
+  examinateur_sexe                                        CarcasseSexe?
+  examinateur_poids                                       Float? // en kg
+  examinateur_temperature                                 Float? // en °C
   heure_mise_a_mort_premiere_carcasse_fei                 String?
   heure_evisceration_derniere_carcasse_fei                String?
   consommateur_final_usage_domestique                     DateTime?
@@ -724,6 +727,11 @@ enum CarcasseType {
   GROS_GIBIER
 }
 
+enum CarcasseSexe {
+  MALE
+  FEMELLE
+}
+
 enum CarcasseStatus {
   MANQUANTE_ETG_COLLECTEUR
   REFUS_ETG_COLLECTEUR
@@ -779,6 +787,9 @@ model Carcasse {
   nombre_d_animaux                                        Int?
   heure_mise_a_mort                                       String?
   heure_evisceration                                      String?
+  examinateur_sexe                                        CarcasseSexe?
+  examinateur_poids                                       Float? // en kg
+  examinateur_temperature                                 Float? // en °C
   heure_mise_a_mort_premiere_carcasse_fei                 String?
   heure_evisceration_derniere_carcasse_fei                String?
   consommateur_final_usage_domestique                     DateTime?
