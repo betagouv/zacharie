@@ -27,6 +27,15 @@ export async function getUserCarcasseEntityIds(
   return relations.map((relation) => relation.entity_id);
 }
 
+// Le statut d'une relation n'a de sens que pour « traite au nom de » et pour les CCG (ADMIN =
+// propriétaire du CCG, MEMBER = y dépose ses carcasses). Une relation « peut transmettre à » vers une
+// autre entité est toujours MEMBER.
+export function relationStatusIsEditable(relation: EntityRelationType, entityType: EntityTypes): boolean {
+  return (
+    relation === EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY || entityType === EntityTypes.CCG
+  );
+}
+
 // CCG dont l'utilisateur est propriétaire (statut ADMIN).
 export async function getUserAdminCcgIds(userId: User['id']): Promise<Array<string>> {
   const relations = await prisma.entityAndUserRelations.findMany({

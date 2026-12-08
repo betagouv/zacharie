@@ -5,6 +5,7 @@ import {
   CarcasseModificationRequestStatus,
   CarcasseModificationRequestType,
   CarcasseStatus,
+  EntityRelationStatus,
   EntityRelationType,
   Fei,
   FeiOwnerRole,
@@ -907,7 +908,9 @@ function ensureCanTransmitRelation(
     try {
       const existingRelation = await prisma.entityAndUserRelations.findFirst({ where: relation });
       if (!existingRelation) {
-        await prisma.entityAndUserRelations.create({ data: relation });
+        await prisma.entityAndUserRelations.create({
+          data: { ...relation, status: EntityRelationStatus.MEMBER },
+        });
       }
     } catch (error) {
       capture(error as Error, { extra: { entityId, userId: user.id, context: 'ensure_relation' }, user });

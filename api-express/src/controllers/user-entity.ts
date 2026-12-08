@@ -20,6 +20,7 @@ import sendNotificationToUser from '~/service/notifications';
 import { FEDERATION_ENTITY_TYPES } from '~/utils/federation-stats';
 import { z } from 'zod';
 import { requestCarcassesReload } from '~/utils/carcasses-reload';
+import { relationStatusIsEditable } from '~/utils/user-entities';
 import {
   hasReachedMaxAssociationsDeChasse,
   MAX_ASSOCIATIONS_DE_CHASSE_ERROR,
@@ -277,8 +278,11 @@ router.post(
         if (!entityHasUsers) nextEntityRelation.status = EntityRelationStatus.ADMIN;
       }
 
-      // rejoindre un CCG permet seulement d'y déposer ses carcasses
-      if (entity.type === EntityTypes.CCG) nextEntityRelation.status = EntityRelationStatus.MEMBER;
+      // rejoindre un CCG permet seulement d'y déposer ses carcasses ; seule l'équipe Zacharie nomme
+      // le propriétaire d'un CCG
+      if (body.relation === EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY) {
+        nextEntityRelation.status = EntityRelationStatus.MEMBER;
+      }
 
       const relation = await prisma.entityAndUserRelations.create({
         data: nextEntityRelation,
@@ -419,7 +423,7 @@ router.put(
       };
 
       if (body.hasOwnProperty(Prisma.EntityAndUserRelationsScalarFieldEnum.status)) {
-        if (isAdmin) {
+        if (isAdmin && relationStatusIsEditable(body.relation!, entity.type)) {
           nextEntityRelation.status = body.status;
         }
       }
