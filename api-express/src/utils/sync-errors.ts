@@ -19,6 +19,7 @@ export type SyncRejectedErrorMessage =
   | 'Vous ne pouvez pas modifier cette carcasse'
   | 'Cette entité a été supprimée, choisissez-en une autre'
   | 'Vous ne pouvez pas choisir cette entité'
+  | 'Votre compte doit être validé pour choisir ce destinataire'
   | 'Version obsolète';
 
 export class SyncRejectedError extends Error {
