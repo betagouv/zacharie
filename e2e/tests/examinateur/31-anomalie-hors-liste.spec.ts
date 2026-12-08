@@ -85,7 +85,8 @@ test('Anomalie hors liste — saisie libre, persistée puis retirable', async ({
     .click();
   await page.getByRole('button', { name: 'Anomalies (3)' }).click();
   await expect(page.getByRole('button', { name: 'Retirer coloration verdâtre' })).toBeHidden();
-  await page.getByRole('button', { name: 'Externe' }).click();
+  // Dans la modale : la carte de la carcasse, derrière, nomme aussi « coloration verdâtre - Externe ».
+  await page.getByRole('dialog').getByRole('button', { name: 'Externe' }).click();
   await expect(page.getByRole('button', { name: 'Retirer coloration verdâtre' })).toBeVisible();
   await page.getByRole('button', { name: 'Retour' }).click();
 
