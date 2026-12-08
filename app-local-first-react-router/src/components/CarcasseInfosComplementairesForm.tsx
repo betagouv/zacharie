@@ -40,7 +40,7 @@ function HeureInput({
         onChange: (e) => setText(e.currentTarget.value),
         onBlur: (e) => {
           const next = e.currentTarget.value || null;
-          if (next !== stored) onCommit(next);
+          if (next !== (stored ?? null)) onCommit(next);
         },
       }}
     />
@@ -81,7 +81,7 @@ function DecimalInput({
             return;
           }
           setError(null);
-          if (parsed.value !== stored) onCommit(parsed.value);
+          if (parsed.value !== (stored ?? null)) onCommit(parsed.value);
         },
       }}
     />
@@ -117,7 +117,7 @@ export default function CarcasseInfosComplementairesForm({
           value: carcasse.examinateur_sexe ?? '',
           onChange: (e) => {
             const next = (e.currentTarget.value || null) as CarcasseSexe | null;
-            if (next !== carcasse.examinateur_sexe) onChange({ examinateur_sexe: next });
+            if (next !== (carcasse.examinateur_sexe ?? null)) onChange({ examinateur_sexe: next });
           },
         }}
       >
