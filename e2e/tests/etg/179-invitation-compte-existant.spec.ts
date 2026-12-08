@@ -32,7 +32,9 @@ async function inviteEtg2DansEtg1(page: Page) {
   await logoutAndConnect(page, 'etg-2@example.fr');
   await expect(page).toHaveURL(/\/app\/etg/, { timeout: 15000 });
   await page.goto('http://localhost:3290/app/etg/entreprise/informations');
-  await expect(page.getByText('Vous avez été invité à rejoindre cette entité')).toBeVisible({ timeout: 10000 });
+  await expect(page.getByText('Vous avez été invité à rejoindre cette entité')).toBeVisible({
+    timeout: 10000,
+  });
 }
 
 test("Un compte ETG existant invité dans une autre entité accepte l'invitation", async ({ page }) => {

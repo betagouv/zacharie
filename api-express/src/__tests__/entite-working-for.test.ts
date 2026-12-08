@@ -136,7 +136,7 @@ describe('GET /entite/working-for', () => {
     expect(userByType[EntityTypes.ETG]['etg-other']).toBeUndefined();
   });
 
-  test('pending (REQUESTED) entities are listed but expose NO member PII, regardless of activated', async () => {
+  test('pending (REQUESTED or INVITED) entities are listed but expose NO member PII, regardless of activated', async () => {
     // A not-yet-activated user who only self-requested a relation to an ETG.
     const requestingUser = { ...regularUser, activated: false };
     // What the DB returns for the pending query: only the caller's own relation, no UserRelatedWithEntity.
@@ -163,7 +163,9 @@ describe('GET /entite/working-for', () => {
 
     // The pending query must NOT include member PII — only the caller's own relation.
     const pendingCallArgs = vi.mocked(prisma.entity.findMany).mock.calls[2][0] as any;
-    expect(pendingCallArgs.where.EntityRelationsWithUsers.some.status).toBe(EntityRelationStatus.REQUESTED);
+    expect(pendingCallArgs.where.EntityRelationsWithUsers.some.status).toEqual({
+      in: [EntityRelationStatus.REQUESTED, EntityRelationStatus.INVITED],
+    });
     expect(pendingCallArgs.select.EntityRelationsWithUsers.where.owner_id).toBe(requestingUser.id);
     expect(pendingCallArgs.select.EntityRelationsWithUsers.select.UserRelatedWithEntity).toBeUndefined();
 

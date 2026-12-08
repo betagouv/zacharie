@@ -7,6 +7,7 @@ import { sendError } from '~/middlewares/errors';
 import prisma from '~/prisma';
 import { inviteUser } from '~/utils/invite-user';
 import { sendEmail, sendTemplateEmail } from '~/third-parties/brevo';
+import { UserRoles } from '@prisma/client';
 
 vi.mock('~/third-parties/brevo', () => ({
   createBrevoContact: vi.fn().mockResolvedValue(undefined),
@@ -29,7 +30,7 @@ app.use(sendError);
 const BASE = '/user/signup-with-invitation-token';
 const email = 'invite@example.fr';
 const token = 'jeton-123';
-const user = { id: 'user-1', email };
+const user = { id: 'user-1', email, roles: [UserRoles.ETG] };
 
 function passwordRow(overrides: { password: string; sentAt: Date }) {
   return {
