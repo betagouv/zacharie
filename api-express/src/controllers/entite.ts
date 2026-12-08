@@ -418,7 +418,9 @@ router.post(
         };
         let relation = await prisma.entityAndUserRelations.findFirst({ where: relationWhere });
         if (!relation) {
-          relation = await prisma.entityAndUserRelations.create({ data: relationWhere });
+          relation = await prisma.entityAndUserRelations.create({
+            data: { ...relationWhere, status: EntityRelationStatus.MEMBER },
+          });
           const existingAdmins = await prisma.entityAndUserRelations.findMany({
             where: {
               entity_id: existingEntity.id,
@@ -457,6 +459,7 @@ router.post(
         data: {
           owner_id: user.id,
           relation: EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY,
+          status: EntityRelationStatus.MEMBER,
           entity_id: created.entity.id,
         },
       });

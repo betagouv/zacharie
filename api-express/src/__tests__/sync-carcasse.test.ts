@@ -2,7 +2,13 @@ import { describe, test, expect, vi, beforeEach } from 'vitest';
 import { syncCarcasse } from '~/utils/sync-carcasse';
 import prisma from '~/prisma';
 
-import { UserRoles, EntityRelationType, CarcasseStatus, FeiOwnerRole } from '@prisma/client';
+import {
+  UserRoles,
+  EntityRelationType,
+  EntityRelationStatus,
+  CarcasseStatus,
+  FeiOwnerRole,
+} from '@prisma/client';
 import type { User } from '@prisma/client';
 import { fakeSyncScope } from './fake-sync-scope';
 
@@ -431,8 +437,16 @@ describe('syncCarcasse — next_owner_entity_id side effect', () => {
         entity_id: 'entity-Y',
         owner_id: chasseur.id,
         relation: EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY,
+        status: EntityRelationStatus.MEMBER,
       }),
     });
+    // la recherche d'une relation existante ne filtre pas sur le statut
+    const relationLookup = vi
+      .mocked(prisma.entityAndUserRelations.findFirst)
+      .mock.calls.find(
+        ([args]: any) => args?.where?.relation === EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY
+      );
+    expect(relationLookup?.[0]?.where).not.toHaveProperty('status');
   });
 
   // Le chasseur renvoie la carcasse telle qu'il l'a reçue, après que l'ETG l'a transmise au SVI.

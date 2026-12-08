@@ -89,7 +89,7 @@ describe('GET /entite/partenaires', () => {
         {
           id: 'mine-rel',
           relation: EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY,
-          status: EntityRelationStatus.REQUESTED,
+          status: EntityRelationStatus.MEMBER,
           owner_id: regularUser.id,
           entity_id: 'boucherie-mine',
         },
@@ -200,6 +200,7 @@ describe('POST /entite/partenaire', () => {
       owner_id: regularUser.id,
       entity_id: 'boucherie-existante',
       relation: EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY,
+      status: EntityRelationStatus.MEMBER,
       deleted_at: null,
     });
 
@@ -338,6 +339,7 @@ describe('POST /entite/partenaire', () => {
         owner_id: regularUser.id,
         entity_id: 'boucherie-rue-haute',
         relation: EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY,
+        status: EntityRelationStatus.MEMBER,
         deleted_at: null,
       });
       expect(res.body.data.entity.id).toBe('boucherie-rue-haute');
@@ -371,6 +373,7 @@ describe('POST /entite/partenaire', () => {
       expect(vi.mocked(prisma.entityAndUserRelations.create).mock.calls[1][0].data).toEqual({
         owner_id: regularUser.id,
         relation: EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY,
+        status: EntityRelationStatus.MEMBER,
         entity_id: 'nouvelle-boutique',
       });
 
@@ -440,6 +443,7 @@ describe('POST /entite/partenaire', () => {
         owner_id: regularUser.id,
         entity_id: 'entity-created',
         relation: EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY,
+        status: EntityRelationStatus.MEMBER,
       },
     ]);
     expect(res.body.data.entity.id).toBe('entity-created');
@@ -467,6 +471,7 @@ describe('POST /entite/partenaire', () => {
       owner_id: regularUser.id,
       entity_id: 'etg-existant',
       relation: EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY,
+      status: EntityRelationStatus.MEMBER,
       deleted_at: null,
     });
     expect(res.body.data.entity.type).toBe(EntityTypes.ETG);

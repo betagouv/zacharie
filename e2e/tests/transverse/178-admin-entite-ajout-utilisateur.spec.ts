@@ -50,6 +50,9 @@ test("l'admin cherche un utilisateur et l'ajoute ; un compte supprimé n'est pas
   await expect(page.getByText('Aucun utilisateur ne correspond à la recherche.')).toBeVisible({
     timeout: 10000,
   });
+  // « peut envoyer des fiches à » un ETG : pas de statut à valider (seul un CCG a un propriétaire)
+  await expect(page.getByText('etg-2@example.fr', { exact: true })).toBeVisible();
+  await expect(page.locator("[class*='select-relation-status']")).toHaveCount(0);
 });
 
 test("sur la page d'un utilisateur, l'admin cherche une entité et l'ajoute", async ({ page }) => {
