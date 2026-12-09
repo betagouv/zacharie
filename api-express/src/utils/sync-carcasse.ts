@@ -5,6 +5,7 @@ import {
   CarcasseModificationRequestStatus,
   CarcasseModificationRequestType,
   CarcasseStatus,
+  EntityRelationStatus,
   EntityRelationType,
   Fei,
   FeiOwnerRole,
@@ -19,10 +20,13 @@ import type { SyncScope } from '~/utils/sync-scope';
 import { isCarcassePriseEnChargeEnAval } from '~/utils/carcasse-prise-en-charge';
 import { SyncRejectedError } from '~/utils/sync-errors';
 import { assertNoNewDeletedEntity } from '~/utils/deleted-entities';
+import { assertCanDesignateEntityIds } from '~/utils/designated-entities';
 import { carcasseHasResultatTrichineNegatif, TRICHINE_ESPECE_CONCERNEE } from '~/utils/trichine';
 import { isStaleWrite, nextVersion } from '~/utils/sync-version';
 import { isAllowedPremierDetenteurUserId } from '~/utils/premier-detenteur-user-id';
 import { capture } from '~/third-parties/sentry';
+import { assertCanDesignateBeforeActivation } from '~/utils/designation-compte-non-valide';
+import { isCarcasseFrozenBySvi } from '~/utils/is-carcasse-frozen-by-svi';
 
 export interface SaveCarcasseResult {
   savedCarcasse: Carcasse;
@@ -102,6 +106,16 @@ export async function syncCarcasse(
     if (!(await scope.canWriteCarcasse(existingCarcasse.zacharie_carcasse_id))) {
       throw new SyncRejectedError("Vous n'avez pas accès à cette carcasse");
     }
+  } else if (!(await scope.canWriteFei(existingFei))) {
+    throw new SyncRejectedError("Vous n'avez pas accès à cette fiche");
+  }
+  // Le commerce de détail ne fait que consulter les carcasses qu'on lui livre : son application
+  // n'écrit jamais une carcasse. Destinataire de la carcasse, il passerait sinon les droits du
+  // détenteur en cours (transmission, refus, statut).
+  if (user.roles.includes(UserRoles.COMMERCE_DE_DETAIL)) {
+    throw new SyncRejectedError('Vous ne pouvez pas modifier cette carcasse');
+  }
+  if (existingCarcasse) {
     // Version périmée : on ne l'écrit pas, et on touche `updated_at` pour que le prochain delta du
     // client (/carcasse, fondé sur `carcasse.updated_at`) lui apporte la version à jour.
     if (isStaleWrite(existingCarcasse, body.version, user)) {
@@ -111,9 +125,17 @@ export async function syncCarcasse(
       });
       throw new SyncRejectedError('Version obsolète');
     }
-  } else if (!(await scope.canWriteFei(existingFei))) {
-    throw new SyncRejectedError("Vous n'avez pas accès à cette fiche");
   }
+
+  // Avant la création : un refus ne doit pas laisser de carcasse nue en base.
+  await assertCanDesignateBeforeActivation({
+    user,
+    userId: body.hasOwnProperty('next_owner_user_id') ? body.next_owner_user_id : null,
+    entityId: body.hasOwnProperty('next_owner_entity_id') ? body.next_owner_entity_id : null,
+    currentUserIds: [existingCarcasse?.next_owner_user_id],
+    currentEntityIds: [existingCarcasse?.next_owner_entity_id],
+    context: { kind: 'carcasse', fei_numero, zacharie_carcasse_id, next_owner_role: body.next_owner_role },
+  });
 
   const isJustCreated = !existingCarcasse;
   if (!existingCarcasse) {
@@ -267,6 +289,34 @@ export async function syncCarcasse(
     opts.deletedEntityIds
   );
 
+  // Une entité désignée sur la carcasse est ensuite renvoyée par GET /carcasse (et /user/my-relations
+  // via la relation CAN_TRANSMIT créée plus bas) : on refuse une entité confidentielle (CCG,
+  // association, circuit court, particulier…) que l'utilisateur ne connaît pas déjà.
+  // Seuls les champs que l'utilisateur écrit réellement sont vérifiés (les autres sont ignorés plus bas).
+  await assertCanDesignateEntities(
+    body,
+    existingCarcasse,
+    existingFei,
+    [
+      ...(canWriteTransmission
+        ? ([
+            Prisma.CarcasseScalarFieldEnum.next_owner_entity_id,
+            Prisma.CarcasseScalarFieldEnum.current_owner_entity_id,
+            Prisma.CarcasseScalarFieldEnum.prev_owner_entity_id,
+            Prisma.CarcasseScalarFieldEnum.svi_entity_id,
+          ] as const)
+        : []),
+      ...(canWriteOwnership ? ([Prisma.CarcasseScalarFieldEnum.premier_detenteur_entity_id] as const) : []),
+      ...(isPremierDetenteur
+        ? ([
+            Prisma.CarcasseScalarFieldEnum.premier_detenteur_depot_entity_id,
+            Prisma.CarcasseScalarFieldEnum.premier_detenteur_prochain_detenteur_id_cache,
+          ] as const)
+        : []),
+    ],
+    user
+  );
+
   // Pas de gel après l'inspection SVI : toute écriture est tracée (logs, `version_user_id`), donc une
   // modification tardive se retrouve. On préfère pouvoir corriger que bloquer à tort.
   const nextCarcasse: Prisma.CarcasseUncheckedUpdateInput = {
@@ -285,7 +335,11 @@ export async function syncCarcasse(
     return !value || value === existingCarcasse![field] || scope.entityIds.includes(value);
   }
 
-  if (canWriteIdentity && body.hasOwnProperty(Prisma.CarcasseScalarFieldEnum.numero_bracelet)) {
+  if (
+    canWriteIdentity &&
+    !isCarcasseFrozenBySvi(existingCarcasse) &&
+    body.hasOwnProperty(Prisma.CarcasseScalarFieldEnum.numero_bracelet)
+  ) {
     nextCarcasse.numero_bracelet = body.numero_bracelet;
   }
   if (canWriteIdentity && body.hasOwnProperty(Prisma.CarcasseScalarFieldEnum.heure_evisceration)) {
@@ -868,7 +922,9 @@ function ensureCanTransmitRelation(
     try {
       const existingRelation = await prisma.entityAndUserRelations.findFirst({ where: relation });
       if (!existingRelation) {
-        await prisma.entityAndUserRelations.create({ data: relation });
+        await prisma.entityAndUserRelations.create({
+          data: { ...relation, status: EntityRelationStatus.MEMBER },
+        });
       }
     } catch (error) {
       capture(error as Error, { extra: { entityId, userId: user.id, context: 'ensure_relation' }, user });
@@ -878,18 +934,49 @@ function ensureCanTransmitRelation(
   return promise;
 }
 
+type DesignatedEntityField =
+  | typeof Prisma.CarcasseScalarFieldEnum.next_owner_entity_id
+  | typeof Prisma.CarcasseScalarFieldEnum.current_owner_entity_id
+  | typeof Prisma.CarcasseScalarFieldEnum.prev_owner_entity_id
+  | typeof Prisma.CarcasseScalarFieldEnum.svi_entity_id
+  | typeof Prisma.CarcasseScalarFieldEnum.premier_detenteur_entity_id
+  | typeof Prisma.CarcasseScalarFieldEnum.premier_detenteur_depot_entity_id
+  | typeof Prisma.CarcasseScalarFieldEnum.premier_detenteur_prochain_detenteur_id_cache;
+
+// Seules les valeurs qui changent sont vérifiées, et une entité déjà portée par la carcasse ou la
+// fiche enregistrées (la fiche est synchronisée avant ses carcasses) est acceptée sans requête.
+async function assertCanDesignateEntities(
+  body: Prisma.CarcasseUncheckedCreateInput,
+  existingCarcasse: Carcasse,
+  existingFei: Fei,
+  fields: Array<DesignatedEntityField>,
+  user: User
+) {
+  const knownOnCarcasse = new Set(
+    [
+      existingCarcasse.current_owner_entity_id,
+      existingCarcasse.next_owner_entity_id,
+      existingCarcasse.prev_owner_entity_id,
+      existingCarcasse.svi_entity_id,
+      existingCarcasse.premier_detenteur_entity_id,
+      existingCarcasse.premier_detenteur_depot_entity_id,
+      existingCarcasse.premier_detenteur_prochain_detenteur_id_cache,
+      existingCarcasse.latest_intermediaire_entity_id,
+      existingFei.premier_detenteur_entity_id,
+    ].filter(Boolean)
+  );
+  const newEntityIds = fields
+    .filter((field) => body.hasOwnProperty(field))
+    .map((field) => body[field] as string | null | undefined)
+    .filter((entityId): entityId is string => !!entityId && !knownOnCarcasse.has(entityId));
+  await assertCanDesignateEntityIds(newEntityIds, existingCarcasse.fei_numero, user);
+}
+
 // L'auteur d'une carcasse ajoutée en aval l'annule avec sa demande NEW_CARCASSE encore en attente
 // (les carcasses sont synchronisées avant les demandes : l'annulation de la demande arrive après).
 // Une carcasse créée et annulée avant sa première synchro n'a pas encore de demande côté serveur.
 async function canCreatorCancelCarcasse(carcasse: Carcasse, isJustCreated: boolean, user: User) {
-  if (
-    carcasse.svi_ipm1_signed_at ||
-    carcasse.svi_ipm2_signed_at ||
-    carcasse.svi_closed_at ||
-    carcasse.svi_automatic_closed_at
-  ) {
-    return false;
-  }
+  if (isCarcasseFrozenBySvi(carcasse)) return false;
   if (isJustCreated) return true;
   const pendingRequests = await prisma.carcasseModificationRequest.count({
     where: {

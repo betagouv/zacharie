@@ -4,11 +4,15 @@ import { bacASableUrl } from '@app/utils/bac-a-sable-url';
 import { ButtonsGroup } from '@codegouvfr/react-dsfr/ButtonsGroup';
 import { Button } from '@codegouvfr/react-dsfr/Button';
 import { Input } from '@app/components/Input';
-import { Prisma, ApiKeyScope, ApiKeyApprovalStatus, Entity, User } from '@prisma/client';
+import { Prisma, ApiKeyScope, ApiKeyApprovalStatus, Entity } from '@prisma/client';
 import { RadioButtons } from '@codegouvfr/react-dsfr/RadioButtons';
 import { Tabs, type TabsProps } from '@codegouvfr/react-dsfr/Tabs';
 import { Table } from '@codegouvfr/react-dsfr/Table';
-import type { AdminApiKeyAndApprovalsResponse } from '@api/src/types/responses';
+import type {
+  AdminApiKeyAccessTokenResponse,
+  AdminApiKeyAndApprovalsResponse,
+} from '@api/src/types/responses';
+import type { ApiKeyAdminUser } from '@api/src/types/api-key';
 import { Link, useParams } from 'react-router';
 import Chargement from '@app/components/Chargement';
 import API from '@app/services/api';
@@ -27,12 +31,7 @@ const initialState: State = {
   apiKey: {
     name: '',
     id: '',
-    slug_for_context: null,
     dedicated_to_entity_id: null,
-    access_token: null,
-    access_token_read_at: null,
-    private_key: '',
-    public_key: '',
     description: '',
     webhook_url: '',
     active: false,
@@ -275,31 +274,22 @@ export default function AdminApiKey() {
                       defaultValue: apiKey.description ?? '',
                     }}
                   />
-                  <Input
-                    label="Clé privée"
-                    hintText="Clé privée de la clé API, à utiliser pour les appels API par le tiers demandeur"
-                    disabled
-                    nativeInputProps={{
-                      id: Prisma.ApiKeyScalarFieldEnum.private_key,
-                      name: Prisma.ApiKeyScalarFieldEnum.private_key,
-                      autoComplete: 'off',
-                      disabled: true,
-                      defaultValue: apiKey.private_key ?? '',
-                    }}
-                  />
                   <div className="my-4 flex w-full flex-row items-center justify-between">
                     <Button
                       type="button"
                       onClick={() => {
                         API.post({
                           path: `admin/api-key/new-access-token/${apiKey.id}`,
-                        }).then((res) => {
-                          const link = `${import.meta.env.VITE_API_URL}/v1/api-key/access-token/${res.data.apiKey.access_token}`;
-                          window.open(
-                            `mailto:?subject=Votre lien pour accéder à la clé privée de l'API Zacharie&body=Bonjour%0A%0AVoici votre lien pour accéder à la clé privée de l'API Zacharie: ${link}%0AUne fois ouvert, ce lien ne sera plus valide. Si vous avez perdu votre clé et que vous avez besoin d'un nouveau lien, veuillez nous contacter.%0A%0AN'hésitez pas à nous contacter si vous avez des questions.%0A%0ACordialement,%0AL'équipe Zacharie.`,
-                            '_blank'
-                          );
-                        });
+                        })
+                          .then((res) => res as AdminApiKeyAccessTokenResponse)
+                          .then((res) => {
+                            if (!res.ok || !res.data) return;
+                            const link = `${import.meta.env.VITE_API_URL}/v1/api-key/access-token/${res.data.access_token}`;
+                            window.open(
+                              `mailto:?subject=Votre lien pour accéder à la clé privée de l'API Zacharie&body=Bonjour%0A%0AVoici votre lien pour accéder à la clé privée de l'API Zacharie: ${link}%0ACe lien est valable 7 jours. Une fois ouvert, il ne sera plus valide. Si vous avez perdu votre clé et que vous avez besoin d'un nouveau lien, veuillez nous contacter.%0A%0AN'hésitez pas à nous contacter si vous avez des questions.%0A%0ACordialement,%0AL'équipe Zacharie.`,
+                              '_blank'
+                            );
+                          });
                       }}
                     >
                       Envoyer un mail avec un lien pour accéder à la clé privée
@@ -756,7 +746,7 @@ function ApprovalStatusSelector({
 }: {
   approval: Approval;
   entity?: Entity;
-  user?: User;
+  user?: ApiKeyAdminUser;
 }) {
   const [status, setStatus] = useState<Approval['status']>(approval?.status);
   return (

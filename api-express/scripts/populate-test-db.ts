@@ -624,11 +624,13 @@ Christine
         owner_id: users.find((user) => user.email === 'premier-detenteur@example.fr')?.id,
         entity_id: entities.find((entity) => entity.raison_sociale === 'Commerce de Détail 1')?.id,
         relation: EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY,
+        status: EntityRelationStatus.MEMBER,
       },
       {
         owner_id: users.find((user) => user.email === 'examinateur@example.fr')?.id,
         entity_id: entities.find((entity) => entity.raison_sociale === 'Association de chasseurs')?.id,
         relation: EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY,
+        status: EntityRelationStatus.MEMBER,
       },
       {
         owner_id: users.find((user) => user.email === 'premier-detenteur@example.fr')?.id,
@@ -646,6 +648,7 @@ Christine
         owner_id: users.find((user) => user.email === 'examinateur-premier-detenteur@example.fr')?.id,
         entity_id: entities.find((entity) => entity.raison_sociale === 'ETG 1')?.id,
         relation: EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY,
+        status: EntityRelationStatus.MEMBER,
       },
       {
         owner_id: users.find((user) => user.email === 'collecteur-pro@example.fr')?.id,
@@ -1493,10 +1496,10 @@ Christine
       }
       console.log(`CHASSEUR_MANY_FICHES seeded: ${count} fiches À compléter`);
     }
-    // examinateur@example.fr est rattaché au maximum d'associations de chasse (5, dont une demande en attente)
-    if ((role as string) === 'CHASSEUR_5_ASSOCIATIONS') {
+    // examinateur@example.fr est rattaché au maximum d'associations de chasse (10, dont une demande en attente)
+    if ((role as string) === 'CHASSEUR_10_ASSOCIATIONS') {
       const examinateur = users.find((u) => u.email === 'examinateur@example.fr')!;
-      for (let i = 1; i <= 5; i++) {
+      for (let i = 1; i <= 10; i++) {
         const association = await prisma.entity.create({
           data: {
             raison_sociale: `Association limite ${i}`,
@@ -1513,11 +1516,11 @@ Christine
             owner_id: examinateur.id,
             entity_id: association.id,
             relation: EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY,
-            status: i === 5 ? EntityRelationStatus.REQUESTED : EntityRelationStatus.ADMIN,
+            status: i === 10 ? EntityRelationStatus.REQUESTED : EntityRelationStatus.ADMIN,
           },
         });
       }
-      console.log('CHASSEUR_5_ASSOCIATIONS seeded: examinateur rattaché à 5 associations');
+      console.log('CHASSEUR_10_ASSOCIATIONS seeded: examinateur rattaché à 10 associations');
     }
     if ((role as string) === 'ETG_ALL_REFUSED_TO_SVI') {
       const fei = await prisma.fei.create({ data: feiAllRefusedByEtgToSvi });

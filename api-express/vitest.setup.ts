@@ -36,7 +36,9 @@ vi.mock('./src/prisma', () => ({
     },
     apiKey: {
       findFirst: vi.fn(),
+      findUnique: vi.fn(),
       update: vi.fn(),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
     apiKeyLog: {
       create: vi.fn(),

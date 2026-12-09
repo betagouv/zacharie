@@ -1120,7 +1120,12 @@ export default function DestinataireSelectPremierDetenteur({
     [carcassesRestantes]
   );
 
-  const ccgs = ccgsIds.map((id) => entities[id]);
+  // le store contient aussi les CCG vus sur des fiches (relation NONE) : le serveur refuse un dépôt
+  // dans un CCG que le chasseur n'a pas enregistré, sauf s'il est déjà le dépôt d'une carcasse de la fiche
+  const depotsDeLaFiche = new Set(allCarcasses.map((c) => c.premier_detenteur_depot_entity_id));
+  const ccgs = ccgsIds
+    .map((id) => entities[id])
+    .filter((entity) => entity.relation !== EntityRelationType.NONE || depotsDeLaFiche.has(entity.id));
   const etgs = etgsIds.map((id) => entities[id]);
   const collecteursPros = collecteursProIds.map((id) => entities[id]);
   // le store contient aussi les partenaires circuit court vus sur des fiches (relation NONE) :
@@ -1680,7 +1685,12 @@ export default function DestinataireSelectPremierDetenteur({
         // le membre de l'association qui transmet devient le détenteur courant
         current_owner_user_id: user.id,
         current_owner_user_name_cache: `${user.prenom} ${user.nom_de_famille}`,
+        // le destinataire est une entité : on efface le premier détenteur posé comme next_owner_user_id
+        // à la désignation, sinon la fiche reste « À compléter » chez lui
+        next_owner_user_id: null,
+        next_owner_user_name_cache: null,
         next_owner_entity_id: group.recipientEntityId,
+        next_owner_entity_name_cache: entities[group.recipientEntityId]?.nom_d_usage ?? null,
         next_owner_role: entities[group.recipientEntityId]?.type as FeiOwnerRole,
         premier_detenteur_prochain_detenteur_role_cache: entities[group.recipientEntityId]
           ?.type as FeiOwnerRole,

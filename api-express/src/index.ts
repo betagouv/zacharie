@@ -32,7 +32,7 @@ import {
 } from './config.ts';
 import { errorHandlers } from './middlewares/errors.ts';
 import { migrateLegacySessionCookie } from './middlewares/migrate-legacy-session-cookie.ts';
-import { capture, SENTRY_SCRUB_OPTIONS } from './third-parties/sentry.ts';
+import { SENTRY_SCRUB_OPTIONS } from './third-parties/sentry.ts';
 
 import userRouter from './controllers/user.ts';
 import userEntityRouter from './controllers/user-entity.ts';
@@ -47,7 +47,7 @@ import utilsRouter from './controllers/utils.ts';
 import statsRouter from './controllers/stats.ts';
 import v1Router from './controllers/v1/index.ts';
 import apiKeyApprovalRouter from './controllers/api-key-approval.ts';
-import quizResultRouter from './controllers/quiz-result.ts';
+import quizResultRouter, { quizResultBodyParser } from './controllers/quiz-result.ts';
 import trichineRouter from './controllers/trichine.ts';
 import laboratoireRouter from './controllers/laboratoire.ts';
 import trichineAliasRouter from './controllers/trichine-alias.ts';
@@ -148,6 +148,7 @@ app.use((_req, res, next) => {
 });
 
 // Pre middleware
+app.use('/quiz-result', quizResultBodyParser);
 app.use(express.urlencoded({ extended: true }));
 app.use(express.json({ limit: '5mb' }));
 // ProConnect factice (dev/test) : monté avant helmet pour servir sa page HTML sans CSP
@@ -233,11 +234,6 @@ mountE2eRoutes(app, process.env.NODE_ENV);
 //   if (currentroute) Sentry.setTag('currentroute', currentroute as string);
 //   next();
 // });
-
-app.post('/sentry-check', async (req, res) => {
-  capture('sentry-check', { extra: { test: 'test' } });
-  res.status(200).send({ ok: true, data: 'Sentry checked!' });
-});
 
 // Public quiz endpoint (anonymous, no auth)
 app.use('/quiz-result', quizResultRouter);

@@ -339,6 +339,7 @@ export default function PartenaireNouveau({ defaultRaisonSociale, onFinish }: Pa
           nativeInputProps={{
             id: fieldId(Prisma.UserScalarFieldEnum.email),
             name: Prisma.UserScalarFieldEnum.email,
+            type: 'email',
             autoComplete: 'off',
             required: true,
           }}

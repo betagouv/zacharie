@@ -681,7 +681,11 @@ function UserWorkingWithOrFor({
               enableUsersView={false}
               displayEntity={false}
               displayUser={true}
-              canApproveRelation
+              // « peut transmettre à » : le statut ne compte que pour un CCG (ADMIN = propriétaire)
+              canApproveRelation={
+                relationType === EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY ||
+                entity.type === EntityTypes.CCG
+              }
               canDelete
               userEntityPath="admin/user-entity"
               userLink={`/app/admin/user/${owner.id}`}

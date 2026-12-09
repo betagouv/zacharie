@@ -2,7 +2,7 @@ import express from 'express';
 import { catchErrors } from '~/middlewares/errors';
 const router: express.Router = express.Router();
 import crypto from 'crypto';
-import { SENTRY_SECRET, BREVO_BEARER } from '~/config';
+import { BREVO_BEARER } from '~/config';
 import { capture } from '~/third-parties/sentry';
 
 // Comparaison à durée constante : un `!==` sur une chaîne s'arrête au premier caractère différent,
@@ -47,29 +47,6 @@ function brevoBearerIsValid(req: express.Request, res: express.Response): boolea
 
   return true;
 }
-
-router.post(
-  '/sentry',
-  catchErrors(async (req: express.Request, res: express.Response, next: express.NextFunction) => {
-    // verify the signature
-    const hmac = crypto.createHmac('sha256', SENTRY_SECRET as string);
-    hmac.update(JSON.stringify(req.body), 'utf8');
-    const digest = hmac.digest('hex');
-    if (digest !== req.headers['sentry-hook-signature']) {
-      // wrong signature, do nothing
-      res.status(200).send({
-        ok: true,
-        error: '',
-      });
-      return;
-    }
-
-    res.status(200).send({
-      ok: true,
-      error: '',
-    });
-  })
-);
 
 /* 
 To create the webhook with Bearer Auth, you can use the following curl command:

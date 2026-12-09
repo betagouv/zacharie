@@ -6,6 +6,7 @@ import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import dayjs from 'dayjs';
 import createUserId from '~/utils/createUserId';
+import { isRolesValidationError, userRolesSchema } from '~/utils/user-roles-schema';
 import { Prisma, User, UserEtgRoles, UserNotifications, UserRoles } from '@prisma/client';
 import { cookieOptions, JWT_MAX_AGE, SESSION_COOKIE_NAME } from '~/utils/cookie';
 import { signSessionToken } from '~/utils/session-token';
@@ -116,11 +117,7 @@ router.post(
 
 const adminNewUserSchema = z.object({
   [Prisma.UserScalarFieldEnum.email]: z.string().trim().toLowerCase().email('Adresse email invalide'),
-  [Prisma.UserScalarFieldEnum.roles]: z
-    .array(
-      z.enum(Object.values(UserRoles).filter((r) => r !== UserRoles.ADMIN) as [UserRoles, ...UserRoles[]])
-    )
-    .max(1, 'Un utilisateur ne peut avoir qu’un seul rôle'),
+  [Prisma.UserScalarFieldEnum.roles]: userRolesSchema,
   [Prisma.UserScalarFieldEnum.isZacharieAdmin]: z.boolean(),
 });
 
@@ -134,7 +131,7 @@ router.post(
     ) => {
       const result = adminNewUserSchema.safeParse(req.body);
       if (!result.success) {
-        res.status(400).send({ ok: false, data: null, error: result.error.errors[0].message });
+        res.status(400).send({ ok: false, data: null, error: result.error.issues[0].message });
         return;
       }
       const { email, roles, isZacharieAdmin } = result.data;
@@ -167,16 +164,11 @@ const adminUserUpdateSchema = z.object({
   [Prisma.UserScalarFieldEnum.prenom]: z.string().optional(),
   [Prisma.UserScalarFieldEnum.prochain_bracelet_a_utiliser]: z.number().optional(),
   [Prisma.UserScalarFieldEnum.telephone]: z.string().optional(),
-  [Prisma.UserScalarFieldEnum.email]: z.string().email('Adresse email invalide').optional(),
+  [Prisma.UserScalarFieldEnum.email]: z.email('Adresse email invalide').optional(),
   [Prisma.UserScalarFieldEnum.addresse_ligne_1]: z.string().optional(),
   [Prisma.UserScalarFieldEnum.addresse_ligne_2]: z.string().optional(),
   [Prisma.UserScalarFieldEnum.code_postal]: z.string().optional(),
-  [Prisma.UserScalarFieldEnum.roles]: z
-    .array(
-      z.enum(Object.values(UserRoles).filter((r) => r !== UserRoles.ADMIN) as [UserRoles, ...UserRoles[]])
-    )
-    .max(1, 'Un utilisateur ne peut avoir qu’un seul rôle')
-    .optional(),
+  [Prisma.UserScalarFieldEnum.roles]: userRolesSchema.optional(),
   [Prisma.UserScalarFieldEnum.isZacharieAdmin]: z.boolean().optional(),
   [Prisma.UserScalarFieldEnum.ville]: z.string().optional(),
   [Prisma.UserScalarFieldEnum.etg_role]: z
@@ -201,10 +193,10 @@ router.post(
     ) => {
       const result = adminUserUpdateSchema.safeParse(req.body);
       if (!result.success) {
-        res.status(406).send({
+        res.status(isRolesValidationError(result.error) ? 400 : 406).send({
           ok: false,
           data: { user: null },
-          error: result.error.errors[0].message,
+          error: result.error.issues[0].message,
           message: '',
         });
         return;
