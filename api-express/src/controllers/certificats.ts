@@ -7,7 +7,6 @@ const router: express.Router = express.Router();
 import prisma from '~/prisma';
 import dayjs from 'dayjs';
 import {
-  CarcasseCertificat,
   CarcasseCertificatType,
   EntityRelationStatus,
   EntityRelationType,
@@ -19,7 +18,8 @@ import {
 } from '@prisma/client';
 import { capture } from '~/third-parties/sentry';
 import { generateConsigneDocx } from '~/templates/get-consigne-docx';
-import { generateCertficatId, generateDBCertificat, generateDecisionId } from '~/utils/generate-certificats';
+import { generateCertificatGroupe, generateDBCertificat } from '~/utils/generate-certificats';
+import type { CertificatWithCarcasses } from '~/types/certificat';
 import { generateSaisieDocx } from '~/templates/get-saisie-docx';
 import { generateLeveeSaisieDocx } from '~/templates/get-levee-saisie-docx';
 import { generateLaissezPasserSanitaireDocx } from '~/templates/get-laissez-passer-sanitaire';
@@ -51,7 +51,7 @@ async function isCarcasseInUserScope(user: User, zacharie_carcasse_id: string): 
 
 // Génère le .docx d'un certificat + son nom de fichier, selon son type.
 async function generateDocxForCertificat(
-  certificat: CarcasseCertificat,
+  certificat: CertificatWithCarcasses,
   user: User
 ): Promise<{ buffer: Buffer; filename: string }> {
   switch (certificat.type) {
@@ -110,10 +110,17 @@ router.get(
       res.status(404).send({ ok: false, data: null, error: 'Carcasse non trouvée' });
       return;
     }
+    // tous les certificats qui concernent la carcasse, qu'ils portent sur elle seule ou sur un lot
     const certificats = await prisma.carcasseCertificat
       .findMany({
         where: {
-          zacharie_carcasse_id: zacharie_carcasse_id,
+          CertificatCarcasses: { some: { zacharie_carcasse_id } },
+        },
+        include: {
+          CertificatCarcasses: {
+            select: { zacharie_carcasse_id: true, numero_bracelet: true },
+            orderBy: { numero_bracelet: 'asc' },
+          },
         },
         orderBy: {
           created_at: 'desc',
@@ -177,28 +184,10 @@ router.get(
       return;
     }
 
+    const { buffer } = await generateDocxForCertificat(certificatResponse.data.certificat!, user);
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
     res.setHeader('Content-Disposition', 'attachment; filename=consigne.docx');
-
-    if (certificatType === CarcasseCertificatType.CC) {
-      const docBuffer = await generateConsigneDocx(certificatResponse.data.certificat, user);
-      res.send(docBuffer);
-    }
-
-    if (certificatType === CarcasseCertificatType.CSP || certificatType === CarcasseCertificatType.CST) {
-      const docBuffer = await generateSaisieDocx(certificatResponse.data.certificat, user);
-      res.send(docBuffer);
-    }
-
-    if (certificatType === CarcasseCertificatType.LC) {
-      const docBuffer = await generateLeveeSaisieDocx(certificatResponse.data.certificat, user);
-      res.send(docBuffer);
-    }
-
-    if (certificatType === CarcasseCertificatType.LPS) {
-      const docBuffer = await generateLaissezPasserSanitaireDocx(certificatResponse.data.certificat, user);
-      res.send(docBuffer);
-    }
+    res.send(buffer);
   })
 );
 
@@ -228,8 +217,9 @@ router.get(
     const certificat = await prisma.carcasseCertificat.findFirst({
       where: {
         certificat_id: certificat_id,
-        Carcasse: await getUserCarcasseScope(user),
+        CertificatCarcasses: { some: { Carcasse: await getUserCarcasseScope(user) } },
       },
+      include: { CertificatCarcasses: { orderBy: { numero_bracelet: 'asc' } } },
     });
 
     if (!certificat) {
@@ -245,6 +235,44 @@ router.get(
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
     res.setHeader('Content-Disposition', 'attachment; filename=consigne.docx');
     res.send(buffer);
+  })
+);
+
+// Certificat émis par le SVI pour plusieurs carcasses d'une même fiche (consigne, saisie totale ou partielle)
+router.post(
+  '/groupe',
+  passport.authenticate('user', { session: false }),
+  catchErrors(async (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    const user = req.user;
+    if (!user.activated) {
+      res.status(400).send({ ok: false, data: null, error: "Le compte n'est pas activé" });
+      return;
+    }
+    if (!user.roles.includes(UserRoles.SVI)) {
+      res.status(403).send({
+        ok: false,
+        data: null,
+        error: 'Seul un service vétérinaire peut accéder à cette ressource',
+      });
+      return;
+    }
+    const certificatType = req.body?.type as CarcasseCertificatType;
+    const zacharie_carcasse_ids: Array<string> = Array.isArray(req.body?.zacharie_carcasse_ids)
+      ? Array.from(new Set(req.body.zacharie_carcasse_ids.filter((id: unknown) => typeof id === 'string')))
+      : [];
+    if (!Object.values(CarcasseCertificatType).includes(certificatType)) {
+      res.status(400).send({ ok: false, data: null, error: 'Type de certificat inconnu' });
+      return;
+    }
+    const carcassesInScope = await prisma.carcasse.count({
+      where: { zacharie_carcasse_id: { in: zacharie_carcasse_ids }, ...(await getUserCarcasseScope(user)) },
+    });
+    if (zacharie_carcasse_ids.length === 0 || carcassesInScope !== zacharie_carcasse_ids.length) {
+      res.status(404).send({ ok: false, data: null, error: 'Carcasse non trouvée' });
+      return;
+    }
+    const certificatResponse = await generateCertificatGroupe(certificatType, zacharie_carcasse_ids);
+    res.status(certificatResponse.ok ? 200 : 400).send(certificatResponse);
   })
 );
 
@@ -286,11 +314,17 @@ router.post(
       return;
     }
 
+    // un certificat de lot n'est mis qu'une fois dans le zip, même si plusieurs de ses carcasses sont sélectionnées
     const certificats = await prisma.carcasseCertificat.findMany({
       where: {
-        zacharie_carcasse_id: { in: zacharie_carcasse_ids },
-        Carcasse: await getUserCarcasseScope(user),
+        CertificatCarcasses: {
+          some: {
+            zacharie_carcasse_id: { in: zacharie_carcasse_ids },
+            Carcasse: await getUserCarcasseScope(user),
+          },
+        },
       },
+      include: { CertificatCarcasses: { orderBy: { numero_bracelet: 'asc' } } },
       orderBy: { created_at: 'desc' },
     });
     // on ne garde que les certificats actifs (non remplacés par un autre) et générables

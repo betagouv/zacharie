@@ -72,6 +72,12 @@ vi.mock('./src/prisma', () => ({
     },
     carcasseCertificat: {
       findFirst: vi.fn().mockResolvedValue(null),
+      findUniqueOrThrow: vi.fn(),
+      create: vi.fn(),
+    },
+    carcasseCertificatCarcasse: {
+      findFirst: vi.fn().mockResolvedValue(null),
+      create: vi.fn(),
     },
     carcasseModificationRequest: {
       count: vi.fn().mockResolvedValue(0),

@@ -249,7 +249,9 @@ describe('POST /fei/:fei_numero/corrections', () => {
   });
 
   test('une fiche avec un certificat SVI ne peut plus être corrigée', async () => {
-    vi.mocked(prisma.carcasseCertificat.findFirst).mockResolvedValue({ certificat_id: 'cert-1' } as any);
+    vi.mocked(prisma.carcasseCertificat.findFirst).mockResolvedValue({
+      certificat_id: 'cert-1',
+    } as any);
 
     const res = await request(app)
       .post(`/fei/${numero}/corrections`)
