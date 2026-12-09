@@ -5,7 +5,7 @@ import { TrichineAliasObjet, TrichineStatutLogistiqueFTP, UserRoles } from '@pri
 import prisma from '~/prisma';
 import { catchErrors } from '~/middlewares/errors';
 import type { RequestWithUser } from '~/types/request';
-import { trichineEquipeUserIds } from '~/utils/trichine';
+import { isFtpPartie, trichineEquipeUserIds } from '~/utils/trichine';
 import {
   ALIAS_REFERENCE_CONFLIT,
   ALIAS_REFERENCE_INVALIDE,
@@ -53,7 +53,7 @@ const liensFtp = {
   TrichinePoolFTPs: { include: { TrichineFTP: { select: { deleted_at: true, statut_logistique: true } } } },
 } as const;
 
-// FTP par laquelle un laboratoire voit un objet : envoyée (ou annulée après envoi), pas brouillon
+// FTP qu'un laboratoire voit : envoyée (ou annulée après envoi), pas brouillon
 function ftpVisibleParLabo(ftp: { deleted_at: Date | null; statut_logistique: TrichineStatutLogistiqueFTP }) {
   return !ftp.deleted_at && ftp.statut_logistique !== TrichineStatutLogistiqueFTP.BROUILLON;
 }
@@ -134,6 +134,7 @@ async function resoudreCible(
   }
 
   const liensDuLabo = { include: { TrichineFTP: true } } as const;
+  // Une FTP annulée a libéré le pool vers une nouvelle fiche : seule une fiche partie y donne accès
   let poolId = objetId;
   let statut;
   if (objetType === TrichineAliasObjet.ECHANTILLON) {
@@ -148,7 +149,7 @@ async function resoudreCible(
   });
   if (!pool || pool.deleted_at) return introuvable;
   const entityId = pool.TrichinePoolFTPs.map(({ TrichineFTP: ftp }) => ftp).find(
-    (ftp) => ftpVisibleParLabo(ftp) && entityIds.includes(ftp.destinataire_entity_id)
+    (ftp) => isFtpPartie(ftp) && entityIds.includes(ftp.destinataire_entity_id)
   )?.destinataire_entity_id;
   if (!entityId) return introuvable;
   return {

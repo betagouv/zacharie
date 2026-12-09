@@ -162,16 +162,9 @@ export function corrigerResultatPool(
 
 export type LaboPoolDetail = LaboPool & {
   PoolParent: { reference_pool: string } | null;
+  // Le backend ne renvoie que les fiches du pool auxquelles le laboratoire a accès
   TrichinePoolFTPs: Array<{
-    TrichineFTP: TrichineFTP &
-      LaboExpediteur & {
-        DestinataireEntity: {
-          id: string;
-          is_lnr: boolean;
-          nom_d_usage: string | null;
-          raison_sociale: string | null;
-        };
-      };
+    TrichineFTP: LaboFTPLiee & { DestinataireEntity: { is_lnr: boolean } };
   }>;
 };
 

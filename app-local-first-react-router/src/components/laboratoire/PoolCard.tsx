@@ -68,7 +68,6 @@ export type ResultatMode = 'saisie' | 'correction';
 
 /** FTP par laquelle le laboratoire a transmis ce pool non négatif au LNR */
 export type PoolConfirmation = {
-  id: string;
   numero_fiche: string;
   statut_logistique: TrichineStatutLogistiqueFTP;
 };

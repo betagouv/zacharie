@@ -98,6 +98,8 @@ export default function LaboratoireFTP() {
 
   const envoyee = direction === 'envoyee';
   const aReceptionner = !envoyee && ftp.statut_logistique === TrichineStatutLogistiqueFTP.ENVOYEE;
+  // Les pools d'une fiche annulée sont repartis ailleurs : le backend ne renvoie plus leurs analyses
+  const annulee = ftp.statut_logistique === TrichineStatutLogistiqueFTP.ANNULEE;
   const photosLarve = ftp.Documents.filter((document) => document.type === 'PHOTOGRAPHIE_LARVE');
   const pools = ftp.TrichinePoolFTPs.map((link) => link.TrichinePool);
   const echantillons = pools.flatMap((pool) => pool.TrichineEchantillons);
@@ -136,7 +138,7 @@ export default function LaboratoireFTP() {
           <Badge severity={statutAnalyseBadgeSeverity(ftp.statut_analytique)}>
             {statutAnalyseLabels[ftp.statut_analytique]}
           </Badge>
-          {!envoyee && !aReceptionner && poolsSansResultat > 0 && (
+          {!envoyee && !aReceptionner && !annulee && poolsSansResultat > 0 && (
             <Badge severity="new">
               {poolsSansResultat} résultat{poolsSansResultat > 1 ? 's' : ''} à saisir
             </Badge>
@@ -308,33 +310,56 @@ export default function LaboratoireFTP() {
         </TrichineCard>
       )}
 
-      {pools.map((pool) => (
-        <PoolCard
-          key={pool.id}
-          pool={pool}
-          isLnr={isLnr}
-          confirmation={confirmationDuPool(pool.id)}
-          saisieActive={
-            !envoyee && !aReceptionner && ftp.statut_logistique !== TrichineStatutLogistiqueFTP.BROUILLON
-          }
-          onSaisirResultat={() => {
-            setResultatPool(pool);
-            setResultatMode('saisie');
-            resultatModal.open();
-          }}
-          onCorrigerResultat={() => {
-            setResultatPool(pool);
-            setResultatMode('correction');
-            resultatModal.open();
-          }}
-          onRetirerEchantillon={(echantillon) => {
-            setRetrait({ echantillon, referencePool: pool.reference_pool });
-            retraitModal.open();
-          }}
-          onDocumentDepose={refresh}
-          onAliasChange={refresh}
-        />
-      ))}
+      {annulee && (
+        <TrichineCard
+          titre="Transmission annulée par l’émetteur"
+          hint="Si le colis vous parvient malgré tout, ne l’analysez pas."
+        >
+          <TrichineFields
+            disposition="lignes"
+            fields={[
+              !!ftp.date_annulation && {
+                label: 'Annulée le',
+                value: dayjs(ftp.date_annulation).format('DD/MM/YYYY'),
+              },
+              !!ftp.raison_annulation && { label: 'Motif', value: ftp.raison_annulation },
+              {
+                label: pools.length > 1 ? 'Pools' : 'Pool',
+                value: pools.map((pool) => pool.reference_pool).join(', '),
+              },
+            ]}
+          />
+        </TrichineCard>
+      )}
+
+      {!annulee &&
+        pools.map((pool) => (
+          <PoolCard
+            key={pool.id}
+            pool={pool}
+            isLnr={isLnr}
+            confirmation={confirmationDuPool(pool.id)}
+            saisieActive={
+              !envoyee && !aReceptionner && ftp.statut_logistique !== TrichineStatutLogistiqueFTP.BROUILLON
+            }
+            onSaisirResultat={() => {
+              setResultatPool(pool);
+              setResultatMode('saisie');
+              resultatModal.open();
+            }}
+            onCorrigerResultat={() => {
+              setResultatPool(pool);
+              setResultatMode('correction');
+              resultatModal.open();
+            }}
+            onRetirerEchantillon={(echantillon) => {
+              setRetrait({ echantillon, referencePool: pool.reference_pool });
+              retraitModal.open();
+            }}
+            onDocumentDepose={refresh}
+            onAliasChange={refresh}
+          />
+        ))}
 
       <ResultatModalContent
         pool={resultatPool}
