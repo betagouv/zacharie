@@ -197,7 +197,8 @@ describe('CCG pré-enregistré modifiable par son admin seulement', () => {
         (r) =>
           r.owner_id === where.owner_id &&
           r.entity_id === where.entity_id &&
-          (!('status' in where) || r.status === where.status)
+          (!('status' in where) || r.status === where.status) &&
+          (!where.EntityRelatedWithUser?.ccg_status || where.EntityRelatedWithUser.ccg_status === ccgStatus)
       );
       return relation
         ? {
@@ -252,5 +253,18 @@ describe('CCG pré-enregistré modifiable par son admin seulement', () => {
 
     const lecture = await authed(request(app).get('/entite/ccg/ccg-pre-enregistre'));
     expect(lecture.body.data.canEdit).toBe(false);
+  });
+
+  test("un chasseur rattaché deux fois, comme membre et comme admin, voit le même droit à l'écran et à l'enregistrement", async () => {
+    relations.push(
+      { owner_id: 'user-1', entity_id: 'ccg-pre-enregistre', status: EntityRelationStatus.MEMBER },
+      { owner_id: 'user-1', entity_id: 'ccg-pre-enregistre', status: EntityRelationStatus.ADMIN }
+    );
+
+    const lecture = await authed(request(app).get('/entite/ccg/ccg-pre-enregistre'));
+    expect(lecture.body.data.canEdit).toBe(true);
+
+    const res = await authed(request(app).put('/entite/ccg/ccg-pre-enregistre')).send(body);
+    expect(res.status).toBe(200);
   });
 });
