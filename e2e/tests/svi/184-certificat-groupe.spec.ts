@@ -83,5 +83,9 @@ test('184 - Certificat de consigne groupé pour 2 carcasses de la fiche', async 
     'MM-001-002',
   ]);
   // MM-001-002 garde aussi son certificat de consigne individuel
-  expect((await certificatsDe(page, carcasse2)).filter((c) => !c.groupe).map((c) => c.type)).toEqual(['CC']);
+  await expect
+    .poll(async () => (await certificatsDe(page, carcasse2)).filter((c) => !c.groupe).map((c) => c.type), {
+      timeout: 15000,
+    })
+    .toEqual(['CC']);
 });

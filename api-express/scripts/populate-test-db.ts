@@ -43,7 +43,7 @@ export async function populateDb(role?: FeiOwnerRole) {
 
   // TRUNCATE ne déclenche pas les triggers d'historique (row-level) : les tables History restent vides
   await prisma.$executeRaw`TRUNCATE
-    "AdminAuditLog", "SecurityLog", "Log", "CarcasseIntermediaire", "Carcasse", "Fei",
+    "AdminAuditLog", "SecurityLog", "Log", "CarcasseCertificat", "CarcasseIntermediaire", "Carcasse", "Fei",
     "EntityAndUserRelations", "UserRelations", "ApiKeyLog", "ApiKeyApprovalByUserOrEntity", "ApiKey",
     "Password", "Entity", "User", "OfficialCfei",
     "FeiHistory", "CarcasseHistory", "CarcasseIntermediaireHistory", "UserHistory", "EntityHistory",
