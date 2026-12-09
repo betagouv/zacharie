@@ -118,6 +118,76 @@ describe('/admin/user-entity', () => {
     });
   });
 
+  describe('« peut transmettre à »', () => {
+    const transmitBody = { ...body, relation: EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY };
+    const ccg = { ...entity, id: 'ccg-1', nom_d_usage: 'CCG 1', type: EntityTypes.CCG };
+
+    beforeEach(() => {
+      vi.mocked(prisma.entityAndUserRelations.create).mockImplementation(
+        (args: any) => Promise.resolve({ id: 'rel-1', ...args.data }) as any
+      );
+      vi.mocked(prisma.entityAndUserRelations.update).mockImplementation(
+        (args: any) => Promise.resolve({ id: 'rel-1', relation: transmitBody.relation, ...args.data }) as any
+      );
+    });
+
+    test('POST vers un ETG : toujours MEMBER, même si un autre statut est envoyé', async () => {
+      vi.mocked(prisma.entityAndUserRelations.findFirst).mockResolvedValueOnce(null);
+
+      const res = await request(app)
+        .post('/user-entity')
+        .send({ ...transmitBody, status: EntityRelationStatus.ADMIN });
+
+      expect(res.status).toBe(200);
+      expect(vi.mocked(prisma.entityAndUserRelations.create).mock.calls[0][0].data).toMatchObject({
+        relation: EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY,
+        status: EntityRelationStatus.MEMBER,
+      });
+    });
+
+    test('POST vers un CCG : MEMBER par défaut, ADMIN si demandé (propriétaire)', async () => {
+      vi.mocked(prisma.entity.findUnique).mockResolvedValue(ccg as any);
+      vi.mocked(prisma.entityAndUserRelations.findFirst).mockResolvedValue(null);
+
+      await request(app)
+        .post('/user-entity')
+        .send({ ...transmitBody, entity_id: ccg.id });
+      await request(app)
+        .post('/user-entity')
+        .send({ ...transmitBody, entity_id: ccg.id, status: EntityRelationStatus.ADMIN });
+
+      const calls = vi.mocked(prisma.entityAndUserRelations.create).mock.calls;
+      expect(calls[0][0].data.status).toBe(EntityRelationStatus.MEMBER);
+      expect(calls[1][0].data.status).toBe(EntityRelationStatus.ADMIN);
+    });
+
+    test('PUT vers un ETG : le statut ne change pas', async () => {
+      vi.mocked(prisma.entityAndUserRelations.findFirst).mockResolvedValueOnce({ id: 'rel-1' } as any);
+
+      const res = await request(app)
+        .put('/user-entity')
+        .send({ ...transmitBody, status: EntityRelationStatus.ADMIN });
+
+      expect(res.status).toBe(200);
+      expect(prisma.entityAndUserRelations.update).toHaveBeenCalledWith({ where: { id: 'rel-1' }, data: {} });
+    });
+
+    test('PUT vers un CCG : nomme le propriétaire', async () => {
+      vi.mocked(prisma.entity.findUnique).mockResolvedValue(ccg as any);
+      vi.mocked(prisma.entityAndUserRelations.findFirst).mockResolvedValueOnce({ id: 'rel-1' } as any);
+
+      const res = await request(app)
+        .put('/user-entity')
+        .send({ ...transmitBody, entity_id: ccg.id, status: EntityRelationStatus.ADMIN });
+
+      expect(res.status).toBe(200);
+      expect(prisma.entityAndUserRelations.update).toHaveBeenCalledWith({
+        where: { id: 'rel-1' },
+        data: { status: EntityRelationStatus.ADMIN },
+      });
+    });
+  });
+
   test('DELETE: removes the relation and unlinks the target user in Brevo', async () => {
     vi.mocked(prisma.entityAndUserRelations.findFirst).mockResolvedValueOnce({
       id: 'rel-1',

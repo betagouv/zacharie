@@ -11,7 +11,7 @@ import {
   type Carcasse,
 } from '@prisma/client';
 import dayjs from 'dayjs';
-import { Input } from '@codegouvfr/react-dsfr/Input';
+import { Input } from '@app/components/Input';
 import { RadioButtons } from '@codegouvfr/react-dsfr/RadioButtons';
 import InputNotEditable from '@app/components/InputNotEditable';
 import { Alert } from '@codegouvfr/react-dsfr/Alert';
@@ -33,9 +33,10 @@ import { getEntityDisplay } from '@app/utils/get-entity-display';
 import Button from '@codegouvfr/react-dsfr/Button';
 import { createHistoryInput } from '@app/utils/create-history-entry';
 import { getCarcasseTransmission } from '@app/utils/get-carcasses-transmission';
-import { createModal, type ModalProps } from '@codegouvfr/react-dsfr/Modal';
+import { createModal, type ModalProps } from '@app/components/Modal';
 import PartenaireNouveau from '@app/components/PartenaireNouveau';
 import CCGNouveau from '@app/components/CCGNouveau';
+import InputDestinataire from '@app/components/InputDestinataire';
 import { useIsModalOpen } from '@codegouvfr/react-dsfr/Modal/useIsModalOpen';
 import { Checkbox } from '@codegouvfr/react-dsfr/Checkbox';
 import { Badge } from '@codegouvfr/react-dsfr/Badge';
@@ -123,7 +124,8 @@ function needTransportForType(type?: EntityTypes | null): boolean {
   if (
     type === EntityTypes.CONSOMMATEUR_FINAL ||
     type === EntityTypes.COMMERCE_DE_DETAIL ||
-    type === EntityTypes.REPAS_DE_CHASSE_OU_ASSOCIATIF
+    type === EntityTypes.REPAS_DE_CHASSE_OU_ASSOCIATIF ||
+    type === EntityTypes.CIRCUIT_COURT
   ) {
     return false;
   }
@@ -565,6 +567,8 @@ function CarcassesStep({
   );
 }
 
+const NB_DESTINATAIRES_AFFICHES = 3;
+
 // === Formulaire d'une vente / d'un don (contenu de la modale, en étapes) ===
 function DispatchGroupForm({
   group,
@@ -575,7 +579,8 @@ function DispatchGroupForm({
   steps,
   entities,
   prochainsDetenteursOptions,
-  canTransmitCarcassesToEntities,
+  destinatairesEnregistres,
+  destinataireDuPremierDetenteur,
   ccgsOptions,
   ccgsWorkingWith,
   allCarcassesRestantes,
@@ -598,7 +603,8 @@ function DispatchGroupForm({
   steps: string[];
   entities: Record<string, EntityWithUserRelation>;
   prochainsDetenteursOptions: Array<{ label: string | null; value: string }>;
-  canTransmitCarcassesToEntities: EntityWithUserRelation[];
+  destinatairesEnregistres: EntityWithUserRelation[];
+  destinataireDuPremierDetenteur: { label: string; value: string };
   ccgsOptions: Array<{ label: string | null; value: string; isLink?: boolean }>;
   ccgsWorkingWith: EntityWithUserRelation[];
   allCarcassesRestantes: Carcasse[];
@@ -615,6 +621,34 @@ function DispatchGroupForm({
 }) {
   const usageDomestique = isUsageDomestique(group);
   const prochainDetenteur = group.recipientEntityId ? entities[group.recipientEntityId] : null;
+  const recipientInputId = `${Prisma.CarcasseScalarFieldEnum.premier_detenteur_prochain_detenteur_id_cache}_${group.id}`;
+  // le nom tapé dans la recherche préremplit la raison sociale du destinataire à créer
+  const [nomPartenaireACreer, setNomPartenaireACreer] = useState('');
+
+  // On propose d'abord les destinataires enregistrés les plus récents et « Moi-même » ou « Repas de
+  // chasse » (seul choix proposé tant que le chasseur n'a enregistré aucun destinataire), la recherche
+  // restant accessible via « Envoyer à un autre destinataire ». Un destinataire déjà choisi hors de ces
+  // boutons (via la recherche) s'affiche dans la recherche.
+  const [showAllDestinataires, setShowAllDestinataires] = useState(
+    () =>
+      !!group.recipientEntityId &&
+      destinatairesEnregistres.findIndex((entity) => entity.id === group.recipientEntityId) >=
+        NB_DESTINATAIRES_AFFICHES
+  );
+  const [showSearch, setShowSearch] = useState(
+    () =>
+      !!group.recipientEntityId &&
+      group.recipientEntityId !== destinataireDuPremierDetenteur.value &&
+      !destinatairesEnregistres.some((entity) => entity.id === group.recipientEntityId)
+  );
+  // « Moi-même » ou « Repas de chasse » est toujours proposé, après les destinataires enregistrés
+  const destinatairesAffiches = [
+    ...(showAllDestinataires
+      ? destinatairesEnregistres
+      : destinatairesEnregistres.slice(0, NB_DESTINATAIRES_AFFICHES)
+    ).map((entity) => ({ id: entity.id, label: getEntityDisplay(entity, { withType: false }) })),
+    { id: destinataireDuPremierDetenteur.value, label: destinataireDuPremierDetenteur.label },
+  ];
 
   // Le raccourci de date affiche l'heure qu'il va renseigner, on la garde à jour tant que la modale est ouverte.
   const [now, setNow] = useState(() => dayjs().format('YYYY-MM-DDTHH:mm'));
@@ -640,6 +674,7 @@ function DispatchGroupForm({
             <div className="rounded border border-gray-300 p-3">
               <p className="mb-2 text-sm font-bold">Ajouter un destinataire</p>
               <PartenaireNouveau
+                defaultRaisonSociale={nomPartenaireACreer}
                 onFinish={(newEntity) => {
                   if (newEntity) {
                     onChange({ recipientEntityId: newEntity.id });
@@ -650,68 +685,75 @@ function DispatchGroupForm({
             </div>
           ) : (
             <div>
-              <SelectCustom
-                label="Prochain détenteur des carcasses"
-                hint={
-                  <>
-                    <span>
-                      Indiquez ici la personne ou la structure avec qui vous êtes en contact pour prendre en
-                      charge le gibier.
-                    </span>
-                    {!group.recipientEntityId && canEdit && (
-                      <div>
-                        {canTransmitCarcassesToEntities.map((entity) => {
-                          return (
-                            <button
-                              key={entity.id}
-                              type="button"
-                              className="mr-1 mb-1 rounded-full bg-[#E8EDFF] px-3 py-1 text-left text-sm text-[#000091]"
-                              onClick={(e) => {
-                                e.preventDefault();
-                                onChange({ recipientEntityId: entity.id });
-                              }}
-                            >
-                              {entity.nom_d_usage}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </>
-                }
-                options={prochainsDetenteursOptions}
-                placeholder="Cliquez ici pour sélectionner un établissement déjà connu par Zacharie"
-                noOptionsMessage={() =>
-                  'Aucun résultat, ajoutez-le en cliquant sur le bouton sous le sélecteur'
-                }
-                value={
-                  prochainsDetenteursOptions.find((option) => option.value === group.recipientEntityId) ??
-                  null
-                }
-                getOptionLabel={(f) => f.label!}
-                getOptionValue={(f) => f.value}
-                onChange={(f) => onChange({ recipientEntityId: f ? f.value : null })}
-                isClearable={!!group.recipientEntityId}
-                inputId={`${Prisma.CarcasseScalarFieldEnum.premier_detenteur_prochain_detenteur_id_cache}_${group.id}`}
-                classNamePrefix={`select-prochain-detenteur-${group.id}`}
-                required
-                isReadOnly={!canEdit}
-                name={`${Prisma.CarcasseScalarFieldEnum.premier_detenteur_prochain_detenteur_id_cache}_${group.id}`}
-              />
+              {!canEdit ? (
+                <InputNotEditable
+                  label="Prochain détenteur des carcasses"
+                  nativeInputProps={{
+                    id: recipientInputId,
+                    value:
+                      prochainsDetenteursOptions.find((option) => option.value === group.recipientEntityId)
+                        ?.label ?? '',
+                  }}
+                />
+              ) : showSearch ? (
+                <InputDestinataire
+                  label="Prochain détenteur des carcasses"
+                  hintText="Indiquez ici la personne ou la structure avec qui vous êtes en contact pour prendre en charge le gibier."
+                  inputId={recipientInputId}
+                  options={prochainsDetenteursOptions}
+                  value={group.recipientEntityId}
+                  onSelect={(recipientEntityId) => onChange({ recipientEntityId })}
+                  onCreate={(query) => {
+                    setNomPartenaireACreer(query);
+                    onCreatingPartenaireChange(true);
+                  }}
+                />
+              ) : (
+                <div className="flex w-full flex-col items-start gap-2">
+                  <RadioButtons
+                    className="mb-0 w-full"
+                    classes={richRadioClasses}
+                    legend="Prochain détenteur des carcasses"
+                    hintText={
+                      destinatairesEnregistres.length > 0
+                        ? 'Choisissez parmi vos destinataires habituels.'
+                        : undefined
+                    }
+                    options={destinatairesAffiches.map((destinataire) => ({
+                      label: destinataire.label,
+                      nativeInputProps: {
+                        checked: group.recipientEntityId === destinataire.id,
+                        onChange: () => onChange({ recipientEntityId: destinataire.id }),
+                      },
+                    }))}
+                  />
+                  {destinatairesEnregistres.length > NB_DESTINATAIRES_AFFICHES && (
+                    <button
+                      type="button"
+                      className="fr-link fr-text--sm"
+                      onClick={() => setShowAllDestinataires((showAll) => !showAll)}
+                    >
+                      {showAllDestinataires
+                        ? 'Afficher moins'
+                        : `Afficher tout (${destinatairesEnregistres.length})`}
+                    </button>
+                  )}
+                  <Button
+                    type="button"
+                    priority="secondary"
+                    iconId="fr-icon-add-line"
+                    className="mt-2"
+                    onClick={() => {
+                      onChange({ recipientEntityId: null });
+                      setShowSearch(true);
+                    }}
+                  >
+                    Envoyer à un autre destinataire
+                  </Button>
+                </div>
+              )}
               {errorFor('recipientEntityId') && (
                 <p className="fr-error-text mt-1">{errorFor('recipientEntityId')}</p>
-              )}
-              {canEdit && (
-                <p className="fr-hint-text mt-2">
-                  Vous ne trouvez pas votre destinataire ?{' '}
-                  <button
-                    type="button"
-                    className="fr-link text-xs!"
-                    onClick={() => onCreatingPartenaireChange(true)}
-                  >
-                    Ajoutez-le en cliquant ici
-                  </button>
-                </p>
               )}
             </div>
           )}
@@ -1003,12 +1045,16 @@ export default function DestinataireSelectPremierDetenteur({
   disabled,
   submitRef,
   hideSubmitButton,
+  onClotureChange,
 }: {
   className?: string;
   canEdit: boolean;
   disabled?: boolean;
   submitRef?: MutableRefObject<DestinatairePremierDetenteurHandle | null>;
   hideSubmitButton?: boolean;
+  // true quand les carcasses restent toutes chez le premier détenteur (usage domestique, repas de
+  // chasse) : la fiche est clôturée, pas transmise.
+  onClotureChange?: (cloture: boolean) => void;
 }) {
   const params = useParams();
   const navigate = useNavigate();
@@ -1016,7 +1062,8 @@ export default function DestinataireSelectPremierDetenteur({
   const updateCarcassesTransmission = useZustandStore((state) => state.updateCarcassesTransmission);
   const addLog = useZustandStore((state) => state.addLog);
   const feis = useZustandStore((state) => state.feis);
-  const entities = useZustandStore((state) => state.entities);
+  const storeEntities = useZustandStore((state) => state.entities);
+  const allStoreCarcasses = useZustandStore((state) => state.carcasses);
   const ccgsIds = useCcgIds();
   const etgsIds = useEtgIds();
   const collecteursProIds = useCollecteursProIds();
@@ -1038,6 +1085,25 @@ export default function DestinataireSelectPremierDetenteur({
   const [showErrors, setShowErrors] = useState(false);
 
   const fei = feis[params.fei_numero!];
+
+  // Quand le premier détenteur est une association, elle peut garder les carcasses pour un repas de
+  // chasse : c'est elle le destinataire, mais avec le rôle « repas de chasse ou associatif ».
+  // On présente donc l'association sous ce type dans tout le wizard (étapes, trichine, transmission).
+  const repasDeChasseEntityId = fei.premier_detenteur_entity_id;
+  const entities = useMemo(() => {
+    if (!repasDeChasseEntityId || !storeEntities[repasDeChasseEntityId]) return storeEntities;
+    const association = storeEntities[repasDeChasseEntityId];
+    return {
+      ...storeEntities,
+      [repasDeChasseEntityId]: {
+        ...association,
+        type: EntityTypes.REPAS_DE_CHASSE_OU_ASSOCIATIF,
+        nom_d_usage: `Repas de chasse – ${association.nom_d_usage}`,
+        // l'association utilise déjà Zacharie : pas d'alerte « pas prêt pour Zacharie »
+        zacharie_compatible: true,
+      },
+    };
+  }, [storeEntities, repasDeChasseEntityId]);
   const prefilledInfos = usePrefillPremierDétenteurInfos();
 
   const allCarcasses = useCarcassesForFei(params.fei_numero);
@@ -1054,7 +1120,12 @@ export default function DestinataireSelectPremierDetenteur({
     [carcassesRestantes]
   );
 
-  const ccgs = ccgsIds.map((id) => entities[id]);
+  // le store contient aussi les CCG vus sur des fiches (relation NONE) : le serveur refuse un dépôt
+  // dans un CCG que le chasseur n'a pas enregistré, sauf s'il est déjà le dépôt d'une carcasse de la fiche
+  const depotsDeLaFiche = new Set(allCarcasses.map((c) => c.premier_detenteur_depot_entity_id));
+  const ccgs = ccgsIds
+    .map((id) => entities[id])
+    .filter((entity) => entity.relation !== EntityRelationType.NONE || depotsDeLaFiche.has(entity.id));
   const etgs = etgsIds.map((id) => entities[id]);
   const collecteursPros = collecteursProIds.map((id) => entities[id]);
   // le store contient aussi les partenaires circuit court vus sur des fiches (relation NONE) :
@@ -1071,16 +1142,25 @@ export default function DestinataireSelectPremierDetenteur({
     ];
   }, [etgs, collecteursPros, circuitCourt]);
 
-  const canTransmitCarcassesToEntities = useMemo(() => {
-    return prochainsDetenteurs.filter(
-      (entity) => entity.relation === EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY
-    );
-  }, [prochainsDetenteurs]);
+  // Destinataires enregistrés par le chasseur, du plus récemment utilisé au plus ancien
+  // (d'après les carcasses présentes localement), puis ceux jamais utilisés.
+  const destinatairesEnregistres = useMemo(() => {
+    const derniereUtilisation: Record<string, number> = {};
+    for (const carcasse of Object.values(allStoreCarcasses)) {
+      const destinataireId = carcasse.premier_detenteur_prochain_detenteur_id_cache;
+      if (!destinataireId || carcasse.deleted_at) continue;
+      const date = dayjs(carcasse.created_at).valueOf();
+      if (date > (derniereUtilisation[destinataireId] ?? 0)) derniereUtilisation[destinataireId] = date;
+    }
+    return prochainsDetenteurs
+      .filter((entity) => entity.relation === EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY)
+      .sort((a, b) => (derniereUtilisation[b.id] ?? 0) - (derniereUtilisation[a.id] ?? 0));
+  }, [prochainsDetenteurs, allStoreCarcasses]);
 
   const ccgsOptions = useMemo(() => {
     return [
       ...ccgs.map((entity) => ({
-        label: getEntityDisplay(entity),
+        label: getEntityDisplay(entity, { withType: false }),
         value: entity.id,
       })),
       {
@@ -1095,18 +1175,30 @@ export default function DestinataireSelectPremierDetenteur({
     return ccgs.filter((entity) => entity.relation === EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY);
   }, [ccgs]);
 
+  // Toujours proposé : « moi-même » si le premier détenteur est le chasseur, « repas de chasse »
+  // si c'est son association.
+  const destinataireDuPremierDetenteur = useMemo(() => {
+    if (repasDeChasseEntityId) {
+      return {
+        label: entities[repasDeChasseEntityId]?.nom_d_usage ?? 'Repas de chasse',
+        value: repasDeChasseEntityId,
+      };
+    }
+    return {
+      label: `Moi-même — ${user.prenom} ${user.nom_de_famille}`,
+      value: USAGE_DOMESTIQUE_ID,
+    };
+  }, [repasDeChasseEntityId, entities, user.prenom, user.nom_de_famille]);
+
   const prochainsDetenteursOptions = useMemo(() => {
     return [
-      {
-        label: `Moi-même — ${user.prenom} ${user.nom_de_famille} (usage domestique privé)`,
-        value: USAGE_DOMESTIQUE_ID,
-      },
+      destinataireDuPremierDetenteur,
       ...prochainsDetenteurs.map((entity) => ({
-        label: getEntityDisplay(entity),
+        label: getEntityDisplay(entity, { withType: false }),
         value: entity.id,
       })),
     ];
-  }, [prochainsDetenteurs, user.prenom, user.nom_de_famille]);
+  }, [prochainsDetenteurs, destinataireDuPremierDetenteur]);
 
   // Ventes / dons déjà transmis. La transmission est portée par les carcasses, pas par un lot en base :
   // on les regroupe par destinataire + stockage + transport pour reconstituer les cartes en revenant
@@ -1197,11 +1289,16 @@ export default function DestinataireSelectPremierDetenteur({
   const openAddDispatchGroup = useCallback(() => {
     const isFirst = dispatchGroups.length === 0;
     const libresIds = getCarcassesLibresIds(null);
+    // on ne reprend le destinataire d'une fiche précédente que s'il fait partie des destinataires proposés
+    // (pas l'association propriétaire initiale par exemple)
+    const prefilledRecipientId = prefilledInfos?.premier_detenteur_prochain_detenteur_id_cache;
     const nextDraft: DispatchGroup = {
       id: `group-${Date.now()}`,
       recipientEntityId:
-        isFirst && prefilledInfos?.premier_detenteur_prochain_detenteur_id_cache
-          ? prefilledInfos.premier_detenteur_prochain_detenteur_id_cache
+        isFirst &&
+        prefilledRecipientId &&
+        prochainsDetenteurs.some((entity) => entity.id === prefilledRecipientId)
+          ? prefilledRecipientId
           : null,
       // On part de toutes les carcasses encore libres : le chasseur n'a qu'à retirer ce qui ne
       // part pas chez ce destinataire.
@@ -1228,7 +1325,7 @@ export default function DestinataireSelectPremierDetenteur({
     setShowModalErrors(false);
     setCurrentStep(1);
     dispatchModal.open();
-  }, [dispatchGroups.length, prefilledInfos, getCarcassesLibresIds]);
+  }, [dispatchGroups.length, prefilledInfos, prochainsDetenteurs, getCarcassesLibresIds]);
 
   // L'état initial des lots est figé au montage. Une carcasse créée après coup rejoint donc le lot
   // par défaut, sinon elle reste en arrière : la fiche part sans elle et elle devient orpheline,
@@ -1438,7 +1535,8 @@ export default function DestinataireSelectPremierDetenteur({
         type === EntityTypes.COMMERCE_DE_DETAIL ||
         type === EntityTypes.REPAS_DE_CHASSE_OU_ASSOCIATIF ||
         type === EntityTypes.CANTINE_OU_RESTAURATION_COLLECTIVE ||
-        type === EntityTypes.ASSOCIATION_CARITATIVE
+        type === EntityTypes.ASSOCIATION_CARITATIVE ||
+        type === EntityTypes.CIRCUIT_COURT
       ) {
         return {
           title: 'Rappel : test trichine obligatoire',
@@ -1521,12 +1619,23 @@ export default function DestinataireSelectPremierDetenteur({
     [allCarcasses, assignedCarcasseIds]
   );
 
+  const cloture =
+    dispatchGroups.length > 0 &&
+    dispatchGroups.every(
+      (group) => isUsageDomestique(group) || group.recipientEntityId === repasDeChasseEntityId
+    );
+  useEffect(() => {
+    onClotureChange?.(cloture);
+    return () => onClotureChange?.(false);
+  }, [cloture, onClotureChange]);
+
   const submitLabel = useMemo(() => {
+    if (cloture) return 'Clôturer la fiche';
     if (carcassesDejaEnvoyees.length === 0 && totalCarcassesToSend === allCarcasses.length) {
       return 'Transmettre la fiche';
     }
     return `Transmettre ${formatCarcasseLotCount(carcassesToSend)} sur ${formatCarcasseLotCount(allCarcasses)}`;
-  }, [carcassesDejaEnvoyees.length, totalCarcassesToSend, allCarcasses, carcassesToSend]);
+  }, [cloture, carcassesDejaEnvoyees.length, totalCarcassesToSend, allCarcasses, carcassesToSend]);
 
   const notActivated = !user.activated;
 
@@ -1576,7 +1685,12 @@ export default function DestinataireSelectPremierDetenteur({
         // le membre de l'association qui transmet devient le détenteur courant
         current_owner_user_id: user.id,
         current_owner_user_name_cache: `${user.prenom} ${user.nom_de_famille}`,
+        // le destinataire est une entité : on efface le premier détenteur posé comme next_owner_user_id
+        // à la désignation, sinon la fiche reste « À compléter » chez lui
+        next_owner_user_id: null,
+        next_owner_user_name_cache: null,
         next_owner_entity_id: group.recipientEntityId,
+        next_owner_entity_name_cache: entities[group.recipientEntityId]?.nom_d_usage ?? null,
         next_owner_role: entities[group.recipientEntityId]?.type as FeiOwnerRole,
         premier_detenteur_prochain_detenteur_role_cache: entities[group.recipientEntityId]
           ?.type as FeiOwnerRole,
@@ -1866,7 +1980,8 @@ export default function DestinataireSelectPremierDetenteur({
             steps={steps}
             entities={entities}
             prochainsDetenteursOptions={prochainsDetenteursOptions}
-            canTransmitCarcassesToEntities={canTransmitCarcassesToEntities}
+            destinatairesEnregistres={destinatairesEnregistres}
+            destinataireDuPremierDetenteur={destinataireDuPremierDetenteur}
             ccgsOptions={ccgsOptions}
             ccgsWorkingWith={ccgsWorkingWith}
             allCarcassesRestantes={carcassesRestantes}

@@ -10,18 +10,30 @@ import type {
 import prisma from '~/prisma';
 import { EntityRelationType, Prisma, UserRoles } from '@prisma/client';
 import { RequestWithUser } from '~/types/request';
-import type { EntityWithUserRelation } from '~/types/entity';
+import { entityFicheSelect, type EntityWithUserRelation } from '~/types/entity';
 import z from 'zod';
 import { capture } from '~/third-parties/sentry';
 import { userFeiSelect } from '~/types/user';
-import { getCarcasseAccessWhere } from '~/utils/carcasse-access';
+import {
+  findScopeCarcassesPage,
+  getCarcasseAccessWhere,
+  getCarcasseScopeBranches,
+  getCcgScopeBranches,
+} from '~/utils/carcasse-access';
+import { getUserAdminCcgIds, getUserCarcasseEntityIds } from '~/utils/user-entities';
+import { getCcgIntermediaires, getCcgOnlyCarcasseIds, redactCarcasseForCcg } from '~/utils/ccg-read-only';
 import { FORCE_FULL_RELOAD_AFTER } from '~/utils/force-full-reload';
 
 const zodQuerySchema = z.object({
-  page: z.string(),
+  // pagination par curseur : updated_at (ms) et id de la dernière carcasse reçue, absents en première page
+  cursorUpdatedAt: z.string().regex(/^\d+$/).optional(),
+  cursorId: z.string().min(1).optional(),
+  // envoyé seulement par un bundle antérieur à la pagination par curseur
+  page: z.string().optional(),
   after: z.string(),
-  limit: z.string(),
+  limit: z.coerce.number().int().min(1).max(10000),
   withDeleted: z.string(),
+  reloadVersion: z.string().optional(),
 });
 
 router.get(
@@ -46,19 +58,40 @@ router.get(
       res.status(400).send({ ok: false, data: null, error: 'Invalid query parameters' });
       return;
     }
-    const { page, after, limit, withDeleted } = queryResult.data;
+    const { cursorUpdatedAt, cursorId, page, after, limit, withDeleted, reloadVersion } = queryResult.data;
 
-    const parsedPage = parseInt(page, 10);
-    const parsedLimit = parseInt(limit, 10);
-    const includeDeleted = withDeleted === 'true';
+    // Un bundle resté sur la pagination par page recevrait la première page en boucle : on la lui sert
+    // seulement si elle tient en une page (cf plus bas), et on refuse toujours la suite.
+    if (page !== undefined && page !== '0') {
+      res.status(400).send({ ok: false, data: null, error: 'Pagination par page abandonnée' });
+      return;
+    }
+    const cursorDate = cursorUpdatedAt ? new Date(Number(cursorUpdatedAt)) : undefined;
     const requestedAfterDate = Number(after) ? new Date(Number(after)) : undefined;
-    // dernier pull antérieur à une correction de données : on renvoie tout le périmètre
-    const fullReload = !!requestedAfterDate && requestedAfterDate < FORCE_FULL_RELOAD_AFTER;
+    if (
+      (cursorDate === undefined) !== (cursorId === undefined) ||
+      (cursorDate && isNaN(cursorDate.getTime())) ||
+      (requestedAfterDate && isNaN(requestedAfterDate.getTime()))
+    ) {
+      res.status(400).send({ ok: false, data: null, error: 'Invalid query parameters' });
+      return;
+    }
+    const isFirstPage = !cursorDate;
+    const includeDeleted = withDeleted === 'true';
+    // dernier pull antérieur à une correction de données, ou rechargement demandé pour cet utilisateur
+    // depuis le dernier pull de l'appareil : on renvoie tout le périmètre
+    const fullReload =
+      (!!requestedAfterDate && requestedAfterDate < FORCE_FULL_RELOAD_AFTER) ||
+      (reloadVersion !== undefined && Number(reloadVersion) < req.user.carcasses_reload_version);
     const afterDate = fullReload ? undefined : requestedAfterDate;
 
-    // Base query conditions : périmètre d'accès role-aware (partagé avec /refusees/:fei_numero).
-    const accessWhere = await getCarcasseAccessWhere(req.user);
-    if (!accessWhere) {
+    // Périmètre d'accès role-aware, le même que getCarcasseAccessWhere (partagé avec /refusees/:fei_numero).
+    const userEntityIds = await getUserCarcasseEntityIds(req.user.id);
+    // fédération (FNC, FRC, FDC sans être chasseur) : aucune fiche à elle, seulement celles de ses CCG
+    const isFederation = req.user.roles.includes(UserRoles.FEDERATION);
+    const canOwnCcg = isFederation || req.user.roles.includes(UserRoles.CHASSEUR);
+    const scopeBranches = isFederation ? [] : getCarcasseScopeBranches(req.user, userEntityIds);
+    if (!scopeBranches) {
       capture(`User role not supported: ${req.user.roles.join(', ')}`, { user: req.user });
       res.status(403).send({
         ok: false,
@@ -67,39 +100,48 @@ router.get(
       });
       return;
     }
-    const where: Prisma.CarcasseWhereInput = { ...accessWhere };
 
-    if (!includeDeleted) {
-      where.deleted_at = null;
+    const ccgIds = canOwnCcg ? await getUserAdminCcgIds(req.user.id) : [];
+
+    // Page suivante : strictement après la dernière carcasse reçue, dans l'ordre (updated_at, id)
+    // décroissant (cf e2e/load/README.md).
+    const { carcasses: pageCarcasses, hasMore } = await findScopeCarcassesPage({
+      branches: [...scopeBranches, ...getCcgScopeBranches(ccgIds)],
+      includeDeleted,
+      afterDate,
+      cursor: cursorDate && cursorId ? { updatedAt: cursorDate, id: cursorId } : undefined,
+      limit,
+    });
+
+    // Ancien bundle dont le pull dépasse une page : il ne peut pas lire la suite. On refuse avant de
+    // charger fiches, intermédiaires et utilisateurs, pour ne pas les renvoyer à chaque synchro.
+    if (page !== undefined && hasMore) {
+      res.status(400).send({ ok: false, data: null, error: "Mise à jour de l'application requise" });
+      return;
     }
 
-    if (afterDate) {
-      where.updated_at = { gte: afterDate };
-    }
-
-    // Execute count and findMany in parallel
-    const [total, carcasses] = await Promise.all([
-      prisma.carcasse.count({ where }),
-      prisma.carcasse.findMany({
-        where,
-        orderBy: { updated_at: 'desc' },
-        skip: parsedPage * parsedLimit,
-        take: parsedLimit,
-      }),
-    ]);
+    const lastPageCarcasse = pageCarcasses.at(-1);
+    const nextCursor = lastPageCarcasse
+      ? {
+          updatedAt: String(new Date(lastPageCarcasse.updated_at).getTime()),
+          id: lastPageCarcasse.zacharie_carcasse_id,
+        }
+      : null;
+    // hors du périmètre du rôle, une carcasse de CCG est servie sans son statut, en lecture seule
+    const ccgOnlyIds = await getCcgOnlyCarcasseIds(req.user, userEntityIds, ccgIds, pageCarcasses);
+    const carcasses = pageCarcasses.filter((carcasse) => !ccgOnlyIds.has(carcasse.zacharie_carcasse_id));
+    const ccgCarcasses = pageCarcasses.filter((carcasse) => ccgOnlyIds.has(carcasse.zacharie_carcasse_id));
 
     const feiNumeros = new Set<string>();
     const carcassesIds = new Set<string>();
     const userIds = new Set<string>();
     const entityIds = new Set<string>();
 
+    // Seulement les utilisateurs que le serveur a contrôlés : les colonnes current/next/prev_owner_user_id
+    // viennent du client sans contrôle, elles exposeraient les coordonnées de n'importe quel utilisateur.
     for (const carcasse of carcasses) {
       if (carcasse.examinateur_initial_user_id) userIds.add(carcasse.examinateur_initial_user_id);
       if (carcasse.premier_detenteur_user_id) userIds.add(carcasse.premier_detenteur_user_id);
-      if (carcasse.current_owner_user_id) userIds.add(carcasse.current_owner_user_id);
-      if (carcasse.next_owner_user_id) userIds.add(carcasse.next_owner_user_id);
-      if (carcasse.prev_owner_user_id) userIds.add(carcasse.prev_owner_user_id);
-      if (carcasse.svi_user_id) userIds.add(carcasse.svi_user_id);
       if (carcasse.created_by_user_id) userIds.add(carcasse.created_by_user_id);
       if (carcasse.premier_detenteur_entity_id) entityIds.add(carcasse.premier_detenteur_entity_id);
       if (carcasse.premier_detenteur_depot_entity_id)
@@ -120,25 +162,86 @@ router.get(
     // Modif requests are loaded BY carcasse (not embedded): the client keys its full-history map by
     // zacharie_carcasse_id. Every modif mutation bumps its carcasse's updated_at, so the carcasses in
     // this delta carry the full set of modif requests that changed.
-    const [users, feis, carcassesIntermediaires, carcasseModifRequests] = await Promise.all([
-      prisma.user.findMany({ where: { id: { in: [...userIds].filter(Boolean) } }, select: userFeiSelect }),
-      prisma.fei.findMany({ where: { numero: { in: [...feiNumeros].filter(Boolean) } } }),
-      prisma.carcasseIntermediaire.findMany({
-        where: { zacharie_carcasse_id: { in: [...carcassesIds].filter(Boolean) } },
-      }),
-      prisma.carcasseModificationRequest.findMany({
-        where: { zacharie_carcasse_id: { in: [...carcassesIds].filter(Boolean) } },
-      }),
-    ]);
+    // Le périmètre se lit sur les carcasses : une fiche sans carcasse n'y entre pas. Ses rattachés
+    // directs la reçoivent quand même (une seule fois, en première page), sinon elle disparaît de
+    // leur appareil après une déconnexion.
+    const emptyFeisWhere: Prisma.FeiWhereInput = {
+      Carcasses: { none: {} },
+      OR: [{ created_by_user_id: req.user.id }, { examinateur_initial_user_id: req.user.id }],
+    };
+    if (!includeDeleted) emptyFeisWhere.deleted_at = null;
+    if (afterDate) emptyFeisWhere.updated_at = { gte: afterDate };
+
+    const ccgFeiNumeros = new Set(ccgCarcasses.map((carcasse) => carcasse.fei_numero));
+    const [feisWithCarcasses, emptyFeis, allCarcassesIntermediaires, carcasseModifRequests, ccgFeis] =
+      await Promise.all([
+        prisma.fei.findMany({ where: { numero: { in: [...feiNumeros].filter(Boolean) } } }),
+        isFirstPage ? prisma.fei.findMany({ where: emptyFeisWhere }) : [],
+        prisma.carcasseIntermediaire.findMany({
+          where: {
+            zacharie_carcasse_id: { in: [...carcassesIds, ...ccgOnlyIds].filter(Boolean) },
+          },
+        }),
+        prisma.carcasseModificationRequest.findMany({
+          where: { zacharie_carcasse_id: { in: [...carcassesIds].filter(Boolean) } },
+        }),
+        ccgFeiNumeros.size ? prisma.fei.findMany({ where: { numero: { in: [...ccgFeiNumeros] } } }) : [],
+      ]);
+    const feiNumerosServies = new Set([...feisWithCarcasses, ...emptyFeis].map((fei) => fei.numero));
+    const feis = [
+      ...feisWithCarcasses,
+      ...emptyFeis,
+      ...ccgFeis.filter((fei) => !feiNumerosServies.has(fei.numero)),
+    ];
+    const carcassesIntermediaires = allCarcassesIntermediaires.filter(
+      (intermediaire) => !ccgOnlyIds.has(intermediaire.zacharie_carcasse_id)
+    );
+
+    const ccgIntermediairesByCarcasseId: Record<string, typeof allCarcassesIntermediaires> = {};
+    for (const intermediaire of allCarcassesIntermediaires) {
+      if (!ccgOnlyIds.has(intermediaire.zacharie_carcasse_id)) continue;
+      (ccgIntermediairesByCarcasseId[intermediaire.zacharie_carcasse_id] ??= []).push(intermediaire);
+    }
+    const ccgCarcassesIntermediaires: typeof allCarcassesIntermediaires = [];
+    for (const carcasse of ccgCarcasses) {
+      ccgCarcassesIntermediaires.push(
+        ...getCcgIntermediaires(
+          carcasse,
+          ccgIntermediairesByCarcasseId[carcasse.zacharie_carcasse_id] ?? [],
+          ccgIds
+        )
+      );
+      if (carcasse.examinateur_initial_user_id) userIds.add(carcasse.examinateur_initial_user_id);
+      if (carcasse.premier_detenteur_user_id) userIds.add(carcasse.premier_detenteur_user_id);
+      if (carcasse.created_by_user_id) userIds.add(carcasse.created_by_user_id);
+      if (carcasse.premier_detenteur_entity_id) entityIds.add(carcasse.premier_detenteur_entity_id);
+      if (carcasse.premier_detenteur_depot_entity_id)
+        entityIds.add(carcasse.premier_detenteur_depot_entity_id);
+      if (carcasse.premier_detenteur_prochain_detenteur_id_cache)
+        entityIds.add(carcasse.premier_detenteur_prochain_detenteur_id_cache);
+    }
+    for (const intermediaire of ccgCarcassesIntermediaires) {
+      if (intermediaire.deleted_at) continue;
+      userIds.add(intermediaire.intermediaire_user_id);
+      entityIds.add(intermediaire.intermediaire_entity_id);
+      if (intermediaire.intermediaire_depot_entity_id)
+        entityIds.add(intermediaire.intermediaire_depot_entity_id);
+    }
 
     for (const intermediaire of carcassesIntermediaires) {
+      // affiché dans le parcours de la fiche et le motif de refus : qui, au sein de l'entité, a pris en charge
+      userIds.add(intermediaire.intermediaire_user_id);
       entityIds.add(intermediaire.intermediaire_entity_id!);
       if (intermediaire.intermediaire_depot_entity_id) {
         entityIds.add(intermediaire.intermediaire_depot_entity_id);
       }
     }
+    const users = await prisma.user.findMany({
+      where: { id: { in: [...userIds].filter(Boolean) } },
+      select: userFeiSelect,
+    });
     const entities = await prisma.entity
-      .findMany({ where: { id: { in: [...entityIds].filter(Boolean) } } })
+      .findMany({ where: { id: { in: [...entityIds].filter(Boolean) } }, select: entityFicheSelect })
       .then((entitiesFromFeis) =>
         entitiesFromFeis.map(
           (entity): EntityWithUserRelation => ({
@@ -152,23 +255,53 @@ router.get(
     res.status(200).json({
       ok: true,
       data: {
-        carcasses,
+        carcasses: [...carcasses, ...ccgCarcasses.map(redactCarcasseForCcg)],
         feis,
         users,
         entities,
-        carcassesIntermediaires,
+        carcassesIntermediaires: [...carcassesIntermediaires, ...ccgCarcassesIntermediaires],
         carcasseModifRequests,
-        hasMore: carcasses.length === parsedLimit,
-        total,
+        ccgEntityIds: ccgIds,
+        ccgCarcasseIds: [...ccgOnlyIds],
+        nextCursor,
+        hasMore,
         fullReload,
+        reloadVersion: req.user.carcasses_reload_version,
       },
       error: '',
     });
   })
 );
 
+// Une carcasse refusée ou manquante en amont sort du périmètre de synchro des détenteurs suivants.
+const REFUSEE_OU_MANQUANTE: Prisma.CarcasseWhereInput = {
+  OR: [
+    { intermediaire_carcasse_refus_intermediaire_id: { not: null } },
+    { intermediaire_carcasse_manquante: true },
+  ],
+};
+
+// Ids des carcasses données qui sont dans le périmètre. On ne filtre jamais avec `NOT: accessWhere` :
+// accessWhere compare des colonnes nullables, et en SQL `NOT (col = x OR ...)` vaut NULL (donc exclut
+// la ligne) dès qu'une colonne est NULL. On relit le périmètre positivement puis on fait la différence.
+async function getIdsInAccess(
+  carcasses: Array<{ zacharie_carcasse_id: string }>,
+  accessWhere: Prisma.CarcasseWhereInput
+): Promise<Set<string>> {
+  if (!carcasses.length) return new Set();
+  const inScope = await prisma.carcasse.findMany({
+    where: {
+      AND: [{ zacharie_carcasse_id: { in: carcasses.map((c) => c.zacharie_carcasse_id) } }, accessWhere],
+    },
+    select: { zacharie_carcasse_id: true },
+  });
+  return new Set(inScope.map((c) => c.zacharie_carcasse_id));
+}
+
 // Nombre de carcasses non supprimées du périmètre de synchro (même périmètre que GET /, sans filtre
 // updated_at). Le client le compare à son store local pour remonter les écarts à Sentry.
+// On renvoie aussi les carcasses refusées hors périmètre que GET /refusees/:fei_numero peut ajouter au
+// store (mêmes règles : fiches et groupes de dispatch du périmètre) : le client les exclut de son compte.
 router.get(
   '/count',
   passport.authenticate('user', { session: false }),
@@ -180,14 +313,66 @@ router.get(
       return;
     }
 
-    const accessWhere = await getCarcasseAccessWhere(req.user);
+    const userEntityIds = await getUserCarcasseEntityIds(req.user.id);
+    const accessWhere = await getCarcasseAccessWhere(req.user, userEntityIds);
     if (!accessWhere) {
       res.status(403).send({ ok: false, data: null, error: "Vous n'avez pas les permissions." });
       return;
     }
 
     const count = await prisma.carcasse.count({ where: { ...accessWhere, deleted_at: null } });
-    res.status(200).send({ ok: true, data: { count }, error: '' });
+
+    const groupesDuPerimetre = await prisma.carcasse.findMany({
+      where: accessWhere,
+      select: { fei_numero: true, premier_detenteur_prochain_detenteur_id_cache: true },
+      distinct: ['fei_numero', 'premier_detenteur_prochain_detenteur_id_cache'],
+    });
+    const groupeKey = (c: {
+      fei_numero: string;
+      premier_detenteur_prochain_detenteur_id_cache: string | null;
+    }) => JSON.stringify([c.fei_numero, c.premier_detenteur_prochain_detenteur_id_cache]);
+    const groupes = new Set(groupesDuPerimetre.map(groupeKey));
+    const refuseesDesFiches = groupesDuPerimetre.length
+      ? await prisma.carcasse.findMany({
+          where: {
+            fei_numero: { in: [...new Set(groupesDuPerimetre.map((c) => c.fei_numero))] },
+            ...REFUSEE_OU_MANQUANTE,
+          },
+          select: {
+            zacharie_carcasse_id: true,
+            fei_numero: true,
+            premier_detenteur_prochain_detenteur_id_cache: true,
+          },
+        })
+      : [];
+    const refuseesDesGroupes = refuseesDesFiches.filter((c) => groupes.has(groupeKey(c)));
+    const refuseesDansPerimetre = await getIdsInAccess(refuseesDesGroupes, accessWhere);
+    const refuseesHorsPerimetreIds = refuseesDesGroupes
+      .map((c) => c.zacharie_carcasse_id)
+      .filter((id) => !refuseesDansPerimetre.has(id));
+
+    // carcasses des CCG dont le chasseur est propriétaire, hors de son périmètre (lecture seule)
+    const ccgIds = req.user.roles.includes(UserRoles.CHASSEUR) ? await getUserAdminCcgIds(req.user.id) : [];
+    const refuseesIds = new Set(refuseesHorsPerimetreIds);
+    const ccgCarcasses = ccgIds.length
+      ? await prisma.carcasse.findMany({
+          where: {
+            deleted_at: null,
+            OR: [
+              { premier_detenteur_depot_entity_id: { in: ccgIds } },
+              { CarcasseIntermediaire: { some: { intermediaire_depot_entity_id: { in: ccgIds } } } },
+            ],
+          },
+          select: { zacharie_carcasse_id: true },
+        })
+      : [];
+    // même définition que GET / : carcasses des CCG, moins celles du périmètre du rôle
+    const ccgOnlyIds = await getCcgOnlyCarcasseIds(req.user, userEntityIds, ccgIds, ccgCarcasses);
+    const ccgCount = [...ccgOnlyIds].filter((id) => !refuseesIds.has(id)).length;
+
+    res
+      .status(200)
+      .send({ ok: true, data: { count: count + ccgCount, refuseesHorsPerimetreIds }, error: '' });
   })
 );
 
@@ -236,10 +421,9 @@ router.get(
     // moment du refus. Strictement pas les autres carcasses hors périmètre de la fiche : celles
     // parties chez un autre destinataire ne sont pas dans mon champ de contrôle, et si elles
     // entraient dans le store elles pollueraient les vues transverses (recherche, transmissions).
-    const carcasses = await prisma.carcasse.findMany({
+    const carcassesDesGroupes = await prisma.carcasse.findMany({
       where: {
         fei_numero: feiNumero,
-        NOT: accessWhere,
         AND: [
           {
             OR: [
@@ -249,15 +433,12 @@ router.get(
                 : []),
             ],
           },
-          {
-            OR: [
-              { intermediaire_carcasse_refus_intermediaire_id: { not: null } },
-              { intermediaire_carcasse_manquante: true },
-            ],
-          },
+          REFUSEE_OU_MANQUANTE,
         ],
       },
     });
+    const carcassesDansPerimetre = await getIdsInAccess(carcassesDesGroupes, accessWhere);
+    const carcasses = carcassesDesGroupes.filter((c) => !carcassesDansPerimetre.has(c.zacharie_carcasse_id));
 
     const carcasseIds = carcasses.map((c) => c.zacharie_carcasse_id);
     const carcassesIntermediaires = carcasseIds.length
@@ -281,7 +462,10 @@ router.get(
       if (i.intermediaire_depot_entity_id) entityIds.add(i.intermediaire_depot_entity_id);
     }
     const entities = (
-      await prisma.entity.findMany({ where: { id: { in: [...entityIds].filter(Boolean) } } })
+      await prisma.entity.findMany({
+        where: { id: { in: [...entityIds].filter(Boolean) } },
+        select: entityFicheSelect,
+      })
     ).map(
       (entity): EntityWithUserRelation => ({
         ...entity,

@@ -7,6 +7,14 @@ dayjs.locale('fr');
 import { resetDb } from '../../scripts/reset-db';
 import { connectWith } from '../../utils/connect-with';
 import { dateApprobationDuJour } from '../../utils/date-approbation';
+import {
+  openVenteDon,
+  allerAEtape,
+  choisirStockage,
+  choisirTransport,
+  enregistrerVenteDon,
+  selectDestinataire,
+} from '../../utils/vente-don';
 
 test.use({
   viewport: { width: 350, height: 667 },
@@ -19,19 +27,10 @@ test.beforeAll(async () => {
   await resetDb('EXAMINATEUR_INITIAL');
 });
 
-// PR #399 — `nextIsMe` branch of examinateur-select-next.tsx.
-//
-// FIXME: marked `.fixme` because the PR removed the argument from the only call site:
-//   `handleSubmitFromSelect(nextOwnerUser?.id)` → `handleSubmitFromSelect()`
-// so `nextOwnerUserId` is always `undefined` and `nextIsMe = (undefined === user.id)` is
-// always false. The `nextIsMe` branch is now unreachable; picking yourself falls through
-// to the external branch instead. Restore the arg at the call site (and adjust the carcasse
-// transmission to clear next_owner_user_id on self-handoff) before un-fixme-ing this test.
-//
-// Expected behavior once fixed: the user picks themselves as PD; after Transmettre, the form
-// transitions inline to the PD dispatch view (ETG 1 pill visible) — no "Votre fiche a été
-// transmise" page. Distinct from spec #08 which already covers `nextIsMyAssociation`.
-test.fixme('Examinateur picks themselves as PD — inline transition to dispatch view', async ({ page }) => {
+// `nextIsMe` branch of examinateur-select-next.tsx: the user picks themselves as PD; after
+// Transmettre, the form transitions inline to the PD dispatch view — no
+// "Votre fiche a été transmise" page. Distinct from spec #08 which covers `nextIsMyAssociation`.
+test('Examinateur picks themselves as PD — inline transition to dispatch view', async ({ page }) => {
   // `examinateur@example.fr` (Marie Martin) is a CHASSEUR with CFEI formation. The API
   // unconditionally unshifts the current user into `detenteursInitiaux` for chasseurs, so
   // her own pill ("Marie Martin") appears in the destinataire selector.
@@ -71,30 +70,23 @@ test.fixme('Examinateur picks themselves as PD — inline transition to dispatch
 
   await page.getByRole('button', { name: 'Transmettre', exact: true }).click();
 
-  // Self-handoff: the form transitions INLINE to the dispatch view. ETG 1 pill appears
-  // because the user can now pick a recipient — this only renders when the carcasse-level
-  // current_owner_role is PREMIER_DETENTEUR (the dispatch destinataire selector reads from carcasses).
-  const etg1Pill = page.getByRole('button', { name: /ETG 1/i });
-  await expect(etg1Pill).toBeVisible({ timeout: 15000 });
-
-  // No "Votre fiche a été transmise" page on self-handoff.
+  // Self-handoff: the form transitions INLINE to the PD « vente / don » view — no
+  // "Votre fiche a été transmise" page.
+  await expect(page.getByRole('heading', { name: 'Destinataires' })).toBeVisible({ timeout: 15000 });
   await expect(page.getByText(/Votre fiche a été transmise/i).first()).toBeHidden();
 
   // Complete the dispatch to confirm the full PD flow works post-self-handoff.
-  await etg1Pill.scrollIntoViewIfNeeded();
-  await etg1Pill.click();
+  await openVenteDon(page);
+  await selectDestinataire(page, 'ETG 1 - 75000 Paris');
 
-  const pasDeStockage = page.getByText('Pas de stockage').first();
-  await pasDeStockage.scrollIntoViewIfNeeded();
-  await pasDeStockage.click();
-
-  const jeTransporte = page.getByText('Je transporte les carcasses moi').first();
-  await jeTransporte.scrollIntoViewIfNeeded();
-  await jeTransporte.click();
+  await allerAEtape(page, 'Stockage');
+  await choisirStockage(page, 'aucun');
+  await allerAEtape(page, 'Transport');
+  await choisirTransport(page, 'moi');
+  await enregistrerVenteDon(page);
 
   const transmettre = page.getByRole('button', { name: 'Transmettre', exact: true });
   await transmettre.scrollIntoViewIfNeeded();
   await transmettre.click();
-
-  await expect(page.getByText(/Votre fiche a été transmise à ETG 1/i)).toBeVisible({ timeout: 10000 });
+  await expect(page.getByText(/ETG 1 a été notifié/i)).toBeVisible({ timeout: 10000 });
 });

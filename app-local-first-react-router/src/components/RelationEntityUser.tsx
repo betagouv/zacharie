@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@codegouvfr/react-dsfr/Button';
 import { EntityRelationType, EntityRelationStatus, EntityTypes, User, Prisma } from '@prisma/client';
 import type { EntityWithUserRelations } from '@api/src/types/entity';
-import { createModal } from '@codegouvfr/react-dsfr/Modal';
+import { createModal } from '@app/components/Modal';
 import { useIsModalOpen } from '@codegouvfr/react-dsfr/Modal/useIsModalOpen';
 import API from '@app/services/api';
 import { Link, useSearchParams } from 'react-router';
@@ -59,21 +59,16 @@ export default function RelationEntityUser({
   //     relation.owner_id === user.id &&
   //     relation.relation === EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY,
   // );
+  // CCG : relation CAN_TRANSMIT_CARCASSES_TO_ENTITY ; associations, ETG… : CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY
+  const myRelationType = relationType ?? EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY;
   const canHandleCarcassesForEntity = entity.EntityRelationsWithUsers?.find(
-    (relation) =>
-      relation.owner_id === user.id &&
-      relation.relation === EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY
+    (relation) => relation.owner_id === user.id && relation.relation === myRelationType
   );
   const relationsToApprove = entity.EntityRelationsWithUsers?.filter(
-    (relation) =>
-      relation.status === EntityRelationStatus.REQUESTED &&
-      relation.relation === EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY
+    (relation) => relation.status === EntityRelationStatus.REQUESTED && relation.relation === myRelationType
   );
 
-  const isAdminOfEntity = !canHandleCarcassesForEntity
-    ? false
-    : canHandleCarcassesForEntity.status === EntityRelationStatus.ADMIN &&
-      canHandleCarcassesForEntity.relation === EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY;
+  const isAdminOfEntity = canHandleCarcassesForEntity?.status === EntityRelationStatus.ADMIN;
 
   // la quitter supprime l'association de Zacharie (cf. DELETE /user-entity)
   const isSoleUserOfAssociation =
@@ -190,7 +185,8 @@ export default function RelationEntityUser({
             )}
           </div>
         )}
-        {myRelationIsPending &&
+        {/* un compte pas encore activé par l'équipe Zacharie est aussi en attente, même admin de l'entité */}
+        {(myRelationIsPending || (canHandleCarcassesForEntity && !user.activated)) &&
           !canApproveRelation &&
           relationType === EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY && (
             <p className="flex-1 self-center italic md:flex-none">En attente de validation</p>
@@ -199,6 +195,7 @@ export default function RelationEntityUser({
           <div className="flex min-w-40 flex-1 flex-col justify-center md:flex-none md:basis-3xs">
             <RelationStatusSelector
               entity={entity}
+              relationType={myRelationType}
               relation={canHandleCarcassesForEntity}
               user={user}
               onChange={onChange}
@@ -251,6 +248,7 @@ export default function RelationEntityUser({
           {isOpen && (
             <RelationEntityUsersList
               entity={entity}
+              relationType={myRelationType}
               refreshKey={refreshKey}
               user={user}
               onChange={onChange}
@@ -283,11 +281,13 @@ const relationStatusOptions: Array<{
 function RelationStatusSelector({
   entity,
   relation,
+  relationType,
   user,
   onChange,
   userEntityPath,
 }: {
   entity: EntityWithUserRelations;
+  relationType: EntityRelationType;
   user: User;
   relation?: EntityWithUserRelations['EntityRelationsWithUsers'][number];
   onChange?: () => void;
@@ -310,7 +310,7 @@ function RelationStatusSelector({
           body: {
             [Prisma.EntityAndUserRelationsScalarFieldEnum.owner_id]: user.id,
             [Prisma.EntityAndUserRelationsScalarFieldEnum.entity_id]: entity.id,
-            relation: EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY,
+            relation: relationType,
             status: newStatus,
           },
         }).then((res) => {

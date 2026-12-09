@@ -16,6 +16,7 @@ import LandingProsPage from './routes/landing-pros';
 import LandingDemarchesPage from './routes/landing-demarches';
 import MentionsLegales from './routes/mentions-legales';
 import ModalitesDutilisation from './routes/modalites-d-utilisation';
+import ConditionsDUtilisationApi from './routes/conditions-d-utilisation-api';
 import PolitiqueDeConfidentialite from './routes/politique-de-confidentialite';
 import Accessibility from './routes/accessibility';
 import Stats from './routes/stats';
@@ -118,6 +119,10 @@ function App() {
             element={<ModalitesDutilisation />}
           />
           <Route
+            path="conditions-d-utilisation-api"
+            element={<ConditionsDUtilisationApi />}
+          />
+          <Route
             path="stats"
             element={<Stats />}
           />
@@ -174,7 +179,7 @@ function App() {
             element={<NouvelleFiche />}
           />
           <Route
-            path="tableau-de-bord"
+            path="tableau-de-bord/*"
             element={<TableauDeBordRedirect />}
           />
           {/* liens déjà envoyés par email avant la correction de fei-url */}

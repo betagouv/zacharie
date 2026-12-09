@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import dayjs from 'dayjs';
 import { CarcasseType, EntityRelationType, FeiOwnerRole, Prisma, UserRoles } from '@prisma/client';
-import { Input } from '@codegouvfr/react-dsfr/Input';
+import { Input } from '@app/components/Input';
 import { Checkbox } from '@codegouvfr/react-dsfr/Checkbox';
 import { Button } from '@codegouvfr/react-dsfr/Button';
 import Alert from '@codegouvfr/react-dsfr/Alert';
@@ -29,6 +29,7 @@ import { track } from '@app/services/matomo';
 import type { MatomoName } from '@app/services/matomo-events';
 import { CompteEnAttenteValidationAlert } from '@app/components/CompteEnAttenteValidation';
 import { useGetTransmissionsForFei } from '@app/utils/get-transmissions-sorted';
+import { isAnomalieGrave } from '@app/utils/anomalies-referentiel';
 import {
   isCarcasseDejaEnvoyee,
   isCarcassePriseEnChargeEnAval,
@@ -126,19 +127,28 @@ function FEIChasseurLoaded() {
   const [showBloc1Errors, setShowBloc1Errors] = useState(false);
   const [showBloc2Errors, setShowBloc2Errors] = useState(false);
   const destinataireRef = useRef<DestinatairePremierDetenteurHandle | null>(null);
+  const [cloture, setCloture] = useState(false);
 
-  const [carcassesNotReady, atLeastOneCarcasseWithAnomalie] = useMemo(() => {
+  const [carcassesNotReady, atLeastOneCarcasseWithAnomalie, atLeastOneAnomalieGrave] = useMemo(() => {
     const notReady = [];
     let _atLeastOneCarcasseWithAnomalie = false;
+    let _atLeastOneAnomalieGrave = false;
     for (const carcasse of carcasses.filter((c) => c !== null)) {
       if (!carcasse.examinateur_signed_at || !carcasse.espece) {
         notReady.push(carcasse);
       }
-      if (carcasse.examinateur_anomalies_abats?.length || carcasse.examinateur_anomalies_carcasse?.length) {
+      const anomalies = [
+        ...(carcasse.examinateur_anomalies_carcasse ?? []),
+        ...(carcasse.examinateur_anomalies_abats ?? []),
+      ];
+      if (anomalies.length) {
         _atLeastOneCarcasseWithAnomalie = true;
       }
+      if (anomalies.some(isAnomalieGrave)) {
+        _atLeastOneAnomalieGrave = true;
+      }
     }
-    return [notReady, _atLeastOneCarcasseWithAnomalie];
+    return [notReady, _atLeastOneCarcasseWithAnomalie, _atLeastOneAnomalieGrave];
   }, [carcasses]);
 
   const onlyPetitGibier = useMemo(() => {
@@ -335,9 +345,15 @@ function FEIChasseurLoaded() {
         label += '.';
       }
       return label;
+    }
+    label += ' que les carcasses en peau examinées ce jour présentent au moins une anomalie';
+    // Une anomalie grave interdit la commercialisation : la décision revient au premier détenteur.
+    if (atLeastOneAnomalieGrave) {
+      label += ', renseignée sur cette fiche.';
+    } else if (!fei.consommateur_final_usage_domestique) {
+      label += '. Toutefois, elles peuvent être mises sur le marché.';
     } else {
-      label +=
-        ' que les carcasses en peau examinées ce jour présentent au moins une anomalie. Toutefois, elles peuvent être mises sur le marché.';
+      label += '.';
     }
     return label;
   }, [
@@ -345,6 +361,7 @@ function FEIChasseurLoaded() {
     examinateurInitialUser?.nom_de_famille,
     examinateurInitialUser?.prenom,
     atLeastOneCarcasseWithAnomalie,
+    atLeastOneAnomalieGrave,
     fei.consommateur_final_usage_domestique,
     user.id,
     fei.examinateur_initial_user_id,
@@ -833,6 +850,7 @@ function FEIChasseurLoaded() {
                   <DestinataireSelectPremierDetenteur
                     canEdit={canEditAsPremierDetenteur}
                     submitRef={destinataireRef}
+                    onClotureChange={setCloture}
                     hideSubmitButton={canEdit}
                   />
                 </div>
@@ -859,14 +877,14 @@ function FEIChasseurLoaded() {
                   {canEdit && !fei.consommateur_final_usage_domestique && (
                     <div className="flex w-full justify-end">
                       <Button
-                        iconId="fr-icon-send-plane-line"
+                        iconId={cloture ? 'fr-icon-check-line' : 'fr-icon-send-plane-line'}
                         disabled={submitIsDisabled}
                         onClick={(e) => {
                           e.preventDefault();
                           handleTransmettre();
                         }}
                       >
-                        Transmettre
+                        {cloture ? 'Clôturer' : 'Transmettre'}
                       </Button>
                     </div>
                   )}

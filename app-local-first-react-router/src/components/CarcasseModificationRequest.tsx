@@ -7,7 +7,7 @@ import {
 } from '@prisma/client';
 import { v4 as uuidv4 } from 'uuid';
 import { Button } from '@codegouvfr/react-dsfr/Button';
-import { Input } from '@codegouvfr/react-dsfr/Input';
+import { Input } from '@app/components/Input';
 import { Alert } from '@codegouvfr/react-dsfr/Alert';
 import dayjs from 'dayjs';
 import useZustandStore from '@app/zustand/store';
@@ -16,7 +16,7 @@ import useUser from '@app/zustand/user';
 import { getPendingModifRequest } from '@app/utils/modif-requests';
 
 // Une carcasse déjà inspectée par le SVI n'est plus modifiable par une demande : un certificat a pu
-// être émis dessus. Même règle que côté serveur (isCarcasseFrozenBySvi).
+// être émis dessus. Même règle que côté serveur (`api-express/src/utils/is-carcasse-frozen-by-svi.ts`).
 function isFrozenBySvi(carcasse: Carcasse) {
   return !!(
     carcasse.svi_ipm1_signed_at ||
@@ -125,7 +125,7 @@ export function PendingModificationBanner({ carcasse }: { carcasse: Carcasse }) 
 // Pas de modal imbriquée : DSFR ne supporte pas modal dans modal (le contenu du
 // parent disparaît à la fermeture du modal enfant) ; on étale donc le
 // formulaire dans le même conteneur que le bouton.
-// Masqué si une demande est déjà en cours sur la carcasse.
+// Masqué si une demande est déjà en cours sur la carcasse, ou si le SVI l'a inspectée.
 // ----------------------------------------------------------------------------
 export function RequestBraceletRenameButton({
   carcasse,
@@ -193,7 +193,7 @@ export function RequestBraceletRenameButton({
     onSubmitted?.();
   };
 
-  if (pending) {
+  if (pending || isFrozenBySvi(carcasse)) {
     return null;
   }
 
@@ -234,6 +234,10 @@ export function RequestBraceletRenameButton({
           <p className="mt-3 text-sm opacity-80">
             La correction est appliquée immédiatement. L'examinateur initial en est informé et peut la
             contester, mais la carcasse continue son parcours normalement.
+          </p>
+          <p className="mt-2 text-sm font-semibold">
+            En corrigeant ce numéro, vous attestez l'avoir relu sur la carcasse. Vous êtes responsable de
+            cette correction ; l'examinateur initial reste responsable de son examen initial.
           </p>
           <div className="mt-4 flex gap-2">
             <Button

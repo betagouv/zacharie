@@ -33,12 +33,36 @@ import {
   sendEmail,
   updateOrCreateBrevoCompany,
 } from '~/third-parties/brevo';
-import { EntitiesById, entityAdminInclude } from '~/types/entity';
+import {
+  EntitiesById,
+  entityAdminInclude,
+  entityFicheSelect,
+  entityMembersRelationsSelect,
+  pickEntityFiche,
+  type EntityWithUserRelations,
+} from '~/types/entity';
 import { sanitize } from '~/utils/sanitize';
 import { z } from 'zod';
 import createUserId from '~/utils/createUserId';
 import { inviteUser } from '~/utils/invite-user';
-import { createDestinataire, destinataireSchema } from '~/utils/create-destinataire';
+import {
+  chasseurDestinataireSchema,
+  chasseurDestinataireToInput,
+  createDestinataire,
+} from '~/utils/create-destinataire';
+import {
+  hasReachedMaxAssociationsDeChasse,
+  MAX_ASSOCIATIONS_DE_CHASSE_ERROR,
+} from '~/utils/associations-de-chasse-limit';
+
+// les types circuit court dont le nom est aussi un rôle utilisateur
+const CIRCUIT_COURT_ENTITY_TYPES = [
+  EntityTypes.COMMERCE_DE_DETAIL,
+  EntityTypes.CANTINE_OU_RESTAURATION_COLLECTIVE,
+  EntityTypes.ASSOCIATION_CARITATIVE,
+  EntityTypes.REPAS_DE_CHASSE_OU_ASSOCIATIF,
+  EntityTypes.CIRCUIT_COURT,
+] as const;
 
 router.get(
   '/working-for',
@@ -51,18 +75,38 @@ router.get(
     ) => {
       const user = req.user!;
 
+      // les CCG et les particuliers (consommateurs finaux) ne sont jamais listés ;
+      // un type circuit court n'est listé que pour un compte activé de ce type, qui cherche son entreprise
+      const hiddenTypes: Array<EntityTypes> = [
+        EntityTypes.CCG,
+        EntityTypes.CONSOMMATEUR_FINAL,
+        ...CIRCUIT_COURT_ENTITY_TYPES.filter((type) => !(user.activated && user.roles.includes(type))),
+      ];
+
       const allEntities = await prisma.entity
         .findMany({
           where: {
             deleted_at: null,
-            type: { not: EntityTypes.CCG },
+            type: { notIn: hiddenTypes },
             ...(user.isZacharieAdmin ? {} : { for_testing: false }),
+          },
+          // seulement ce qu'affichent les listes « Cherchez un(e) autre … » : ni adresse, ni SIRET, ni responsable
+          select: {
+            id: true,
+            type: true,
+            nom_d_usage: true,
+            code_postal: true,
+            ville: true,
           },
           orderBy: {
             nom_d_usage: 'asc',
           },
         })
-        .then((entities) => entities.map((entity) => ({ ...entity, EntityRelationsWithUsers: [] as any })));
+        .then((entities) =>
+          entities.map(
+            (entity) => ({ ...entity, EntityRelationsWithUsers: [] }) as unknown as EntityWithUserRelations
+          )
+        );
 
       // Entités dont j'ai le droit (relation validée) → relations complètes, PII des membres autorisée
       const authorizedEntities = await prisma.entity.findMany({
@@ -77,11 +121,18 @@ router.get(
             },
           },
         },
-        include: {
+        select: {
+          ...entityFicheSelect,
           EntityRelationsWithUsers: {
-            ...entityAdminInclude.EntityRelationsWithUsers,
+            select: entityMembersRelationsSelect,
+            // seulement les membres (et demandes d'accès) : un chasseur qui a seulement enregistré
+            // l'entité comme destinataire (CAN_TRANSMIT) n'en fait pas partie.
             // les admins Zacharie rattachés à une entité (support, tests) n'apparaissent pas parmi ses membres
-            where: { OR: [{ owner_id: user.id }, { UserRelatedWithEntity: { isZacharieAdmin: false } }] },
+            where: {
+              relation: EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY,
+              deleted_at: null,
+              OR: [{ owner_id: user.id }, { UserRelatedWithEntity: { isZacharieAdmin: false } }],
+            },
           },
         },
         orderBy: {
@@ -102,7 +153,9 @@ router.get(
             },
           },
         },
-        include: {
+        // demande pas encore acceptée : l'entité telle qu'affichée sur une fiche, sans son responsable
+        select: {
+          ...entityFicheSelect,
           EntityRelationsWithUsers: {
             where: { owner_id: user.id },
             select: {
@@ -113,13 +166,16 @@ router.get(
               entity_id: true,
             },
           },
-        } as unknown as typeof entityAdminInclude,
+        },
         orderBy: {
           nom_d_usage: 'asc',
         },
       });
 
-      const entitiesUserCanHandleOnBehalf = [...authorizedEntities, ...pendingEntities];
+      const entitiesUserCanHandleOnBehalf = [
+        ...authorizedEntities,
+        ...pendingEntities,
+      ] as unknown as Array<EntityWithUserRelations>;
 
       const allEntitiesByTypeAndId = sortEntitiesByTypeAndId(allEntities);
       const userEntitiesByTypeAndId = sortEntitiesRelationsByTypeAndId(entitiesUserCanHandleOnBehalf);
@@ -143,6 +199,7 @@ const PARTENAIRE_TYPES = [
   EntityTypes.ASSOCIATION_CARITATIVE,
   EntityTypes.REPAS_DE_CHASSE_OU_ASSOCIATIF,
   EntityTypes.CONSOMMATEUR_FINAL,
+  EntityTypes.CIRCUIT_COURT,
 ];
 
 router.get(
@@ -280,8 +337,13 @@ router.post(
       res.status(200).send({
         ok: true,
         error: '',
-        data: { createdEntity: existingEntity, createdEntityRelation: relation },
+        data: { createdEntity: pickEntityFiche(existingEntity), createdEntityRelation: relation },
       });
+      return;
+    }
+
+    if (await hasReachedMaxAssociationsDeChasse(user.id)) {
+      res.status(409).send({ ok: false, error: MAX_ASSOCIATIONS_DE_CHASSE_ERROR, data: null });
       return;
     }
 
@@ -308,7 +370,11 @@ router.post(
 
     await linkBrevoCompanyToContact(createdEntity, user);
 
-    res.status(200).send({ ok: true, error: '', data: { createdEntity, createdEntityRelation } });
+    res.status(200).send({
+      ok: true,
+      error: '',
+      data: { createdEntity: pickEntityFiche(createdEntity), createdEntityRelation },
+    });
   })
 );
 
@@ -325,7 +391,7 @@ router.post(
         return next(new Error('Seulement un chasseur peut ajouter un destinataire'));
       }
 
-      const result = destinataireSchema.safeParse(req.body);
+      const result = chasseurDestinataireSchema.safeParse(req.body);
       if (!result.success) {
         const champs = result.error.issues.map((issue) => issue.path.join('.')).join(', ');
         res.status(400).send({
@@ -336,7 +402,7 @@ router.post(
         return;
       }
 
-      const body = result.data;
+      const body = chasseurDestinataireToInput(result.data);
       const created = await createDestinataire(body, user);
 
       if (created.existingEntity) {
@@ -352,7 +418,9 @@ router.post(
         };
         let relation = await prisma.entityAndUserRelations.findFirst({ where: relationWhere });
         if (!relation) {
-          relation = await prisma.entityAndUserRelations.create({ data: relationWhere });
+          relation = await prisma.entityAndUserRelations.create({
+            data: { ...relationWhere, status: EntityRelationStatus.MEMBER },
+          });
           const existingAdmins = await prisma.entityAndUserRelations.findMany({
             where: {
               entity_id: existingEntity.id,
@@ -373,7 +441,9 @@ router.post(
             ].join('\n\n'),
           });
         }
-        res.status(200).send({ ok: true, error: '', data: { entity: existingEntity, relation } });
+        res
+          .status(200)
+          .send({ ok: true, error: '', data: { entity: pickEntityFiche(existingEntity), relation } });
         return;
       }
 
@@ -389,16 +459,23 @@ router.post(
         data: {
           owner_id: user.id,
           relation: EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY,
+          status: EntityRelationStatus.MEMBER,
           entity_id: created.entity.id,
         },
       });
 
-      res
-        .status(200)
-        .send({ ok: true, error: '', data: { entity: created.entity, relation: createdEntityRelation } });
+      res.status(200).send({
+        ok: true,
+        error: '',
+        data: { entity: pickEntityFiche(created.entity), relation: createdEntityRelation },
+      });
     }
   )
 );
+
+function ccgNumeroDejaUtiliseMessage(numeroDdecpp: string) {
+  return `Le numéro d'identification ${numeroDdecpp} est déjà utilisé par une autre chambre froide. Vérifiez le numéro ou contactez-nous à contact@zacharie.beta.gouv.fr.`;
+}
 
 const ccgSchema = z.object({
   nom_d_usage: z.string(),
@@ -416,8 +493,9 @@ router.post(
   passport.authenticate('user', { session: false, failWithError: true }),
   catchErrors(async (req: RequestWithUser, res: express.Response, next: express.NextFunction) => {
     const user = req.user!;
-    if (!user.roles.includes(UserRoles.CHASSEUR)) {
-      const error = new Error('Seulement un chasseur peut créer un CCG');
+    // une fédération pré-enregistre un CCG pour en voir les fiches (tableau de bord CCG)
+    if (!user.roles.includes(UserRoles.CHASSEUR) && !user.roles.includes(UserRoles.FEDERATION)) {
+      const error = new Error('Seulement un chasseur ou une fédération peut créer un CCG');
       res.status(400);
       return next(error);
     }
@@ -429,6 +507,42 @@ router.post(
       return next(error);
     }
     const body = result.data;
+    const numeroDdecpp = sanitize(body[Prisma.EntityScalarFieldEnum.numero_ddecpp]) || null;
+
+    // numero_ddecpp est unique : si le CCG existe déjà, on y rattache le chasseur au lieu d'en créer un
+    const existingEntity = numeroDdecpp
+      ? await prisma.entity.findUnique({ where: { numero_ddecpp: numeroDdecpp } })
+      : null;
+    if (existingEntity) {
+      if (existingEntity.deleted_at || existingEntity.type !== EntityTypes.CCG) {
+        res.status(409);
+        return next(new Error(ccgNumeroDejaUtiliseMessage(numeroDdecpp!)));
+      }
+      const existingRelation = await prisma.entityAndUserRelations.findFirst({
+        where: {
+          owner_id: user.id,
+          entity_id: existingEntity.id,
+          relation: EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY,
+          deleted_at: null,
+        },
+      });
+      const createdEntityRelation =
+        existingRelation ??
+        (await prisma.entityAndUserRelations.create({
+          data: {
+            owner_id: user.id,
+            relation: EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY,
+            status: EntityRelationStatus.MEMBER,
+            entity_id: existingEntity.id,
+          },
+        }));
+      res.status(200).send({
+        ok: true,
+        error: '',
+        data: { createdEntity: pickEntityFiche(existingEntity), createdEntityRelation },
+      });
+      return;
+    }
 
     const data: Prisma.EntityUncheckedCreateInput = {
       raison_sociale: sanitize(body[Prisma.EntityScalarFieldEnum.nom_d_usage]),
@@ -440,7 +554,7 @@ router.post(
       code_postal: sanitize(body[Prisma.EntityScalarFieldEnum.code_postal]),
       ville: sanitize(body[Prisma.EntityScalarFieldEnum.ville]),
       siret: sanitize(body[Prisma.EntityScalarFieldEnum.siret]) || null,
-      numero_ddecpp: sanitize(body[Prisma.EntityScalarFieldEnum.numero_ddecpp]) || null,
+      numero_ddecpp: numeroDdecpp,
       zacharie_compatible: true,
     };
 
@@ -452,7 +566,8 @@ router.post(
       data: {
         owner_id: user.id,
         relation: EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY,
-        status: EntityRelationStatus.ADMIN,
+        // l'équipe Zacharie nomme les admins du CCG (accès aux fiches qui y transitent)
+        status: EntityRelationStatus.MEMBER,
         entity_id: createdEntity.id,
       },
     });
@@ -463,7 +578,11 @@ router.post(
       text: `Un nouveau CCG a été pré-enregistré dans Zacharie\u00A0: ${createdEntity.nom_d_usage}`,
     });
 
-    res.status(200).send({ ok: true, error: '', data: { createdEntity, createdEntityRelation } });
+    res.status(200).send({
+      ok: true,
+      error: '',
+      data: { createdEntity: pickEntityFiche(createdEntity), createdEntityRelation },
+    });
   })
 );
 
@@ -496,7 +615,7 @@ router.get(
 
     res.status(200).send({
       ok: true,
-      data: { entity: relation.EntityRelatedWithUser },
+      data: { entity: pickEntityFiche(relation.EntityRelatedWithUser) },
       error: '',
     });
   })
@@ -537,6 +656,15 @@ router.put(
       return next(error);
     }
     const body = result.data;
+    const numeroDdecpp = sanitize(body[Prisma.EntityScalarFieldEnum.numero_ddecpp]) || null;
+
+    if (numeroDdecpp) {
+      const existingEntity = await prisma.entity.findUnique({ where: { numero_ddecpp: numeroDdecpp } });
+      if (existingEntity && existingEntity.id !== entityId) {
+        res.status(409);
+        return next(new Error(ccgNumeroDejaUtiliseMessage(numeroDdecpp)));
+      }
+    }
 
     const updatedEntity = await prisma.entity.update({
       where: { id: entityId },
@@ -548,11 +676,11 @@ router.put(
         code_postal: sanitize(body[Prisma.EntityScalarFieldEnum.code_postal]),
         ville: sanitize(body[Prisma.EntityScalarFieldEnum.ville]),
         siret: sanitize(body[Prisma.EntityScalarFieldEnum.siret]) || null,
-        numero_ddecpp: sanitize(body[Prisma.EntityScalarFieldEnum.numero_ddecpp]) || null,
+        numero_ddecpp: numeroDdecpp,
       },
     });
 
-    res.status(200).send({ ok: true, error: '', data: { entity: updatedEntity } });
+    res.status(200).send({ ok: true, error: '', data: { entity: pickEntityFiche(updatedEntity) } });
   })
 );
 
@@ -605,7 +733,7 @@ router.post(
         },
       });
 
-      res.status(200).send({ ok: true, error: '', data: { entity: updatedEntity } });
+      res.status(200).send({ ok: true, error: '', data: { entity: pickEntityFiche(updatedEntity) } });
     }
   )
 );

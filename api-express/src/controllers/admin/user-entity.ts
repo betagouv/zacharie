@@ -7,6 +7,8 @@ import type { RequestWithUser } from '~/types/request';
 import type { UserEntityResponse } from '~/types/responses';
 import { linkBrevoCompanyToContact, unlinkBrevoCompanyToContact } from '~/third-parties/brevo';
 import { getEntity, userEntitySchema } from '~/controllers/user-entity';
+import { requestCarcassesReload } from '~/utils/carcasses-reload';
+import { relationStatusIsEditable } from '~/utils/user-entities';
 
 const router: express.Router = express.Router();
 
@@ -66,7 +68,8 @@ router.post(
       return;
     }
 
-    if (body.status) nextEntityRelation.status = body.status;
+    if (body.status && relationStatusIsEditable(relationType, entity.type))
+      nextEntityRelation.status = body.status;
 
     // rattachement direct : le premier utilisateur de l'entité en devient l'admin
     if (
@@ -84,7 +87,14 @@ router.post(
       if (!entityHasUsers) nextEntityRelation.status = EntityRelationStatus.ADMIN;
     }
 
+    // « peut transmettre à » : membre par défaut ; pour un CCG, l'équipe nomme ensuite l'admin avec le
+    // sélecteur de statut
+    if (relationType === EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY && !nextEntityRelation.status) {
+      nextEntityRelation.status = EntityRelationStatus.MEMBER;
+    }
+
     const relation = await prisma.entityAndUserRelations.create({ data: nextEntityRelation });
+    await requestCarcassesReload(relation.owner_id);
 
     if (relation.relation === EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY) {
       await linkBrevoCompanyToContact(entity, owner);
@@ -115,8 +125,9 @@ router.put(
 
     const relation = await prisma.entityAndUserRelations.update({
       where: { id: existingEntityRelation.id },
-      data: body.status ? { status: body.status } : {},
+      data: body.status && relationStatusIsEditable(relationType, entity.type) ? { status: body.status } : {},
     });
+    await requestCarcassesReload(relation.owner_id);
 
     if (relation.relation === EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY) {
       await linkBrevoCompanyToContact(entity, owner);
@@ -139,6 +150,7 @@ router.delete(
 
     if (existingEntityRelation) {
       await prisma.entityAndUserRelations.delete({ where: { id: existingEntityRelation.id } });
+      await requestCarcassesReload(existingEntityRelation.owner_id);
       if (existingEntityRelation.relation === EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY) {
         await unlinkBrevoCompanyToContact(entity, owner);
       }

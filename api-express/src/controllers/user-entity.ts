@@ -4,8 +4,9 @@ import { catchErrors } from '~/middlewares/errors';
 import type { RequestWithUser } from '~/types/request';
 const router: express.Router = express.Router();
 import prisma from '~/prisma';
-import { linkBrevoCompanyToContact, unlinkBrevoCompanyToContact } from '~/third-parties/brevo';
+import { linkBrevoCompanyToContact, sendEmail, unlinkBrevoCompanyToContact } from '~/third-parties/brevo';
 import type { UserEntityResponse } from '~/types/responses';
+import { pickEntityFiche } from '~/types/entity';
 import {
   EntityRelationType,
   EntityTypes,
@@ -18,6 +19,12 @@ import {
 import sendNotificationToUser from '~/service/notifications';
 import { FEDERATION_ENTITY_TYPES } from '~/utils/federation-stats';
 import { z } from 'zod';
+import { requestCarcassesReload } from '~/utils/carcasses-reload';
+import { relationStatusIsEditable } from '~/utils/user-entities';
+import {
+  hasReachedMaxAssociationsDeChasse,
+  MAX_ASSOCIATIONS_DE_CHASSE_ERROR,
+} from '~/utils/associations-de-chasse-limit';
 
 export const userEntitySchema = z.object({
   owner_id: z.string(),
@@ -76,12 +83,19 @@ async function checkIfUserIsAdmin(body: z.infer<typeof userEntitySchema>, user: 
   if (!body.owner_id) {
     return false;
   }
+  // propriétaire d'un CCG : il voit les utilisateurs et les fiches du CCG, mais seule l'équipe Zacharie
+  // gère les rattachements et les statuts (routes /admin/user-entity)
+  if (entity.type === EntityTypes.CCG) {
+    return false;
+  }
 
   const isCurrentUserAdminOfEntity = await prisma.entityAndUserRelations.findFirst({
     where: {
       owner_id: user.id,
       entity_id: entity.id,
+      relation: EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY,
       status: EntityRelationStatus.ADMIN,
+      deleted_at: null,
     },
   });
   if (isCurrentUserAdminOfEntity) {
@@ -194,6 +208,20 @@ router.post(
         return;
       }
 
+      // un chasseur ne fait que déposer ses carcasses dans un CCG : seule l'équipe Zacharie
+      // rattache les utilisateurs qui traitent les fiches au nom du CCG (routes /admin/user-entity)
+      if (
+        entity.type === EntityTypes.CCG &&
+        body.relation === EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY
+      ) {
+        res.status(403).send({
+          ok: false,
+          data: { relation: null, entity: null },
+          error: 'Unauthorized',
+        });
+        return;
+      }
+
       const nextEntityRelation: Prisma.EntityAndUserRelationsUncheckedCreateInput = {
         owner_id: body.owner_id,
         entity_id: entity.id,
@@ -214,15 +242,31 @@ router.post(
         return;
       }
 
+      if (
+        entity.type === EntityTypes.PREMIER_DETENTEUR &&
+        body.relation === EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY &&
+        (await hasReachedMaxAssociationsDeChasse(body.owner_id))
+      ) {
+        res.status(409).send({
+          ok: false,
+          data: { relation: null, entity: null },
+          error: MAX_ASSOCIATIONS_DE_CHASSE_ERROR,
+        });
+        return;
+      }
+
       if (body.hasOwnProperty(Prisma.EntityAndUserRelationsScalarFieldEnum.status)) {
         if (isAdmin) {
           nextEntityRelation.status = body.status;
         }
       }
 
-      // rattachement direct par un admin : le premier utilisateur de l'entité en devient l'admin
+      // le premier utilisateur de l'entité en devient l'admin : rattachement direct par un admin,
+      // ou chasseur qui rejoint une association de chasse sans membre (ex. importée par l'équipe Zacharie)
+      const joinsAssociationDeChasse =
+        entity.type === EntityTypes.PREMIER_DETENTEUR && !nextEntityRelation.status;
       if (
-        nextEntityRelation.status === EntityRelationStatus.MEMBER &&
+        (nextEntityRelation.status === EntityRelationStatus.MEMBER || joinsAssociationDeChasse) &&
         body.relation === EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY
       ) {
         const entityHasUsers = await prisma.entityAndUserRelations.findFirst({
@@ -236,12 +280,31 @@ router.post(
         if (!entityHasUsers) nextEntityRelation.status = EntityRelationStatus.ADMIN;
       }
 
+      // rejoindre un CCG permet seulement d'y déposer ses carcasses ; seule l'équipe Zacharie nomme
+      // le propriétaire d'un CCG
+      if (body.relation === EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY) {
+        nextEntityRelation.status = EntityRelationStatus.MEMBER;
+      }
+
       const relation = await prisma.entityAndUserRelations.create({
         data: nextEntityRelation,
       });
+      await requestCarcassesReload(relation.owner_id);
 
       if (relation.relation === EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY) {
         await linkBrevoCompanyToContact(entity, req.user);
+        // n'importe quel chasseur peut devenir admin d'une association sans membre : l'équipe vérifie
+        if (joinsAssociationDeChasse && relation.status === EntityRelationStatus.ADMIN) {
+          await sendEmail({
+            emails: ['contact@zacharie.beta.gouv.fr'],
+            subject: `Premier membre d'une association de chasse : ${entity.nom_d_usage}`,
+            text: [
+              `${req.user.prenom} ${req.user.nom_de_famille} (${req.user.email}) vient de rejoindre l'association de chasse ${entity.nom_d_usage} (${entity.code_postal} ${entity.ville}).`,
+              `Premier membre de l'association, cette personne en devient automatiquement l'administrateur.`,
+              `Fiche de l'association : https://zacharie.beta.gouv.fr/app/admin/entity/${entity.id}`,
+            ].join('\n\n'),
+          });
+        }
         if (relation.status === EntityRelationStatus.REQUESTED) {
           if (req.user.roles[0] !== UserRoles.CHASSEUR) {
             throw new Error('Forbidden role in notifying entity admin: ' + req.user.roles[0]);
@@ -257,11 +320,12 @@ router.post(
               UserRelatedWithEntity: true,
             },
           });
+          const entityUsersPath = `/app/chasseur/profil/informations-de-chasse?open-entity=${entity.id}`;
           for (const entityAdminRelation of entityAdmins) {
             const email = [
               'Bonjour,',
               `${req.user.prenom} ${req.user.nom_de_famille} (${req.user.email}) vient de s'inscrire sur Zacharie au sein de ${entity.nom_d_usage}.`,
-              `Pour l'autoriser à traiter des fiches au nom de ${entity.nom_d_usage}, veuillez cliquer sur le lien suivant : https://zacharie.beta.gouv.fr/app/chasseur/profil/coordonnees?open-entity=${entity.id}`,
+              `Pour l'autoriser à traiter des fiches au nom de ${entity.nom_d_usage}, veuillez cliquer sur le lien suivant : https://zacharie.beta.gouv.fr${entityUsersPath}`,
               `Ce message a été généré automatiquement par l’application Zacharie. Si vous avez des questions sur l'attribution de cette fiche, n'hésitez pas à contacter la personne qui vous l'a envoyée.`,
             ].join('\n\n');
             await sendNotificationToUser({
@@ -271,6 +335,7 @@ router.post(
               push: {
                 title: "Nouvelle demande d'accès",
                 body: `${req.user.prenom} ${req.user.nom_de_famille} souhaite traiter des fiches au nom de ${entity.nom_d_usage}.`,
+                url: entityUsersPath,
               },
               notificationLogAction: `NEW_USER_IN_ENTITY_${entity.id}`,
             });
@@ -278,7 +343,7 @@ router.post(
         }
       }
 
-      res.status(200).send({ ok: true, data: { relation, entity }, error: '' });
+      res.status(200).send({ ok: true, data: { relation, entity: pickEntityFiche(entity) }, error: '' });
       return;
     }
   )
@@ -360,7 +425,7 @@ router.put(
       };
 
       if (body.hasOwnProperty(Prisma.EntityAndUserRelationsScalarFieldEnum.status)) {
-        if (isAdmin) {
+        if (isAdmin && relationStatusIsEditable(body.relation!, entity.type)) {
           nextEntityRelation.status = body.status;
         }
       }
@@ -383,12 +448,13 @@ router.put(
         },
         data: nextEntityRelation,
       });
+      await requestCarcassesReload(relation.owner_id);
 
       if (relation.relation === EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY) {
         await linkBrevoCompanyToContact(entity, req.user);
       }
 
-      res.status(200).send({ ok: true, data: { relation, entity }, error: '' });
+      res.status(200).send({ ok: true, data: { relation, entity: pickEntityFiche(entity) }, error: '' });
       return;
     }
   )
@@ -453,7 +519,11 @@ router.delete(
       });
 
       if (existingEntityRelation) {
-        const lastAdminSituation = await getLastAdminSituation(existingEntityRelation);
+        // CCG : les admins sont nommés par l'équipe Zacharie, chacun peut quitter le CCG
+        const lastAdminSituation =
+          entity.type === EntityTypes.CCG
+            ? 'NOT_LAST_ADMIN'
+            : await getLastAdminSituation(existingEntityRelation);
         if (lastAdminSituation === 'LAST_ADMIN_WITH_OTHER_USERS') {
           res.status(409).send({
             ok: false,
@@ -481,6 +551,7 @@ router.delete(
             id: existingEntityRelation.id,
           },
         });
+        await requestCarcassesReload(existingEntityRelation.owner_id);
         if (softDeleteEntity) {
           await prisma.entity.update({
             where: { id: entity.id },

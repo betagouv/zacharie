@@ -1,5 +1,4 @@
 import { Footer } from '@codegouvfr/react-dsfr/Footer';
-import { useIsEmbedded } from '@app/utils/use-is-embedded';
 import { Header, type HeaderProps } from '@codegouvfr/react-dsfr/Header';
 import { type MainNavigationProps } from '@codegouvfr/react-dsfr/MainNavigation';
 import { clearCache } from '@app/services/indexed-db';
@@ -11,6 +10,10 @@ import API from '@app/services/api';
 import { useLocation } from 'react-router';
 import { getUserOnboardingRoute } from '@app/utils/user-onboarded.client';
 import { disconnect } from '@app/utils/disconnect';
+import { hasUnsyncedData } from '@app/utils/has-unsynced-data';
+import useZustandStore from '@app/zustand/store';
+import { createModal } from '@app/components/Modal';
+import { matomoClickId } from '@app/services/matomo';
 
 const environment = import.meta.env.VITE_ENV || 'development';
 
@@ -31,10 +34,19 @@ export default function RootDisplay({
 }) {
   const location = useLocation();
   const isInApp = location.pathname.startsWith('/app');
-  const embedded = useIsEmbedded();
   const user = useMostFreshUser('RootDisplay ' + id);
   const isOnline = useIsOnline();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const unsyncedLogoutModal = useRef(
+    createModal({ id: `deconnexion-donnees-non-envoyees-${id}`, isOpenedByDefault: false })
+  ).current;
+
+  async function logout() {
+    setIsLoggingOut(true);
+    await API.post({ path: '/user/logout' });
+    await disconnect({ reason: 'logout' });
+    setIsLoggingOut(false);
+  }
 
   const RenderedSearchInput = useRef(SearchInput).current;
 
@@ -51,10 +63,13 @@ export default function RootDisplay({
       iconId: 'ri-logout-box-line',
       buttonProps: {
         onClick: async () => {
-          setIsLoggingOut(true);
-          await API.post({ path: '/user/logout' });
-          await disconnect({ reason: 'logout' });
-          setIsLoggingOut(false);
+          if (isLoggingOut) return;
+          // la déconnexion vide le stockage local : on prévient s'il reste des modifications non envoyées
+          if (hasUnsyncedData(useZustandStore.getState())) {
+            unsyncedLogoutModal.open();
+            return;
+          }
+          await logout();
         },
       },
       text: isLoggingOut ? 'Déconnexion en cours...' : 'Déconnexion',
@@ -132,10 +147,10 @@ export default function RootDisplay({
         }}
         id="fr-header-header-with-quick-access-items"
         className="[&_.fr-header\\_\\_navbar_.fr-btn--search]:hidden [&_.fr-header\\_\\_service-title]:flex [&_.fr-header\\_\\_service-title]:items-end"
-        navigation={embedded ? undefined : navigation}
+        navigation={navigation}
         allowEmptySearch={false}
-        renderSearchInput={embedded ? undefined : RenderedSearchInput}
-        quickAccessItems={embedded ? undefined : quickAccessItems}
+        renderSearchInput={RenderedSearchInput}
+        quickAccessItems={quickAccessItems}
         operatorLogo={{
           alt: 'Logo de Zacharie - un bois de cerf bland sur fond bleu avec liseré rouge',
           imgUrl: '/logo-zacharie.png',
@@ -144,6 +159,34 @@ export default function RootDisplay({
         serviceTagline="Garantir des viandes de gibier sauvage saines et sûres"
         serviceTitle={<>Zacharie</>}
       />
+      {user && (
+        <unsyncedLogoutModal.Component
+          title="Des modifications ne sont pas encore envoyées"
+          buttons={[
+            {
+              children: 'Annuler',
+              priority: 'secondary',
+              doClosesModal: true,
+              nativeButtonProps: matomoClickId('deconnexion-annuler-donnees-non-envoyees'),
+            },
+            {
+              children: 'Se déconnecter quand même',
+              doClosesModal: true,
+              onClick: logout,
+              nativeButtonProps: matomoClickId('deconnexion-forcer-donnees-non-envoyees'),
+            },
+          ]}
+        >
+          <p>
+            Des modifications ne sont pas encore envoyées au serveur. Si vous vous déconnectez maintenant,
+            elles seront perdues.
+          </p>
+          <p>
+            Cliquez sur « Annuler » et attendez quelques instants avec une connexion internet : les
+            modifications seront envoyées automatiquement. Vous pourrez ensuite vous déconnecter.
+          </p>
+        </unsyncedLogoutModal.Component>
+      )}
       {children}
       <Footer
         accessibility="partially compliant"
@@ -160,91 +203,94 @@ export default function RootDisplay({
         websiteMapLinkProps={{
           href: '#',
         }}
-        linkList={
-          embedded
-            ? undefined
-            : [
-                {
-                  categoryName: 'Connexion',
-                  links: [
-                    {
-                      linkProps: {
-                        to: '/app/connexion',
-                        href: '#',
-                      },
-                      text: 'Se connecter',
-                    },
-                    {
-                      linkProps: {
-                        to: user ? getUserOnboardingRoute(user) : '/app/connexion',
-                        href: '#',
-                      },
-                      text: 'Accéder à mon compte',
-                    },
-                    {
-                      linkProps: {
-                        to: '/modalites-d-utilisation',
-                        href: '#',
-                      },
-                      text: "Modalités d'utilisation",
-                    },
-                    {
-                      linkProps: {
-                        to: '/politique-de-confidentialite',
-                        href: '#',
-                      },
-                      text: 'Politique de confidentialité',
-                    },
-                    {
-                      linkProps: {
-                        to: '/mentions-legales',
-                        href: '#',
-                      },
-                      text: 'Mentions légales',
-                    },
-                    {
-                      linkProps: {
-                        to: '/stats',
-                        href: '#',
-                      },
-                      text: 'Statistiques',
-                    },
-                  ],
+        linkList={[
+          {
+            categoryName: 'Connexion',
+            links: [
+              {
+                linkProps: {
+                  to: '/app/connexion',
+                  href: '#',
                 },
-                {
-                  categoryName: 'Assistance',
-                  links: [
-                    {
-                      linkProps: {
-                        href: '#',
-                        onClick: () => {
-                          if (isOnline) {
-                            clearCache().then(() => window.location.reload());
-                          } else {
-                            alert('Vous devez être connecté à internet pour effectuer cette action');
-                          }
-                        },
-                      },
-                      text: "Obtenir la dernière version de l'app",
-                    },
-                    {
-                      linkProps: {
-                        to: '/faq',
-                        href: '#',
-                      },
-                      text: 'FAQ',
-                    },
-                    {
-                      linkProps: {
-                        to: contactLink ?? '/contact',
-                        href: '#',
-                      },
-                      text: 'Contactez-nous',
-                    },
-                  ],
+                text: 'Se connecter',
+              },
+              {
+                linkProps: {
+                  to: user ? getUserOnboardingRoute(user) : '/app/connexion',
+                  href: '#',
                 },
-              ]
-        }
+                text: 'Accéder à mon compte',
+              },
+              {
+                linkProps: {
+                  to: '/modalites-d-utilisation',
+                  href: '#',
+                },
+                text: "Modalités d'utilisation",
+              },
+              {
+                linkProps: {
+                  to: '/conditions-d-utilisation-api',
+                  href: '#',
+                },
+                text: "Conditions d'utilisation de l'API",
+              },
+              {
+                linkProps: {
+                  to: '/politique-de-confidentialite',
+                  href: '#',
+                },
+                text: 'Politique de confidentialité',
+              },
+              {
+                linkProps: {
+                  to: '/mentions-legales',
+                  href: '#',
+                },
+                text: 'Mentions légales',
+              },
+              {
+                linkProps: {
+                  to: '/stats',
+                  href: '#',
+                },
+                text: 'Statistiques',
+              },
+            ],
+          },
+          {
+            categoryName: 'Assistance',
+            links: [
+              {
+                linkProps: {
+                  href: '#',
+                  onClick: () => {
+                    if (isOnline) {
+                      clearCache().then(() => window.location.reload());
+                    } else {
+                      alert('Vous devez être connecté à internet pour effectuer cette action');
+                    }
+                  },
+                },
+                text: "Obtenir la dernière version de l'app",
+              },
+              {
+                linkProps: {
+                  to: '/faq',
+                  href: '#',
+                },
+                text: 'FAQ',
+              },
+              {
+                linkProps: {
+                  to: contactLink ?? '/contact',
+                  href: '#',
+                },
+                text: 'Contactez-nous',
+              },
+            ],
+          },
+        ]}
       />
     </>
   );

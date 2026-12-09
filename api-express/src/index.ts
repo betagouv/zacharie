@@ -30,8 +30,9 @@ import {
   VERSION,
   VITE_APP_URL,
 } from './config.ts';
-import { sendError } from './middlewares/errors.ts';
-import { capture, scrubSentryBreadcrumb, scrubSentryEvent } from './third-parties/sentry.ts';
+import { errorHandlers } from './middlewares/errors.ts';
+import { migrateLegacySessionCookie } from './middlewares/migrate-legacy-session-cookie.ts';
+import { SENTRY_SCRUB_OPTIONS } from './third-parties/sentry.ts';
 
 import userRouter from './controllers/user.ts';
 import userEntityRouter from './controllers/user-entity.ts';
@@ -47,13 +48,13 @@ import utilsRouter from './controllers/utils.ts';
 import statsRouter from './controllers/stats.ts';
 import v1Router from './controllers/v1/index.ts';
 import apiKeyApprovalRouter from './controllers/api-key-approval.ts';
-import quizResultRouter from './controllers/quiz-result.ts';
-import frameAncestorsRouter from './controllers/frame-ancestors.ts';
+import quizResultRouter, { quizResultBodyParser } from './controllers/quiz-result.ts';
 import trichineRouter from './controllers/trichine.ts';
 import laboratoireRouter from './controllers/laboratoire.ts';
 import trichineAliasRouter from './controllers/trichine-alias.ts';
 import proconnectRouter from './controllers/proconnect.ts';
 import mockProConnectRouter from './mock-proconnect.ts';
+import { mountE2eRoutes } from './utils/mount-e2e-routes.ts';
 import './cronjobs/index.ts';
 import './scripts/migrations.ts';
 
@@ -99,8 +100,7 @@ if (sentryEnabled) {
     // of transactions for performance monitoring.
     // We recommend adjusting this value in production
     tracesSampleRate: 0.01,
-    beforeSend: scrubSentryEvent,
-    beforeBreadcrumb: scrubSentryBreadcrumb,
+    ...SENTRY_SCRUB_OPTIONS,
   });
 }
 
@@ -113,7 +113,6 @@ if (IS_STAGING) {
       credentials: true,
       origin: [
         'https://zacharie.incubateur.net',
-        /\.zacharie\.incubateur\.net$/,
         // 'http://127.0.0.1:3000', // Expo WebView local SPA server
         ...(IS_REVIEW_APP ? [VITE_APP_URL] : []),
       ],
@@ -125,7 +124,6 @@ if (IS_STAGING) {
       credentials: true,
       origin: [
         'https://zacharie.beta.gouv.fr',
-        /\.zacharie\.beta\.gouv\.fr$/,
         'http://127.0.0.1:3000', // Expo WebView local SPA server
       ],
     })
@@ -150,6 +148,7 @@ app.use((_req, res, next) => {
 });
 
 // Pre middleware
+app.use('/quiz-result', quizResultBodyParser);
 app.use(express.urlencoded({ extended: true }));
 app.use(express.json({ limit: '5mb' }));
 // ProConnect factice (dev/test) : monté avant helmet pour servir sa page HTML sans CSP
@@ -189,6 +188,7 @@ app.use((_req, res, next) => {
   next();
 });
 app.use(cookieParser());
+app.use(migrateLegacySessionCookie);
 
 // Montées après helmet : même `/` doit porter les en-têtes de sécurité (c'est l'URL scannée par l'Observatory MDN)
 // kube probe
@@ -223,6 +223,8 @@ app.get('/config.js', async (req, res) => {
   res.send({ VERSION });
 });
 
+mountE2eRoutes(app, process.env.NODE_ENV);
+
 // sentry context/user
 // app.use(async (req, res, next) => {
 //   const { appversion, appbuild, appdevice, currentroute } = req.headers || {};
@@ -233,29 +235,20 @@ app.get('/config.js', async (req, res) => {
 //   next();
 // });
 
-app.post('/sentry-check', async (req, res) => {
-  capture('sentry-check', { extra: { test: 'test' } });
-  res.status(200).send({ ok: true, data: 'Sentry checked!' });
-});
-
 // Public quiz endpoint (anonymous, no auth)
 app.use('/quiz-result', quizResultRouter);
-
-// Public : origines autorisées à afficher l'app dans une iframe (lu par server-app.js)
-app.use('/frame-ancestors', frameAncestorsRouter);
 
 // v1 - REST API used with external clients and api keys
 app.use('/v1', v1Router);
 
 // Auth rate limiting
-import { authRateLimit, adminRateLimit } from './middlewares/auth-rate-limit.ts';
+import { authRateLimit, authIpRateLimit, adminRateLimit } from './middlewares/auth-rate-limit.ts';
 import { requireTrichineFeature } from './middlewares/trichine-feature.ts';
-app.use('/user/login', authRateLimit);
-app.use('/user/signup', authRateLimit);
-app.use('/user/signup-with-invitation-token', authRateLimit);
-app.use('/user/access-token', authRateLimit);
-app.use('/user/forget-password', authRateLimit);
-app.use('/user/reset-password', authRateLimit);
+app.use('/user/login', authIpRateLimit({ skipSuccessfulRequests: true }), authRateLimit);
+app.use('/user/signup', authIpRateLimit(), authRateLimit);
+app.use('/user/signup-with-invitation-token', authIpRateLimit(), authRateLimit);
+app.use('/user/forget-password', authIpRateLimit(), authRateLimit);
+app.use('/user/reset-password', authIpRateLimit(), authRateLimit);
 app.use('/user/change-password', authRateLimit);
 // /user/proconnect : le limiteur est posé sur chaque route dans controllers/proconnect.ts
 app.use('/admin', adminRateLimit);
@@ -279,8 +272,7 @@ app.use('/stats', passport.initialize(), statsRouter);
 app.use('/api-key-approval', passport.initialize(), apiKeyApprovalRouter);
 app.use('/', passport.initialize(), utilsRouter);
 
-app.use(Sentry.Handlers.errorHandler());
-app.use(sendError);
+app.use(errorHandlers);
 
 // Start the server
 app.listen(PORT, () => {

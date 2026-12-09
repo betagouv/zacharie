@@ -1,4 +1,4 @@
-import { Route } from 'react-router';
+import { Navigate, Route } from 'react-router';
 import AdminUsers from './users';
 import AdminNewUser from './user-add';
 import AdminUser from './user.$userId';
@@ -14,7 +14,9 @@ import AdminCarcasseDetail from './carcasse-detail';
 import AdminFeis from './feis';
 import AdminFeiDetail from './fei-detail';
 import CcgImport from './ccg-import';
-import AdminDashboard from './dashboard';
+import PremiersDetenteursImport from './premiers-detenteurs-import';
+import AdminStatistiques from './statistiques';
+import AdminATraiter from './a-traiter';
 import AdminLesions from './lesions';
 import AdminQuiz from './quiz';
 import AdminTrichine from './trichine';
@@ -22,6 +24,7 @@ import { TRICHINE_FEATURE_ENABLED } from '@app/utils/trichine';
 import AdminBugResolution from './bug-resolution';
 import AdminAuditLog from './audit-log';
 import AdminHistory from './history';
+import AdminStatsRef from './stats-ref';
 
 export default function RouterAdmin() {
   return (
@@ -30,8 +33,30 @@ export default function RouterAdmin() {
       element={<AdminLayout />}
     >
       <Route
+        index
+        element={
+          <Navigate
+            to="/app/admin/a-traiter"
+            replace
+          />
+        }
+      />
+      <Route
+        path="a-traiter"
+        element={<AdminATraiter />}
+      />
+      <Route
+        path="statistiques"
+        element={<AdminStatistiques />}
+      />
+      <Route
         path="dashboard"
-        element={<AdminDashboard />}
+        element={
+          <Navigate
+            to="/app/admin/a-traiter"
+            replace
+          />
+        }
       />
       <Route
         path="users"
@@ -72,6 +97,10 @@ export default function RouterAdmin() {
       <Route
         path="import-ccg"
         element={<CcgImport />}
+      />
+      <Route
+        path="import-premiers-detenteurs"
+        element={<PremiersDetenteursImport />}
       />
       <Route
         path="carcasses"
@@ -118,6 +147,10 @@ export default function RouterAdmin() {
       <Route
         path="historique"
         element={<AdminHistory />}
+      />
+      <Route
+        path="stats-ref"
+        element={<AdminStatsRef />}
       />
     </Route>
   );

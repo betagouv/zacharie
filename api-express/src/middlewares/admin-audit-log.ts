@@ -11,9 +11,8 @@ type AdminAuditLocals = {
   adminAuditChanges?: { before: Record<string, unknown>; after: Record<string, unknown> };
 };
 
-const METHODES_JOURNALISEES = ['POST', 'PUT', 'PATCH', 'DELETE'];
-// Routes en POST qui n'écrivent rien
-const ROUTES_NON_JOURNALISEES = ['/ccg/preview'];
+// Routes qui n'écrivent rien et ne renvoient aucune donnée
+const ROUTES_NON_JOURNALISEES = ['/session', '/ccg/preview', '/premiers-detenteurs/preview'];
 
 // Les captures d'écran en base64 et les gros imports ne sont pas recopiés en entier
 const LONGUEUR_MAX_TEXTE = 1000;
@@ -87,10 +86,9 @@ function toJson(value: unknown): Prisma.InputJsonValue | undefined {
   return value as Prisma.InputJsonValue;
 }
 
-// Journalise chaque écriture faite depuis /admin, une fois la réponse envoyée, qu'elle ait réussi ou
-// non. Monté après l'authentification admin : req.user est l'admin.
+// Journalise chaque requête faite depuis /admin, lectures comprises, une fois la réponse envoyée,
+// qu'elle ait réussi ou non. Monté après l'authentification admin : req.user est l'admin.
 export function adminAuditLog(req: express.Request, res: express.Response, next: express.NextFunction) {
-  if (!METHODES_JOURNALISEES.includes(req.method)) return next();
   const admin = req.user as User | undefined;
   if (!admin) return next();
 
@@ -128,7 +126,8 @@ export function adminAuditLog(req: express.Request, res: express.Response, next:
           target_type: target?.type ?? null,
           target_id: target?.id ?? null,
           params: toJson(params),
-          body: toJson(redactAdminAuditBody(req.body)),
+          // pour une lecture, les filtres et la recherche passent par la query string
+          body: toJson(redactAdminAuditBody(req.method === 'GET' ? req.query : req.body)),
           before: toJson(locals.adminAuditChanges?.before),
           after: toJson(locals.adminAuditChanges?.after),
           status_code: res.statusCode,

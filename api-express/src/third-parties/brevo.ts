@@ -5,6 +5,7 @@ import prisma from '~/prisma';
 import { capture } from './sentry';
 import { IS_DEV_OR_TEST, ENVIRONMENT } from '~/config';
 import { escapeBrevoPlaceholders } from '~/utils/sanitize';
+import { getChasseurDealName } from '~/utils/brevo-chasseur-deal-name';
 
 const DISABLED = ENVIRONMENT === 'test' || IS_DEV_OR_TEST;
 // const DISABLED = false;
@@ -386,25 +387,15 @@ async function createBrevoContactFromContactForm(props: ContactForm) {
       // console.log(error);
     }
 
-    // let LANDLINE_NUMBER = '';
-    let SMS = '';
-    let WHATSAPP = '';
+    // pas d'attribut SMS / WHATSAPP : le formulaire est public, le numéro saisi n'est pas vérifié
     let TELEPHONE_PORTABLE = '';
     let TELEPHONE_FIXE = '';
     if (props.telephone) {
       const phoneNumber = parsePhoneNumber(props.telephone, 'FR');
       if (phoneNumber?.isPossible()) {
         if (phoneNumber.number.startsWith('+336') || phoneNumber.number.startsWith('+337')) {
-          const existingUser = await prisma.user.findFirst({
-            where: { telephone: phoneNumber.number },
-          });
-          if (!existingUser) {
-            SMS = phoneNumber.number;
-            WHATSAPP = phoneNumber.number;
-          }
           TELEPHONE_PORTABLE = phoneNumber.number;
         } else {
-          // LANDLINE_NUMBER = phoneNumber.number;
           TELEPHONE_FIXE = phoneNumber.number;
         }
       }
@@ -417,9 +408,6 @@ async function createBrevoContactFromContactForm(props: ContactForm) {
       'CREATION DATE': new Date().toISOString(),
       PRENOM: props.prenom,
       NOM: props.nom_de_famille,
-      // LANDLINE_NUMBER: LANDLINE_NUMBER,
-      SMS: SMS,
-      WHATSAPP: WHATSAPP,
       TELEPHONE_PORTABLE: TELEPHONE_PORTABLE,
       TELEPHONE_FIXE: TELEPHONE_FIXE,
     };
@@ -799,13 +787,13 @@ async function updateBrevoChasseurDeal(chasseur: User) {
       const createDealBodyAttributes: BrevoDeal['attributes'] = {
         created_at: new Date().toISOString(),
         d_patement: chasseur.code_postal?.length > 4 ? Number(chasseur.code_postal.slice(0, 2)) : 0,
-        deal_name: `${chasseur.prenom} ${chasseur.nom_de_famille}`,
+        deal_name: getChasseurDealName(chasseur),
         deal_owner: '67d2cf69c9580538a20d4b95', // fixed owner id, to hack deals system to fit our needs
         deal_stage: getChasseurPipelineStep(chasseur, chasseurPipeline.stages), // it's an ObjectId
         pipeline: chasseurPipeline.pipeline,
       };
       await apiInstance.crmDealsPost({
-        name: `${chasseur.prenom} ${chasseur.nom_de_famille}`,
+        name: getChasseurDealName(chasseur),
         attributes: createDealBodyAttributes,
         linkedContactsIds: [chasseur.brevo_contact_id],
       });
@@ -816,7 +804,7 @@ async function updateBrevoChasseurDeal(chasseur: User) {
       await apiInstance.crmDealsIdPatch(dealToUpdate.id, {
         attributes: {
           d_patement: chasseur.code_postal?.length > 4 ? Number(chasseur.code_postal.slice(0, 2)) : 0,
-          deal_name: `${chasseur.prenom} ${chasseur.nom_de_famille}`,
+          deal_name: getChasseurDealName(chasseur),
           deal_stage: getChasseurPipelineStep(chasseur, chasseurPipeline.stages),
         },
       });

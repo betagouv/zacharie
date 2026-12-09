@@ -9,6 +9,14 @@ export async function logoutAndConnect(page: Page, email: string, password: stri
     await menuBtn.click();
   }
   await page.getByRole('button', { name: 'Déconnexion' }).click();
+  // Des modifications pas encore envoyées ouvrent une modale d'avertissement : on confirme.
+  const forceLogout = page
+    .getByRole('dialog', { name: 'Des modifications ne sont pas encore envoyées' })
+    .getByRole('button', { name: 'Se déconnecter quand même' });
+  await Promise.race([
+    page.waitForURL(/\/app\/connexion/, { timeout: 15000 }),
+    forceLogout.click({ timeout: 15000 }).catch(() => {}),
+  ]);
   // Let the in-app redirect fire on its own — no page.goto fallback, so any
   // regression of the logout/redirect path fails loudly here.
   await page.waitForURL(/\/app\/connexion/, { timeout: 15000 });

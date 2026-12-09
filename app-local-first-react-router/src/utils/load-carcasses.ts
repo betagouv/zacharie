@@ -3,19 +3,29 @@ import useZustandStore from '@app/zustand/store';
 import { mergeItems } from './merge-fetched-items';
 import API from '@app/services/api';
 import { getFeiAndCarcasseAndIntermediaireIds } from './get-carcasse-intermediaire-id';
-import type { CarcasseModificationRequest } from '@prisma/client';
+import { UserRoles, type CarcasseModificationRequest } from '@prisma/client';
 import useUser from '@app/zustand/user';
 import { capture } from '@app/services/sentry';
 import { isLocalTeardownInProgress } from '@app/zustand/idb-sliced-storage';
+import { dropMarginOverwrites, getDeltaAfter } from './delta-margin';
 
 let loadCarcassesAbortController: AbortController | null = null;
+
+const ROLES_WITHOUT_CARCASSES: UserRoles[] = [UserRoles.LABORATOIRE];
 
 // Contrôle d'intégrité store local / serveur : au plus une fois par utilisateur toutes les 6 heures.
 const INTEGRITY_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 let lastIntegrityCheck: { userId: string; at: number } | null = null;
+// Le prochain pull demande tout le périmètre (version de rechargement inférieure à toute version serveur).
+let fullReloadRequested = false;
 
-// Observation seulement : compare le nombre de carcasses non supprimées du périmètre serveur
-// au nombre de carcasses non supprimées synchronisées du store, et remonte l'écart à Sentry.
+// Compare le nombre de carcasses non supprimées du périmètre serveur au nombre de carcasses non
+// supprimées synchronisées du store. Le pull delta ne renvoie que le périmètre actuel : une carcasse
+// qui en est sortie (renvoi fait sur un autre appareil, destinataire changé par l'expéditeur) reste en
+// local. En cas d'écart, on remonte à Sentry et on recharge tout le périmètre, ce qui retire ces copies.
+// Les carcasses refusées hors périmètre chargées à l'ouverture d'une fiche (loadCarcassesRefusees) ne
+// sont pas comptées : le serveur en donne la liste, car un rechargement complet les retirerait et
+// l'ouverture de la fiche les remettrait.
 async function checkLocalCarcassesIntegrity(signal: AbortSignal) {
   const user = useUser.getState().user;
   if (!user) return;
@@ -31,9 +41,12 @@ async function checkLocalCarcassesIntegrity(signal: AbortSignal) {
   if (signal.aborted || !res.ok || !res.data || useUser.getState().user?.id !== user.id) return;
 
   const state = useZustandStore.getState();
-  const localCarcasses = Object.values(state.carcasses).filter((c) => !c.deleted_at);
   // des modifications locales en attente fausseraient la comparaison
-  if (localCarcasses.some((c) => !c.is_synced)) return;
+  if (Object.values(state.carcasses).some((c) => !c.deleted_at && !c.is_synced)) return;
+  const refuseesHorsPerimetre = new Set(res.data.refuseesHorsPerimetreIds);
+  const localCarcasses = Object.values(state.carcasses).filter(
+    (c) => !c.deleted_at && !refuseesHorsPerimetre.has(c.zacharie_carcasse_id)
+  );
 
   const serverCount = res.data.count;
   const localCount = localCarcasses.length;
@@ -50,6 +63,8 @@ async function checkLocalCarcassesIntegrity(signal: AbortSignal) {
       integrity_gap: serverCount > localCount ? 'manquantes_localement' : 'en_trop_localement',
     },
   });
+  fullReloadRequested = true;
+  loadCarcasses();
 }
 
 export function abortLoadCarcasses(reason: string = 'aborted') {
@@ -69,6 +84,9 @@ export async function loadCarcasses() {
     console.log('not loading carcasses because not online');
     return;
   }
+  // ces rôles n'ont pas de périmètre carcasses : l'API répondrait 403
+  const roles = useUser.getState().user?.roles ?? [];
+  if (roles.some((role) => ROLES_WITHOUT_CARCASSES.includes(role))) return;
 
   if (loadCarcassesAbortController && !loadCarcassesAbortController.signal.aborted) {
     loadCarcassesAbortController.abort('new load requested');
@@ -82,26 +100,36 @@ export async function loadCarcasses() {
     const serverDate = await API.get({ path: 'now', signal }).then((res) => (res.ok ? res.data : null));
     if (signal.aborted) return;
 
-    const after = String(useZustandStore.getState().lastUpdateFromServer);
+    const lastUpdateFromServer = useZustandStore.getState().lastUpdateFromServer;
+    const after = String(getDeltaAfter(lastUpdateFromServer));
+    const reloadVersion = fullReloadRequested
+      ? '-1'
+      : String(useZustandStore.getState().carcassesReloadVersion);
     const carcassesFetched: CarcassesGetResponse['data']['carcasses'] = [];
     const feisFetched: CarcassesGetResponse['data']['feis'] = [];
     const carcassesIntermediairesFetched: CarcassesGetResponse['data']['carcassesIntermediaires'] = [];
     const carcasseModifRequests: CarcassesGetResponse['data']['carcasseModifRequests'] = [];
     const usersFetched: CarcassesGetResponse['data']['users'] = [];
     const entitiesFetched: CarcassesGetResponse['data']['entities'] = [];
-    let page = 0;
+    const ccgCarcasseIdsFetched: CarcassesGetResponse['data']['ccgCarcasseIds'] = [];
+    let ccgEntityIds: CarcassesGetResponse['data']['ccgEntityIds'] = [];
+    // curseur : updated_at (ms) et id de la dernière carcasse reçue, la page suivante commence après
+    let cursor: { updatedAt: string; id: string } | null = null;
     let hasMore = true;
     let fullReload = false;
+    let receivedReloadVersion = 0;
+    let pageCount = 0;
 
     while (hasMore) {
-      const res = await API.get({
+      pageCount++;
+      const query: Record<string, string> = { after, withDeleted: 'true', limit: '5000', reloadVersion };
+      if (cursor) {
+        query.cursorUpdatedAt = cursor.updatedAt;
+        query.cursorId = cursor.id;
+      }
+      const res: CarcassesGetResponse = await API.get({
         path: '/carcasse',
-        query: {
-          after,
-          withDeleted: 'true',
-          page: `${page}`,
-          limit: '5000',
-        },
+        query,
         signal,
       }).then((r) => r as CarcassesGetResponse);
       if (signal.aborted) return;
@@ -113,43 +141,69 @@ export async function loadCarcasses() {
       entitiesFetched.push(...(res.data.entities || []));
       carcasseModifRequests.push(...(res.data.carcasseModifRequests || []));
       carcassesIntermediairesFetched.push(...(res.data.carcassesIntermediaires || []));
-      hasMore = res.data.hasMore;
-      if (page === 0) fullReload = res.data.fullReload;
-      page += 1;
+      ccgCarcasseIdsFetched.push(...res.data.ccgCarcasseIds);
+      ccgEntityIds = res.data.ccgEntityIds;
+      if (!cursor) {
+        fullReload = res.data.fullReload;
+        receivedReloadVersion = res.data.reloadVersion;
+        if (fullReload) fullReloadRequested = false;
+      }
+      hasMore = res.data.hasMore && !!res.data.nextCursor;
+      if (res.data.nextCursor) cursor = res.data.nextCursor;
     }
 
     // Guard against logout/abort races: don't clobber a freshly-reset store.
     if (signal.aborted || !useUser.getState().user) return;
 
-    if (carcassesFetched.length === 0 && !fullReload) {
-      console.log('no carcasses fetched');
+    if (carcassesFetched.length === 0 && feisFetched.length === 0 && !fullReload) {
+      console.log('no carcasses nor feis fetched');
       useZustandStore.setState(() => ({
         lastUpdateFromServer: serverDate,
+        carcassesReloadVersion: receivedReloadVersion,
+        ccgEntityIds,
       }));
       checkLocalCarcassesIntegrity(signal);
       return;
     }
 
     // Rechargement complet : le serveur a renvoyé tout le périmètre, les copies locales absentes de
-    // la réponse sont sorties du périmètre. On ne garde que les modifications locales pas encore synchronisées.
+    // la réponse sont sorties du périmètre. On ne garde que les modifications locales pas encore synchronisées
+    // (fiches, carcasses, CarcasseIntermediaire, demandes de modification).
     const keepLocal = <T extends { is_synced: boolean }>(items: Array<T>) =>
       fullReload ? items.filter((item) => !item.is_synced) : items;
 
+    // Hors rechargement complet : les lignes revenues seulement à cause de la marge du delta
+    // n'écrasent pas une modification locale pas encore envoyée.
+    const guardMargin = <T extends { updated_at: Date | string; is_synced: boolean }>(
+      fetched: Array<T>,
+      local: Record<string, T | undefined>,
+      idKey: (item: T) => string
+    ) => (fullReload ? fetched : dropMarginOverwrites({ fetched, local, lastUpdateFromServer, idKey }));
+    const localState = useZustandStore.getState();
+    const localModifRequestsById: Record<string, CarcasseModificationRequest> = {};
+    for (const request of Object.values(localState.modifRequestsByCarcasseId).flat()) {
+      localModifRequestsById[request.id] = request;
+    }
+
     const newCarcasses = mergeItems({
       oldItems: keepLocal(Object.values(useZustandStore.getState().carcasses)),
-      newItems: carcassesFetched,
+      newItems: guardMargin(carcassesFetched, localState.carcasses, (c) => c.zacharie_carcasse_id),
       idKey: (c) => c.zacharie_carcasse_id,
     });
 
     const newFeis = mergeItems({
-      oldItems: Object.values(useZustandStore.getState().feis) || [],
+      oldItems: keepLocal(Object.values(useZustandStore.getState().feis)),
       newItems: feisFetched,
       idKey: (c) => c.numero,
     });
 
     const newCarcassesIntermediaires = mergeItems({
       oldItems: keepLocal(Object.values(useZustandStore.getState().carcassesIntermediaireById)),
-      newItems: carcassesIntermediairesFetched,
+      newItems: guardMargin(
+        carcassesIntermediairesFetched,
+        localState.carcassesIntermediaireById,
+        getFeiAndCarcasseAndIntermediaireIds
+      ),
       idKey: getFeiAndCarcasseAndIntermediaireIds,
     });
 
@@ -169,16 +223,39 @@ export async function loadCarcasses() {
       }
     }
 
+    // une carcasse revenue sans être marquée CCG est revenue dans le périmètre du rôle
+    const ccgFetched = new Set(ccgCarcasseIdsFetched);
+    const roleFetched = new Set(
+      carcassesFetched.map((c) => c.zacharie_carcasse_id).filter((id) => !ccgFetched.has(id))
+    );
+    const newCcgCarcasseIds = [
+      ...new Set([
+        ...(fullReload ? [] : localState.ccgCarcasseIds.filter((id) => !roleFetched.has(id))),
+        ...ccgFetched,
+      ]),
+    ];
+
     // Merge modif requests by their own id (drops cancelled ones via deleted_at, like other entities),
     // then regroup into the full-history-by-carcasse map the store and UI consume.
     const mergedModifRequestsById = mergeItems({
       oldItems: keepLocal(Object.values(useZustandStore.getState().modifRequestsByCarcasseId).flat()),
-      newItems: carcasseModifRequests,
+      newItems: guardMargin(carcasseModifRequests, localModifRequestsById, (r) => r.id),
       idKey: (r) => r.id,
     });
     const nextModifRequestsByCarcasseId: Record<string, Array<CarcasseModificationRequest>> = {};
     for (const request of Object.values(mergedModifRequestsById) as Array<CarcasseModificationRequest>) {
       (nextModifRequestsByCarcasseId[request.zacharie_carcasse_id] ??= []).push(request);
+    }
+    // Une carcasse dont aucune demande n'a changé garde son tableau : le stockage local n'écrit que
+    // les enregistrements dont la référence change.
+    for (const [carcasseId, requests] of Object.entries(nextModifRequestsByCarcasseId)) {
+      const previousRequests = localState.modifRequestsByCarcasseId[carcasseId];
+      if (
+        previousRequests?.length === requests.length &&
+        requests.every((request) => previousRequests.includes(request))
+      ) {
+        nextModifRequestsByCarcasseId[carcasseId] = previousRequests;
+      }
     }
 
     if (signal.aborted || !useUser.getState().user) return;
@@ -197,8 +274,18 @@ export async function loadCarcasses() {
       modifRequestsByCarcasseId: nextModifRequestsByCarcasseId,
       users: newUsers,
       entities: newEntities,
+      ccgEntityIds,
+      ccgCarcasseIds: newCcgCarcasseIds,
       lastUpdateFromServer: serverDate,
+      carcassesReloadVersion: receivedReloadVersion,
     }));
+    // Rechargement complet sur plusieurs pages : une carcasse modifiée pendant la boucle est passée
+    // au-dessus du curseur et n'est revenue dans aucune page, keepLocal vient donc de la retirer.
+    // Un pull delta immédiat (after = serverDate) la ramène.
+    if (fullReload && pageCount > 1) {
+      loadCarcasses();
+      return;
+    }
     checkLocalCarcassesIntegrity(signal);
   } finally {
     if (loadCarcassesAbortController?.signal === signal) {

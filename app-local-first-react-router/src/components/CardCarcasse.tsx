@@ -3,7 +3,8 @@ import useZustandStore from '@app/zustand/store';
 import { useCarcassesIntermediairesForCarcasse } from '@app/utils/get-carcasses-intermediaires';
 import useUser from '@app/zustand/user';
 import { Button } from '@codegouvfr/react-dsfr/Button';
-import { createModal } from '@codegouvfr/react-dsfr/Modal';
+import LazyModal from '@app/components/LazyModal';
+import { useLazyModal } from '@app/utils/use-lazy-modal';
 import { Tag } from '@codegouvfr/react-dsfr/Tag';
 import {
   CarcasseModificationRequestStatus,
@@ -16,15 +17,22 @@ import {
   UserRoles,
 } from '@prisma/client';
 import dayjs from 'dayjs';
-import { type ReactNode, useMemo, useRef } from 'react';
+import { type ReactNode, useMemo } from 'react';
 import { useParams } from 'react-router';
 import { useIsCircuitCourt } from '@app/utils/circuit-court';
-import { useIsModalOpen } from '@codegouvfr/react-dsfr/Modal/useIsModalOpen';
 import {
   getCarcasseCardDisplay,
   type CardAccent,
   type CardViewRole,
 } from '@app/utils/get-carcasse-card-display';
+import { anomalieSeverity, lookupAnomalie } from '@app/utils/anomalies-referentiel';
+
+// Même couleur et même pictogramme que les alertes DSFR de la synthèse des anomalies.
+const anomalieStyle = {
+  error: { text: 'text-error-main-525 font-bold', icon: 'fr-icon-error-fill' },
+  warning: { text: 'text-warning-main-525 font-bold', icon: 'fr-icon-warning-fill' },
+  info: { text: 'text-action-high-blue-france', icon: 'fr-icon-info-fill' },
+} as const;
 
 interface CardCarcasseProps {
   carcasse: Carcasse;
@@ -49,18 +57,11 @@ export default function CardCarcasse({
   forceManquante,
   forceAccept,
 }: CardCarcasseProps) {
-  const cacasseModal = useRef(
-    createModal({
-      id: `carcasse-modal-${carcasse.zacharie_carcasse_id}`,
-      isOpenedByDefault: false,
-    })
-  ).current;
-
-  const isCarcasseModalOpen = useIsModalOpen(cacasseModal);
+  const carcasseModal = useLazyModal(`carcasse-modal-${carcasse.zacharie_carcasse_id}`);
 
   const params = useParams();
-  const feis = useZustandStore((state) => state.feis);
-  const fei = feis[params.fei_numero!];
+  // seulement la date : la fiche change à chaque carcasse ajoutée (updated_at), sans re-rendre les cartes
+  const dateMiseAMort = useZustandStore((state) => state.feis[params.fei_numero!]?.date_mise_a_mort);
   const carcassesIntermediaires = useCarcassesIntermediairesForCarcasse(carcasse.zacharie_carcasse_id);
   const latestIntermediaire = carcassesIntermediaires[0];
   const entities = useZustandStore((state) => state.entities);
@@ -88,7 +89,7 @@ export default function CardCarcasse({
 
   let miseAMort = '';
   if (!hideDateMiseAMort) {
-    miseAMort += `Mise à mort\u00A0: ${dayjs(fei.date_mise_a_mort).format('DD/MM/YYYY')}`;
+    miseAMort += `Mise à mort\u00A0: ${dayjs(dateMiseAMort).format('DD/MM/YYYY')}`;
     if (carcasse.heure_mise_a_mort) {
       miseAMort += ` à ${carcasse.heure_mise_a_mort}`;
     }
@@ -129,13 +130,26 @@ export default function CardCarcasse({
     ? `Carcasse ajoutée${ajouteeParEntity?.nom_d_usage ? ` par ${ajouteeParEntity.nom_d_usage}` : ''}`
     : null;
 
-  let anomaliesExaminateurs =
-    carcasse.examinateur_anomalies_abats?.length + carcasse.examinateur_anomalies_carcasse?.length;
+  // Anomalies de l'examen initial, nommées sur la carte avec leur gravité (les plus graves en tête),
+  // pour retrouver d'un coup d'œil la carcasse concernée sans l'ouvrir.
+  const anomaliesExaminateur = useMemo(
+    () =>
+      [...(carcasse.examinateur_anomalies_carcasse ?? []), ...(carcasse.examinateur_anomalies_abats ?? [])]
+        .map((canonical) => {
+          const found = lookupAnomalie(canonical);
+          return {
+            canonical,
+            label: found?.item.intitule ?? canonical,
+            alertLevel: found?.item.alert_level ?? null,
+            // Sans message, le référentiel ne dit rien de la gravité : pas de couleur.
+            severity: found?.item.message ? anomalieSeverity(found.item.alert_level) : null,
+          };
+        })
+        .sort((a, b) => (b.alertLevel ?? 0) - (a.alertLevel ?? 0)),
+    [carcasse.examinateur_anomalies_carcasse, carcasse.examinateur_anomalies_abats]
+  );
+
   let descriptionLine = '';
-  if (anomaliesExaminateurs) {
-    descriptionLine = `${anomaliesExaminateurs} anomalie`;
-    if (anomaliesExaminateurs > 1) descriptionLine += 's';
-  }
   if (commentairesIntermediaires.length > 0) {
     if (descriptionLine.length > 0) descriptionLine += `, `;
     descriptionLine += `${commentairesIntermediaires.length} commentaire`;
@@ -224,7 +238,7 @@ export default function CardCarcasse({
         <button
           className="flex flex-1 flex-row items-center gap-3 border-none p-4 text-left hover:bg-transparent"
           type="button"
-          onClick={onClick ? onClick : cacasseModal.open}
+          onClick={onClick ? onClick : carcasseModal.open}
         >
           {statusIconId && (
             <span
@@ -256,6 +270,23 @@ export default function CardCarcasse({
                 {statusLabel}
               </p>
             )}
+            {anomaliesExaminateur.map(({ canonical, label, severity }) => (
+              <p
+                key={canonical}
+                className={[
+                  'inline-flex items-center gap-1 text-sm/4',
+                  severity ? anomalieStyle[severity].text : '',
+                ].join(' ')}
+              >
+                {severity && (
+                  <span
+                    className={`${anomalieStyle[severity].icon} fr-icon--sm shrink-0`}
+                    aria-hidden="true"
+                  />
+                )}
+                {label}
+              </p>
+            ))}
             {descriptionLine && (
               <p
                 className={[
@@ -309,26 +340,31 @@ export default function CardCarcasse({
         )}
       </div>
 
-      <cacasseModal.Component
-        size="large"
-        title={`${carcasse.espece} - N° ${carcasse.numero_bracelet}`}
-        buttons={[
-          {
-            children: 'Fermer',
-            onClick: () => cacasseModal.close(),
-          },
-        ]}
-      >
-        {isCarcasseModalOpen && (
-          <CarcasseDetails
-            carcasseId={carcasse.zacharie_carcasse_id}
-            statusNewCard={statusNewCard}
-            motifRefus={motifRefus}
-            cardDisplay={cardDisplay}
-            isEcarteePourInspection={isEcarteePourInspection}
-          />
-        )}
-      </cacasseModal.Component>
+      {carcasseModal.isMounted && (
+        <LazyModal
+          modal={carcasseModal.modal}
+          size="large"
+          title={`${carcasse.espece} - N° ${carcasse.numero_bracelet}`}
+          buttons={[
+            {
+              children: 'Fermer',
+              onClick: () => carcasseModal.close(),
+            },
+          ]}
+        >
+          {(isOpen) =>
+            isOpen && (
+              <CarcasseDetails
+                carcasseId={carcasse.zacharie_carcasse_id}
+                statusNewCard={statusNewCard}
+                motifRefus={motifRefus}
+                cardDisplay={cardDisplay}
+                isEcarteePourInspection={isEcarteePourInspection}
+              />
+            )
+          }
+        </LazyModal>
+      )}
     </>
   );
 }
@@ -394,11 +430,12 @@ function buildModalTimeline(args: {
   fei: any;
   carcasse: Carcasse;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  intermediaires: Array<any>;
+  intermediaires: ReadonlyArray<any>;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   entities: Record<string, any>;
+  users: Record<string, { prenom: string | null; nom_de_famille: string | null }>;
 }): Array<ModalTimelineEvent> {
-  const { fei, carcasse, intermediaires, entities } = args;
+  const { fei, carcasse, intermediaires, entities, users } = args;
   const events: Array<ModalTimelineEvent> = [];
 
   if (fei?.date_mise_a_mort) {
@@ -425,10 +462,13 @@ function buildModalTimeline(args: {
   for (const ci of intermediaires) {
     if (!ci.prise_en_charge_at) continue;
     const entityName = entities[ci.intermediaire_entity_id]?.nom_d_usage ?? '';
+    const user = users[ci.intermediaire_user_id];
+    const userName = [user?.prenom, user?.nom_de_famille].filter(Boolean).join(' ');
+    const by = userName ? `${entityName} (${userName})` : entityName;
     const isEtg = ci.intermediaire_role === UserRoles.ETG;
     events.push({
       date: new Date(ci.prise_en_charge_at),
-      label: isEtg ? `Prise en charge par ETG ${entityName}` : `Carcasses prise en charge par ${entityName}`,
+      label: isEtg ? `Prise en charge par ETG ${by}` : `Carcasses prise en charge par ${by}`,
       withTime: true,
     });
   }
@@ -583,6 +623,20 @@ function CarcasseDetails({
     return commentaires;
   }, [carcassesIntermediaires, entities]);
 
+  const poidsIntermediaires = useMemo(() => {
+    const poids = [];
+    for (const carcasseIntermediaire of carcassesIntermediaires) {
+      if (carcasseIntermediaire?.intermediaire_poids) {
+        const intermediaireEntity = entities[carcasseIntermediaire.intermediaire_entity_id];
+        poids.push({
+          intermediaire: intermediaireEntity?.nom_d_usage,
+          poids: carcasseIntermediaire.intermediaire_poids,
+        });
+      }
+    }
+    return poids;
+  }, [carcassesIntermediaires, entities]);
+
   const examinateurInitialUser = fei.examinateur_initial_user_id
     ? users[fei.examinateur_initial_user_id!]
     : null;
@@ -646,8 +700,8 @@ function CarcasseDetails({
   }, [carcassesIntermediaires, entities]);
 
   const timelineEvents = useMemo(
-    () => buildModalTimeline({ fei, carcasse, intermediaires: carcassesIntermediaires, entities }),
-    [fei, carcasse, carcassesIntermediaires, entities]
+    () => buildModalTimeline({ fei, carcasse, intermediaires: carcassesIntermediaires, entities, users }),
+    [fei, carcasse, carcassesIntermediaires, entities, users]
   );
 
   const ipm1 = useMemo(() => {
@@ -889,6 +943,15 @@ function CarcasseDetails({
           </ul>
         </ModalCard>
       )}
+
+      {poidsIntermediaires.map((p, i) => (
+        <ModalCard
+          key={i}
+          title={`Poids renseigné par ${p.intermediaire}`}
+        >
+          <p className="text-sm">{p.poids}&nbsp;kg</p>
+        </ModalCard>
+      ))}
 
       {showIpm1AndIpm2 ? (
         <>

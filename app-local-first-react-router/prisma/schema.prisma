@@ -19,6 +19,7 @@ enum UserRoles {
   ASSOCIATION_CARITATIVE // Repas de chasse ou associatif
   REPAS_DE_CHASSE_OU_ASSOCIATIF // Repas de chasse ou associatif
   CONSOMMATEUR_FINAL // Je suis consommateur final
+  CIRCUIT_COURT // Circuit court sans catégorie plus précise (destinataire créé par un chasseur, non classé)
   LABORATOIRE // Laboratoire d'analyses trichine (LVD agréé ou LNR)
   FEDERATION // Membre d'une fédération (FDC / FRC / FNC) sans être chasseur : tableau de bord uniquement
 }
@@ -57,6 +58,9 @@ model User {
   updated_at                            DateTime                       @default(now()) @updatedAt
   last_login_at                         DateTime?
   deleted_at                            DateTime?
+  // Incrémenté par requestCarcassesReload() à chaque écriture d'une relation CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY, ou par un superadmin.
+  // Un appareil qui envoie une valeur inférieure re-télécharge tout son périmètre au prochain pull.
+  carcasses_reload_version              Int                            @default(0)
   onboarded_at                          DateTime?
   notifications                         UserNotifications[]            @default([EMAIL, PUSH])
   web_push_tokens                       String[]
@@ -118,6 +122,7 @@ enum EntityTypes {
   ASSOCIATION_CARITATIVE
   REPAS_DE_CHASSE_OU_ASSOCIATIF
   CONSOMMATEUR_FINAL
+  CIRCUIT_COURT // Circuit court sans catégorie plus précise (destinataire créé par un chasseur, non classé)
   LABORATOIRE // Laboratoire d'analyses trichine (LVD agréé ou LNR)
   FDC // Fédération Départementale des Chasseurs
   FRC // Fédération Régionale des Chasseurs
@@ -134,6 +139,8 @@ model Entity {
   code_postal                           String?
   ville                                 String?
   siret                                 String?
+  // saisie libre du chasseur à la création du destinataire (ex. « boucherie », « mon asso ») : sert à classer son type
+  qualite_du_destinataire               String?
   nom_prenom_responsable                String?
   prefecture_svi                        String?
   ccg_status                            String?
@@ -198,6 +205,8 @@ model Password {
   password                          String
   reset_password_last_email_sent_at DateTime?
   reset_password_token              String?
+  // date du dernier changement ou de la dernière réinitialisation du mot de passe : tout jeton de session émis avant est refusé
+  password_changed_at               DateTime?
   created_at                        DateTime  @default(now())
   updated_at                        DateTime  @default(now()) @updatedAt
   deleted_at                        DateTime?
@@ -292,6 +301,7 @@ model SecurityLog {
   created_at DateTime @default(now())
 
   @@index([email, action, created_at])
+  @@index([created_at])
 }
 
 // Journal des écritures faites depuis /admin (POST, PUT, DELETE), écrit par le middleware admin-audit-log.
@@ -505,6 +515,7 @@ model CarcasseIntermediaireHistory {
   intermediaire_prochain_detenteur_id_cache   String?
   created_at                                  DateTime?
   updated_at                                  DateTime?
+  carcasse_updated_at                         DateTime?
   deleted_at                                  DateTime?
   is_synced                                   Boolean?
   version                                     Int?
@@ -541,6 +552,7 @@ model UserHistory {
   updated_at                     DateTime?
   last_login_at                  DateTime?
   deleted_at                     DateTime?
+  carcasses_reload_version       Int?
   onboarded_at                   DateTime?
   notifications                  UserNotifications[]
   web_push_tokens                String[]
@@ -573,6 +585,7 @@ model EntityHistory {
   code_postal                      String?
   ville                            String?
   siret                            String?
+  qualite_du_destinataire          String?
   nom_prenom_responsable           String?
   prefecture_svi                   String?
   ccg_status                       String?
@@ -647,6 +660,7 @@ enum FeiOwnerRole {
   ASSOCIATION_CARITATIVE
   REPAS_DE_CHASSE_OU_ASSOCIATIF
   CONSOMMATEUR_FINAL
+  CIRCUIT_COURT
 }
 
 // Fiche d'Examen Initial
@@ -933,6 +947,8 @@ model Carcasse {
   @@index([deleted_at, created_at])
   @@index([numero_bracelet])
   @@index([deleted_at, updated_at])
+  // pagination par curseur du pull GET /carcasse (synchro avec withDeleted : pas de filtre deleted_at)
+  @@index([updated_at(sort: Desc), zacharie_carcasse_id(sort: Desc)])
   @@index([intermediaire_carcasse_refus_intermediaire_id])
   @@index([intermediaire_carcasse_manquante])
   // Colonnes de propriété utilisées dans le OR de GET /carcasse (cf carcasse.ts).
@@ -948,6 +964,7 @@ model Carcasse {
   @@index([current_owner_user_id, updated_at(sort: Desc)])
   @@index([next_owner_user_id, updated_at(sort: Desc)])
   @@index([prev_owner_user_id, updated_at(sort: Desc)])
+  @@index([premier_detenteur_depot_entity_id, updated_at(sort: Desc)])
 }
 
 enum CarcasseCertificatType {
@@ -1030,6 +1047,9 @@ model CarcasseIntermediaire {
   intermediaire_prochain_detenteur_id_cache   String?
   created_at                                  DateTime      @default(now())
   updated_at                                  DateTime      @default(now()) @updatedAt
+  // copie de Carcasse.updated_at, posée par trigger (cf migration carcasse_intermediaire_carcasse_updated_at) :
+  // sert la branche CarcasseIntermediaire du pull GET /carcasse, triée par date de carcasse
+  carcasse_updated_at                         DateTime?
   deleted_at                                  DateTime?
   is_synced                                   Boolean       @default(true) // just for typing purppose with zustand frontend
   // verrou optimiste du /sync, incrémenté par le serveur à chaque écriture (voir utils/sync-version.ts)
@@ -1044,6 +1064,8 @@ model CarcasseIntermediaire {
   @@index([commentaire])
   @@index([created_at])
   @@index([intermediaire_entity_id])
+  @@index([intermediaire_entity_id, carcasse_updated_at(sort: Desc), zacharie_carcasse_id(sort: Desc)])
+  @@index([intermediaire_depot_entity_id, carcasse_updated_at(sort: Desc), zacharie_carcasse_id(sort: Desc)])
   @@index([intermediaire_user_id])
   @@index([fei_numero, prise_en_charge_at, created_at])
   // Chargement des intermédiaires par carcasse dans GET /carcasse (zacharie_carcasse_id IN [...]).
@@ -1103,29 +1125,28 @@ enum ApiKeyScope {
   FEI_READ_FOR_ENTITY
   CARCASSE_READ_FOR_USER
   CARCASSE_READ_FOR_ENTITY
-  USER_LOGIN_FOR_USER // se connecter au compte de l'utilisateur via un access token (créer des fiches en son nom)
 }
 
 model ApiKey {
-  id                     String        @id @default(uuid())
-  private_key            String        @unique
-  public_key             String        @unique
-  dedicated_to_entity_id String?
-  name                   String
-  slug_for_context       String?
-  description            String? // Purpose of the API key
-  webhook_url            String? // Webhook URL for the API key
-  frame_ancestors        String[]      @default([]) // Origines autorisées à afficher Zacharie dans une iframe (CSP frame-ancestors)
-  active                 Boolean       @default(true)
-  expires_at             DateTime? // Optional expiration date
-  last_used_at           DateTime? // Track when the key was last used
-  access_token           String?       @unique
-  access_token_read_at   DateTime?
-  scopes                 ApiKeyScope[] // Array of permissions/scopes
-  rate_limit             Int? // Requests per minute/hour allowed
-  created_at             DateTime      @default(now())
-  updated_at             DateTime      @default(now()) @updatedAt
-  deleted_at             DateTime? // Soft delete support
+  id                      String        @id @default(uuid())
+  private_key             String        @unique
+  public_key              String        @unique
+  dedicated_to_entity_id  String?
+  name                    String
+  slug_for_context        String?
+  description             String? // Purpose of the API key
+  webhook_url             String? // Webhook URL for the API key
+  active                  Boolean       @default(true)
+  expires_at              DateTime? // Optional expiration date
+  last_used_at            DateTime? // Track when the key was last used
+  access_token            String?       @unique
+  access_token_read_at    DateTime?
+  access_token_expires_at DateTime?
+  scopes                  ApiKeyScope[] // Array of permissions/scopes
+  rate_limit              Int? // Requests per minute/hour allowed
+  created_at              DateTime      @default(now())
+  updated_at              DateTime      @default(now()) @updatedAt
+  deleted_at              DateTime? // Soft delete support
 
   // Relations
   approvals ApiKeyApprovalByUserOrEntity[]
@@ -1143,15 +1164,13 @@ enum ApiKeyApprovalStatus {
 }
 
 model ApiKeyApprovalByUserOrEntity {
-  id                      String               @id @default(uuid())
-  api_key_id              String
-  user_id                 String?
-  entity_id               String?
-  status                  ApiKeyApprovalStatus
-  access_token            String?              @unique
-  access_token_created_at DateTime?
-  created_at              DateTime             @default(now())
-  updated_at              DateTime             @default(now()) @updatedAt
+  id         String               @id @default(uuid())
+  api_key_id String
+  user_id    String?
+  entity_id  String?
+  status     ApiKeyApprovalStatus
+  created_at DateTime             @default(now())
+  updated_at DateTime             @default(now()) @updatedAt
 
   // Relations
   ApiKey ApiKey  @relation(fields: [api_key_id], references: [id], onDelete: Cascade)
@@ -1788,4 +1807,46 @@ model MatomoReferrersDaily {
 
   @@id([date, referrer_type])
   @@map("matomo_referrers_daily")
+}
+
+enum StatsRefCircuit {
+  LONG
+  COURT
+}
+
+enum StatsRefIndicateur {
+  VOLUME_GLOBAL
+  OBJECTIF_PART_TRACEE
+  TAUX_SAISIE
+  TAUX_SAISIE_BPH_HORS_ZACHARIE
+}
+
+// Références nationales des KPI (volumes, objectifs, taux), saisies dans /app/admin/stats-ref, lues par Metabase.
+// `saison` au format « 2025-2026 ». `valeur` : volumes en carcasses, taux et objectifs en pourcentage (45 = 45 %).
+model StatsRefNational {
+  id          String             @id @default(uuid())
+  saison      String
+  circuit     StatsRefCircuit
+  type_gibier CarcasseType
+  indicateur  StatsRefIndicateur
+  valeur      Float
+  source      String?
+  created_at  DateTime           @default(now())
+  updated_at  DateTime           @default(now()) @updatedAt
+
+  @@unique([saison, circuit, type_gibier, indicateur])
+  @@map("stats_ref_national")
+}
+
+// Tableaux de chasse OFB par département, importés par scripts/20261110_import_ofb_tableau_chasse.sql, lus par Metabase.
+// `departement` au format « 01 », « 2A », « 971 ».
+model StatsRefOfbTableauChasse {
+  saison      String
+  departement String
+  espece      String
+  nombre      Int
+  updated_at  DateTime @default(now()) @updatedAt
+
+  @@id([saison, departement, espece])
+  @@map("stats_ref_ofb_tableau_chasse")
 }

@@ -25,8 +25,8 @@
       "WebhookAuth": {
         "type": "apiKey",
         "in": "header",
-        "name": "Authorization",
-        "description": "Authentification webhook. Zacharie enverra 'Bearer VOTRE_CLE_API' à votre endpoint"
+        "name": "X-Zacharie-Signature",
+        "description": "Signature webhook. Zacharie envoie 'X-Zacharie-Timestamp' (secondes Unix) et 'X-Zacharie-Signature: sha256=HMAC-SHA256(VOTRE_CLE_API, timestamp + \".\" + corps brut)'. La clé API n'est jamais envoyée."
       }
     },
     "schemas": {
@@ -47,35 +47,14 @@
               },
               "habilitePourExamenInitial": {
                 "type": "boolean",
-                "description": "Indique si l'utilisateur est habilité pour examen initial"
+                "nullable": true,
+                "description": "Indique si l'utilisateur est habilité pour examen initial. Renseigné seulement quand `approvalStatus` vaut `APPROVED`, sinon `null`."
               }
             }
           },
           "message": {
             "type": "string",
             "description": "Message informatif"
-          }
-        }
-      },
-      "AccessTokenResponse": {
-        "type": "object",
-        "properties": {
-          "ok": {
-            "type": "boolean",
-            "description": "Indique si la requête s'est bien déroulée"
-          },
-          "data": {
-            "type": "object",
-            "properties": {
-              "accessToken": {
-                "type": "string",
-                "description": "Token d'accès généré pour l'utilisateur"
-              }
-            }
-          },
-          "message": {
-            "type": "string",
-            "description": "Message informatif avec exemple d'utilisation"
           }
         }
       },
@@ -250,7 +229,7 @@
             "items": {
               "$ref": "#/components/schemas/Carcasse"
             },
-            "description": "Liste des carcasses associées à cette FEI"
+            "description": "Carcasses de cette FEI dans le périmètre de la clé, plus les carcasses refusées ou manquantes du même lot (même premier détenteur, même destinataire). Les carcasses de la fiche envoyées à un autre destinataire ne sont pas renvoyées."
           }
         }
       },
@@ -744,7 +723,7 @@
     "/approval-request/user": {
       "post": {
         "summary": "Demander l'approbation d'un utilisateur",
-        "description": "Permet à une application tierce de demander l'approbation d'un utilisateur pour accéder à ses données. L'utilisateur recevra une notification et pourra approuver ou rejeter la demande.",
+        "description": "Permet à une application tierce de demander l'approbation d'un utilisateur pour accéder à ses données. L'utilisateur recevra une notification et pourra approuver ou rejeter la demande.\n\n**Confidentialité :** la réponse ne dit pas si l'email correspond à un compte Zacharie. Un email inconnu reçoit la même réponse qu'une demande en attente (`approvalStatus: PENDING`). `habilitePourExamenInitial` n'est renseigné qu'une fois la demande approuvée.\n\n**Périmètre de l'approbation :** l'utilisateur partage les fiches et carcasses dont il est lui-même examinateur initial, premier détenteur ou détenteur. Il ne partage les données d'une entité (association de chasse, collecteur, ETG, SVI…) que s'il en est administrateur (ADMIN). Un simple membre (MEMBER) d'une entité ne partage pas les données de cette entité.",
         "requestBody": {
           "required": true,
           "content": {
@@ -776,7 +755,7 @@
             }
           },
           "400": {
-            "description": "Erreur de paramètres - Format d'email invalide ou utilisateur non trouvé",
+            "description": "Erreur de paramètres - Format d'email invalide",
             "content": {
               "application/json": {
                 "schema": {
@@ -799,82 +778,24 @@
         "tags": ["Approbations - Accès Tiers"]
       }
     },
-    "/access-token/user": {
-      "post": {
-        "summary": "Générer un token d'accès pour un utilisateur",
-        "description": "Génère un token d'accès temporaire pour un utilisateur qui a préalablement approuvé votre demande. Ce token peut être utilisé pour connecter automatiquement l'utilisateur à son compte Zacharie via une URL avec paramètres. La clé API doit avoir le scope `USER_LOGIN_FOR_USER`. Le token expire après 5 minutes et ne sert qu'une fois. La session ouverte dure 24 heures.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "email": {
-                    "type": "string",
-                    "format": "email",
-                    "example": "utilisateur@example.com",
-                    "description": "Email de l'utilisateur pour lequel générer le token"
-                  }
-                },
-                "required": ["email"]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Succès - Token d'accès généré",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AccessTokenResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Erreur - Email invalide, utilisateur non trouvé, pas de demande d'approbation ou demande non approuvée",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Accès interdit - Clé API invalide ou non autorisée",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "tags": ["Token d'accès - Accès Tiers"]
-      }
-    },
     "/nouvelle-fiche": {
       "get": {
         "summary": "Créer une nouvelle FEI via URL (Frontend)",
-        "description": "URL frontend permettant de créer automatiquement une nouvelle fiche d'examen initial (FEI) avec authentification par token d'accès. Cette URL doit être utilisée après avoir généré un token via `/access-token/user`. **Note: Cette URL pointe vers zacharie.beta.gouv.fr, pas vers l'API.**",
+        "description": "Lien à ouvrir pour créer une nouvelle fiche d'examen initial (FEI) pré-remplie. Le lien ne contient aucun secret : si l'utilisateur a l'application Zacharie installée sur son téléphone, le lien l'ouvre directement ; sinon il s'ouvre dans le navigateur. Si l'utilisateur n'est pas connecté, Zacharie lui demande de se connecter puis crée la fiche. Seul un compte chasseur examinateur initial peut créer une fiche. **Note: Cette URL pointe vers zacharie.beta.gouv.fr, pas vers l'API.**",
         "externalDocs": {
           "description": "URL complète",
           "url": "https://zacharie.beta.gouv.fr/app/nouvelle-fiche"
         },
         "parameters": [
           {
-            "name": "access_token",
+            "name": "contexte",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
-              "example": "abc123def456..."
+              "example": "mon-application"
             },
-            "description": "Token d'accès généré via /access-token/user"
+            "description": "Identifiant de votre application (fourni par l'équipe Zacharie avec votre clé API). Il est enregistré comme contexte de création de la fiche. Un identifiant inconnu est ignoré."
           },
           {
             "name": "date_mise_a_mort",
@@ -944,50 +865,19 @@
                 "value": ["FR123456789,Sanglier,1", "FR987654321,Cerf,2", "FR555666777,Chevreuil"]
               }
             }
-          },
-          {
-            "name": "embedded",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "enum": ["true"],
-              "example": "true"
-            },
-            "description": "À utiliser quand Zacharie est affiché dans une iframe ou une WebView de votre application : masque la navigation de Zacharie (menu, liens de compte, liens du pied de page). Le mode reste actif pendant toute la session de l'iframe / WebView, y compris après la redirection vers la fiche créée."
           }
         ],
         "responses": {
           "302": {
-            "description": "Redirection vers la FEI créée - L'utilisateur est redirigé vers /app/chasseur/fei/{numero_fei}"
+            "description": "Redirection vers la FEI créée - L'utilisateur est redirigé vers /app/chasseur/fei/{numero_fei}. S'il n'est pas connecté, il passe d'abord par /app/connexion."
           },
           "200": {
-            "description": "Page d'erreur affichée si les paramètres sont invalides ou si l'authentification échoue",
+            "description": "Page d'erreur affichée si les paramètres sont invalides ou si le compte n'est pas un compte chasseur",
             "content": {
               "text/html": {
                 "schema": {
                   "type": "string",
                   "description": "Page HTML d'erreur avec message explicatif"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Paramètres invalides",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Accès non autorisé",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -1000,7 +890,7 @@
     "/fei/user": {
       "get": {
         "summary": "Récupérer les FEI d'un utilisateur",
-        "description": "Récupère toutes les fiches d'examen initial d'un utilisateur dans une plage de dates donnée (nécessite l'email de l'utilisateur et son consentement préalable). Cette route permet aux applications tierces d'accéder aux données d'un utilisateur qui a donné son accord. Les fiches sont triées de la plus récente à la plus ancienne (date de mise à mort, puis date de création).",
+        "description": "Récupère toutes les fiches d'examen initial d'un utilisateur dans une plage de dates donnée (nécessite l'email de l'utilisateur et son consentement préalable). Seules les données que l'utilisateur partage sont renvoyées : les siennes, et celles des entités dont il est administrateur (ADMIN), jamais celles des entités dont il est simple membre (MEMBER). Cette route permet aux applications tierces d'accéder aux données d'un utilisateur qui a donné son accord. Les fiches sont triées de la plus récente à la plus ancienne (date de mise à mort, puis date de création).",
         "parameters": [
           {
             "name": "date_from",
@@ -1058,7 +948,7 @@
             }
           },
           "403": {
-            "description": "Accès interdit - Clé API invalide, utilisateur non autorisé ou pas de consentement",
+            "description": "Accès interdit - Clé API invalide, rôle non autorisé ou pas d'accès approuvé. Un email inconnu et une demande absente, en attente ou rejetée reçoivent le même message.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1074,7 +964,7 @@
     "/fei/user/{fei_numero}": {
       "get": {
         "summary": "Récupérer une FEI spécifique d'un utilisateur par numéro",
-        "description": "Récupère une fiche d'examen initial spécifique par son numéro pour un utilisateur (nécessite l'email de l'utilisateur et son consentement préalable). Cette route permet aux applications tierces d'accéder à une FEI spécifique d'un utilisateur qui a donné son accord.",
+        "description": "Récupère une fiche d'examen initial spécifique par son numéro pour un utilisateur (nécessite l'email de l'utilisateur et son consentement préalable). Seules les données que l'utilisateur partage sont renvoyées : les siennes, et celles des entités dont il est administrateur (ADMIN), jamais celles des entités dont il est simple membre (MEMBER). Cette route permet aux applications tierces d'accéder à une FEI spécifique d'un utilisateur qui a donné son accord.",
         "parameters": [
           {
             "name": "fei_numero",
@@ -1138,7 +1028,7 @@
             }
           },
           "403": {
-            "description": "Accès interdit - Clé API invalide, utilisateur non autorisé ou pas de consentement",
+            "description": "Accès interdit - Clé API invalide, rôle non autorisé ou pas d'accès approuvé. Un email inconnu et une demande absente, en attente ou rejetée reçoivent le même message.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1164,7 +1054,7 @@
     "/carcasse/user/{date_mise_a_mort}/{numero_bracelet}": {
       "get": {
         "summary": "Récupérer une carcasse pour un utilisateur",
-        "description": "Récupère une carcasse spécifique au nom d'un utilisateur (nécessite l'email de l'utilisateur et son consentement préalable). Cette route permet aux applications tierces d'accéder aux données d'un utilisateur qui a donné son accord.",
+        "description": "Récupère une carcasse spécifique au nom d'un utilisateur (nécessite l'email de l'utilisateur et son consentement préalable). Seules les données que l'utilisateur partage sont renvoyées : les siennes, et celles des entités dont il est administrateur (ADMIN), jamais celles des entités dont il est simple membre (MEMBER). Cette route permet aux applications tierces d'accéder aux données d'un utilisateur qui a donné son accord.",
         "parameters": [
           {
             "name": "date_mise_a_mort",
@@ -1221,7 +1111,7 @@
             }
           },
           "403": {
-            "description": "Accès interdit - Clé API invalide, utilisateur non autorisé ou pas de consentement",
+            "description": "Accès interdit - Clé API invalide, rôle non autorisé ou pas d'accès approuvé. Un email inconnu et une demande absente, en attente ou rejetée reçoivent le même message.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1247,7 +1137,7 @@
     "/carcasse/user": {
       "get": {
         "summary": "Récupérer les carcasses d'un utilisateur",
-        "description": "Récupère toutes les carcasses d'un utilisateur dans une plage de dates donnée (nécessite l'email de l'utilisateur et son consentement préalable). Cette route permet aux applications tierces d'accéder aux données d'un utilisateur qui a donné son accord.",
+        "description": "Récupère toutes les carcasses d'un utilisateur dans une plage de dates donnée (nécessite l'email de l'utilisateur et son consentement préalable). Seules les données que l'utilisateur partage sont renvoyées : les siennes, et celles des entités dont il est administrateur (ADMIN), jamais celles des entités dont il est simple membre (MEMBER). Cette route permet aux applications tierces d'accéder aux données d'un utilisateur qui a donné son accord.",
         "parameters": [
           {
             "name": "date_from",
@@ -1305,7 +1195,7 @@
             }
           },
           "403": {
-            "description": "Accès interdit - Clé API invalide, utilisateur non autorisé ou pas de consentement",
+            "description": "Accès interdit - Clé API invalide, rôle non autorisé ou pas d'accès approuvé. Un email inconnu et une demande absente, en attente ou rejetée reçoivent le même message.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1321,7 +1211,7 @@
     "/webhooks/votre-endpoint": {
       "post": {
         "summary": "Endpoint webhook à implémenter côté client",
-        "description": "**Cet endpoint doit être implémenté par votre application** pour recevoir les notifications en temps réel des événements Zacharie concernant les utilisateurs qui vous ont donné leur consentement. L'URL de cet endpoint doit être configurée dans votre clé API via le champ `webhook_url`.\n\n**Important:** Vous ne recevrez que les événements des utilisateurs qui ont approuvé votre accès à leurs données.\n\n**Configuration:** Ajoutez l'URL de votre endpoint dans votre clé API.\n\n**Sécurité:** Zacharie enverra un header `Authorization: Bearer {votre_cle_api}` pour authentifier les requêtes.\n\n**Événements disponibles:**\n- `USER_APPROVED_ACCESS`: L'accès à votre clé API a été approuvé\n- `USER_REJECTED_ACCESS`: L'accès à votre clé API a été refusé\n- `FEI_APPROBATION_MISE_SUR_LE_MARCHE`: L'examinateur initial a approuvé la mise sur le marché\n- `CARCASSE_ASSIGNEE_AU_PROCHAIN_DETENTEUR`: Une carcasse a été assignée au prochain détenteur\n- `CARCASSE_ASSIGNEE_AU_SVI`: Une carcasse a été assignée au Service Vétérinaire d'Inspection\n- `CARCASSE_CLOTUREE`: Une carcasse a été clôturée\n- `FEI_CLOTUREE`: La FEI a été clôturée\n\n**Exemple d'implémentation:**\n```javascript\napp.post('/webhooks/zacharie', (req, res) => {\n  // Vérifier l'authentification\n  const authHeader = req.headers.authorization;\n  if (!authHeader?.startsWith('Bearer ')) {\n    return res.status(401).json({ ok: false });\n  }\n  \n  const token = authHeader.split(' ')[1];\n  if (token !== process.env.ZACHARIE_API_KEY) {\n    return res.status(403).json({ ok: false });\n  }\n  \n  // Traiter le webhook\n  const { event, fei, carcasses } = req.body;\n  console.log(`Événement: ${event}`, { fei, carcasses });\n  \n  // Votre logique métier ici\n  \n  res.json({ ok: true });\n});\n```",
+        "description": "**Cet endpoint doit être implémenté par votre application** pour recevoir les notifications en temps réel des événements Zacharie concernant les utilisateurs qui vous ont donné leur consentement. L'URL de cet endpoint doit être configurée dans votre clé API via le champ `webhook_url`.\n\n**Important:** Vous ne recevrez que les événements des utilisateurs qui ont approuvé votre accès à leurs données, et seulement pour les fiches et carcasses qu'ils partagent : les leurs, et celles des entités dont ils sont administrateurs (ADMIN), jamais celles des entités dont ils sont simples membres (MEMBER).\n\n**Configuration:** Ajoutez l'URL de votre endpoint dans votre clé API.\n\n**Sécurité:** Zacharie n'envoie jamais votre clé API. Il signe chaque requête avec elle : le header `X-Zacharie-Timestamp` contient l'heure d'envoi (secondes Unix) et le header `X-Zacharie-Signature` contient `sha256=` suivi du HMAC-SHA256 hexadécimal de `{timestamp}.{corps brut}`, calculé avec votre clé API comme secret. Recalculez la signature sur le corps brut (avant parsing JSON), comparez-la en temps constant, et refusez un timestamp de plus de 5 minutes.\n\n**Événements disponibles:**\n- `USER_APPROVED_ACCESS`: L'accès à votre clé API a été approuvé\n- `USER_REJECTED_ACCESS`: L'accès à votre clé API a été refusé\n- `FEI_APPROBATION_MISE_SUR_LE_MARCHE`: L'examinateur initial a approuvé la mise sur le marché\n- `CARCASSE_ASSIGNEE_AU_PROCHAIN_DETENTEUR`: Une carcasse a été assignée au prochain détenteur\n- `CARCASSE_ASSIGNEE_AU_SVI`: Une carcasse a été assignée au Service Vétérinaire d'Inspection\n- `CARCASSE_CLOTUREE`: Une carcasse a été clôturée\n- `FEI_CLOTUREE`: La FEI a été clôturée\n\n**Exemple d'implémentation:**\n```javascript\nconst crypto = require('crypto');\n\napp.post('/webhooks/zacharie', express.raw({ type: 'application/json' }), (req, res) => {\n  // Vérifier la signature sur le corps brut\n  const timestamp = req.headers['x-zacharie-timestamp'];\n  const signature = req.headers['x-zacharie-signature'] ?? '';\n  if (!timestamp || Math.abs(Date.now() / 1000 - Number(timestamp)) > 300) {\n    return res.status(401).json({ ok: false });\n  }\n  const body = req.body.toString('utf8');\n  const expected =\n    'sha256=' + crypto.createHmac('sha256', process.env.ZACHARIE_API_KEY).update(`${timestamp}.${body}`).digest('hex');\n  if (expected.length !== signature.length || !crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(signature))) {\n    return res.status(403).json({ ok: false });\n  }\n  \n  // Traiter le webhook\n  const { event, fei, carcasses } = JSON.parse(body);\n  console.log(`Événement: ${event}`, { fei, carcasses });\n  \n  // Votre logique métier ici\n  \n  res.json({ ok: true });\n});\n```",
         "requestBody": {
           "required": true,
           "content": {
@@ -1354,10 +1244,10 @@
             }
           },
           "401": {
-            "description": "Authentification échouée - Token Bearer invalide"
+            "description": "Signature ou timestamp absent, ou timestamp de plus de 5 minutes"
           },
           "403": {
-            "description": "Accès interdit - Clé API invalide"
+            "description": "Signature invalide"
           },
           "500": {
             "description": "Erreur serveur lors du traitement du webhook"

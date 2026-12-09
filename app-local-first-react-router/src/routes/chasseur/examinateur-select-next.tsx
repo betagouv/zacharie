@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react';
-import { Input } from '@codegouvfr/react-dsfr/Input';
-import { Prisma, Entity, UserRoles, EntityTypes, FeiOwnerRole } from '@prisma/client';
-import type { UserForFeiResponse } from '@api/src/types/responses';
+import { Input } from '@app/components/Input';
+import { Prisma, UserRoles, EntityTypes, FeiOwnerRole } from '@prisma/client';
+import type { UserPartenaireResponse } from '@api/src/types/responses';
+import type { EntityForFiche } from '@api/src/types/entity';
+import { mergeUserPartenaire } from '@app/utils/merge-user-partenaire';
 import type { UserForFei } from '~/src/types/user';
 import { Button } from '@codegouvfr/react-dsfr/Button';
 import { Select } from '@codegouvfr/react-dsfr/Select';
@@ -354,13 +356,13 @@ export default function SelectNextForExaminateur({
             </option>
           </Select>
           {(!nextOwnerUserOrEntityId ||
-            (nextOwnerUserOrEntityId !== fei.premier_detenteur_user_id &&
-              nextOwnerUserOrEntityId !== fei.premier_detenteur_entity_id)) && (
+            nextOwnerUserOrEntityId !==
+              (fei.premier_detenteur_entity_id ?? fei.premier_detenteur_user_id)) && (
             <>
               <Button
                 type="button"
                 disabled={disabled}
-                onClick={() => handleSubmitFromSelect()}
+                onClick={() => handleSubmitFromSelect(nextOwnerUser?.id)}
               >
                 Continuer
               </Button>
@@ -391,7 +393,7 @@ export default function SelectNextForExaminateur({
                   email: email,
                   numero: fei.numero,
                 },
-              }).then((response) => response as UserForFeiResponse);
+              }).then((response) => response as UserPartenaireResponse);
               setIsSearchingUser(false);
               if (userSearchResponse.ok) {
                 const nextPremierDetenteur = userSearchResponse.data?.user;
@@ -405,7 +407,10 @@ export default function SelectNextForExaminateur({
                     : [...state.detenteursInitiauxIds, nextPremierDetenteur.id],
                   users: {
                     ...state.users,
-                    [nextPremierDetenteur.id]: nextPremierDetenteur,
+                    [nextPremierDetenteur.id]: mergeUserPartenaire(
+                      state.users[nextPremierDetenteur.id],
+                      nextPremierDetenteur
+                    ),
                   },
                 }));
                 setShowSearchUserByEmail(false);
@@ -499,7 +504,7 @@ export default function SelectNextForExaminateur({
 }
 
 type NextOwnerOptionProps = {
-  potentielOwner: UserForFei | Entity;
+  potentielOwner: UserForFei | EntityForFiche;
   user: UserForFei;
   nextOwnerIsEntity?: boolean;
   nextOwnerIsUser?: boolean;
@@ -513,7 +518,7 @@ const NextOwnerOption = ({
 }: NextOwnerOptionProps) => {
   let label = '';
   if (nextOwnerIsEntity) {
-    potentielOwner = potentielOwner as unknown as Entity;
+    potentielOwner = potentielOwner as unknown as EntityForFiche;
     label = `${potentielOwner.nom_d_usage}`;
     if (potentielOwner.code_postal) {
       label += ` - ${potentielOwner.code_postal} ${potentielOwner.ville}`;

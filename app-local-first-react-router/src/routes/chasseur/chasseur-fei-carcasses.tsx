@@ -1,9 +1,9 @@
 import NouvelleCarcasse from './examinateur-carcasses-nouvelle';
 import { UserRoles } from '@prisma/client';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useMemo, useRef, useState } from 'react';
 import { Button } from '@codegouvfr/react-dsfr/Button';
 import Alert from '@codegouvfr/react-dsfr/Alert';
-import { createModal } from '@codegouvfr/react-dsfr/Modal';
+import { createModal } from '@app/components/Modal';
 import { useIsModalOpen } from '@codegouvfr/react-dsfr/Modal/useIsModalOpen';
 import CarcasseExamenInitialForm from '@app/components/CarcasseExamenInitialForm';
 import { formatCarcasseLotCount } from '@app/utils/count-carcasses';
@@ -14,20 +14,14 @@ import { useCarcassesForFei } from '@app/utils/get-carcasses-for-fei';
 import dayjs from 'dayjs';
 import { createHistoryInput } from '@app/utils/create-history-entry';
 import CardCarcasse from '@app/components/CardCarcasse';
+import LazyModal from '@app/components/LazyModal';
+import { useLazyModal } from '@app/utils/use-lazy-modal';
 import { isCarcasseDejaEnvoyee, isCarcassePriseEnChargeEnAval } from '@app/utils/carcasse-deja-envoyee';
 import type { Carcasse } from '@prisma/client';
-import { lookupAnomalie } from '@app/utils/anomalies-referentiel';
+import { anomalieSeverity, lookupAnomalie } from '@app/utils/anomalies-referentiel';
 import { USAGE_DOMESTIQUE_ID, USAGE_DOMESTIQUE_LABEL } from '@app/utils/usage-domestique';
 import { track } from '@app/services/matomo';
 import { syncData } from '@app/utils/sync-data';
-
-// Gravité du référentiel (1 bénin → 4 danger) vers la sévérité DSFR.
-// Sans niveau renseigné on reste sur l'avertissement : l'anomalie porte quand même un message.
-function alertSeverity(alertLevel: number | null): 'info' | 'warning' | 'error' {
-  if (alertLevel === 4) return 'error';
-  if (alertLevel === 1) return 'info';
-  return 'warning';
-}
 
 export default function CarcassesExaminateur({
   canEdit,
@@ -106,14 +100,17 @@ export default function CarcassesExaminateur({
 
   // Synthèse des anomalies renseignées sur l'ensemble des carcasses de la fiche,
   // pour la modale de confirmation. `total` = nombre total renseigné ;
-  // `avecMessage` = anomalies distinctes porteuses d'un avertissement (dédupliquées).
+  // `avecMessage` = anomalies distinctes porteuses d'un avertissement (dédupliquées),
+  // avec les carcasses concernées pour les retrouver dans la liste.
   const { total: anomaliesTotal, avecMessage: anomaliesAvecMessage } = useMemo(() => {
     let total = 0;
-    const seen = new Set<string>();
     // On garde le canonical : un même intitulé existe dans plusieurs familles
     // (« Abcès », « Echinococcose », « Lésions hémorragiques » sont chacun sur deux systèmes)
     // avec des messages différents. C'est lui qui identifie l'anomalie, pas l'intitulé.
-    const avecMessage: Array<{ canonical: string; message: string; alertLevel: number | null }> = [];
+    const byCanonical = new Map<
+      string,
+      { canonical: string; message: string; alertLevel: number | null; carcasses: string[] }
+    >();
     for (const carcasse of carcasses) {
       const canonicals = [
         ...(carcasse.examinateur_anomalies_carcasse ?? []),
@@ -121,20 +118,23 @@ export default function CarcassesExaminateur({
       ];
       total += canonicals.length;
       for (const canonical of canonicals) {
-        if (seen.has(canonical)) continue;
-        seen.add(canonical);
         const found = lookupAnomalie(canonical);
-        if (found?.item.message) {
-          avecMessage.push({
+        if (!found?.item.message) continue;
+        let entry = byCanonical.get(found.canonical);
+        if (!entry) {
+          entry = {
             canonical: found.canonical,
             message: found.item.message,
             alertLevel: found.item.alert_level,
-          });
+            carcasses: [],
+          };
+          byCanonical.set(found.canonical, entry);
         }
+        entry.carcasses.push(`${carcasse.espece} N°\u00A0${carcasse.numero_bracelet}`);
       }
     }
     // Les plus graves en tête ; celles dont le référentiel ne donne pas le niveau ferment la marche.
-    avecMessage.sort((a, b) => (b.alertLevel ?? 0) - (a.alertLevel ?? 0));
+    const avecMessage = [...byCanonical.values()].sort((a, b) => (b.alertLevel ?? 0) - (a.alertLevel ?? 0));
     return { total, avecMessage };
   }, [carcasses]);
 
@@ -268,12 +268,20 @@ export default function CarcassesExaminateur({
                 <p className="mb-0">
                   Vous avez renseigné {anomaliesTotal} anomalie{anomaliesTotal > 1 ? 's' : ''}.
                 </p>
-                {anomaliesAvecMessage.map(({ canonical, message, alertLevel }) => (
+                {anomaliesAvecMessage.map(({ canonical, message, alertLevel, carcasses }) => (
                   <Alert
                     key={canonical}
-                    severity={alertSeverity(alertLevel)}
+                    severity={anomalieSeverity(alertLevel)}
                     title={canonical}
-                    description={message}
+                    description={
+                      <>
+                        {message}
+                        <span className="mt-2 block font-bold">
+                          {carcasses.length > 1 ? 'Carcasses concernées' : 'Carcasse concernée'}
+                          &nbsp;: {carcasses.join(', ')}
+                        </span>
+                      </>
+                    }
                   />
                 ))}
               </div>
@@ -307,7 +315,9 @@ export default function CarcassesExaminateur({
   );
 }
 
-export function CarcasseExaminateur({
+// memo : ajouter une carcasse ne re-rend pas les autres cartes de la liste (les objets carcasse
+// non modifiés gardent la même référence dans le store)
+export const CarcasseExaminateur = memo(function CarcasseExaminateur({
   carcasse,
   canEditAsPremierDetenteur,
   canEditAsExaminateurInitial,
@@ -320,13 +330,8 @@ export function CarcasseExaminateur({
   const updateCarcasse = useZustandStore((state) => state.updateCarcasse);
   const addLog = useZustandStore((state) => state.addLog);
 
-  const editModal = useRef(
-    createModal({ id: `carcasse-edit-${carcasse.zacharie_carcasse_id}`, isOpenedByDefault: false })
-  ).current;
-  const isEditModalOpen = useIsModalOpen(editModal);
-  const confirmDeleteModal = useRef(
-    createModal({ id: `carcasse-delete-${carcasse.zacharie_carcasse_id}`, isOpenedByDefault: false })
-  ).current;
+  const editModal = useLazyModal(`carcasse-edit-${carcasse.zacharie_carcasse_id}`);
+  const confirmDeleteModal = useLazyModal(`carcasse-delete-${carcasse.zacharie_carcasse_id}`);
 
   // Une carcasse prise en charge par l'aval ne se modifie ni ne se supprime plus, même si d'autres
   // carcasses de la fiche sont restées et rouvrent les droits d'édition du chasseur. Tant que la
@@ -393,51 +398,59 @@ export function CarcasseExaminateur({
         onEdit={() => editModal.open()}
         onClick={() => editModal.open()}
       />
-      <editModal.Component
-        size="large"
-        title={`${carcasse.espece || 'Carcasse'} — N° ${carcasse.numero_bracelet}`}
-        buttons={[
-          {
-            children: 'Supprimer',
-            priority: 'tertiary no outline',
-            iconId: 'fr-icon-delete-bin-line',
-            className: 'text-error-main-525',
-            doClosesModal: false,
-            // On ferme la modale d'édition avant d'ouvrir la confirmation :
-            // les modales DSFR ne s'empilent pas proprement (verrou de scroll booléen).
-            onClick: () => {
-              editModal.close();
-              confirmDeleteModal.open();
+      {editModal.isMounted && (
+        <LazyModal
+          modal={editModal.modal}
+          size="large"
+          title={`${carcasse.espece || 'Carcasse'} — N° ${carcasse.numero_bracelet}`}
+          buttons={[
+            {
+              children: 'Supprimer',
+              priority: 'tertiary no outline',
+              iconId: 'fr-icon-delete-bin-line',
+              className: 'text-error-main-525',
+              doClosesModal: false,
+              // On ferme la modale d'édition avant d'ouvrir la confirmation :
+              // les modales DSFR ne s'empilent pas proprement (verrou de scroll booléen).
+              onClick: () => {
+                editModal.close();
+                confirmDeleteModal.open();
+              },
             },
-          },
-          { children: 'Terminer', doClosesModal: true },
-        ]}
-      >
-        {isEditModalOpen && <CarcasseExamenInitialForm carcasse={carcasse} />}
-      </editModal.Component>
+            { children: 'Terminer', doClosesModal: true },
+          ]}
+        >
+          {(isOpen) => isOpen && <CarcasseExamenInitialForm carcasse={carcasse} />}
+        </LazyModal>
+      )}
 
-      <confirmDeleteModal.Component
-        title="Supprimer la carcasse"
-        buttons={[
-          { children: 'Annuler', priority: 'secondary', doClosesModal: true },
-          {
-            children: 'Supprimer',
-            priority: 'tertiary',
-            iconId: 'fr-icon-delete-bin-line',
-            className: 'bg-error-main-525 text-white',
-            doClosesModal: false,
-            onClick: handleDelete,
-          },
-        ]}
-      >
-        <p className="mb-0">
-          Voulez-vous supprimer la carcasse <strong>N° {carcasse.numero_bracelet}</strong>
-          {carcasse.espece ? ` (${carcasse.espece})` : ''}&nbsp;? Cette opération est irréversible.
-        </p>
-      </confirmDeleteModal.Component>
+      {confirmDeleteModal.isMounted && (
+        <LazyModal
+          modal={confirmDeleteModal.modal}
+          title="Supprimer la carcasse"
+          buttons={[
+            { children: 'Annuler', priority: 'secondary', doClosesModal: true },
+            {
+              children: 'Supprimer',
+              priority: 'tertiary',
+              iconId: 'fr-icon-delete-bin-line',
+              className: 'bg-error-main-525 text-white',
+              doClosesModal: false,
+              onClick: handleDelete,
+            },
+          ]}
+        >
+          {() => (
+            <p className="mb-0">
+              Voulez-vous supprimer la carcasse <strong>N° {carcasse.numero_bracelet}</strong>
+              {carcasse.espece ? ` (${carcasse.espece})` : ''}&nbsp;? Cette opération est irréversible.
+            </p>
+          )}
+        </LazyModal>
+      )}
     </>
   );
-}
+});
 
 // === Carte d'ajout : même gabarit que les cartes remplies, en squelette ===
 function AddCarcasseCard({ id, onClick }: { id: string; onClick: () => void }) {

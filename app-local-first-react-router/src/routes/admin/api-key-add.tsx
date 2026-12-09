@@ -1,5 +1,5 @@
 import { ButtonsGroup } from '@codegouvfr/react-dsfr/ButtonsGroup';
-import { Input } from '@codegouvfr/react-dsfr/Input';
+import { Input } from '@app/components/Input';
 import { ApiKeyScope, Prisma } from '@prisma/client';
 import { useNavigate } from 'react-router';
 import { useState } from 'react';
@@ -108,13 +108,6 @@ export default function AdminNewApiKey() {
                     nativeInputProps: {
                       name: Prisma.ApiKeyScalarFieldEnum.scopes,
                       value: ApiKeyScope.CARCASSE_READ_FOR_ENTITY,
-                    },
-                  },
-                  {
-                    label: "Connexion au compte d'un utilisateur (création de fiches en son nom)",
-                    nativeInputProps: {
-                      name: Prisma.ApiKeyScalarFieldEnum.scopes,
-                      value: ApiKeyScope.USER_LOGIN_FOR_USER,
                     },
                   },
                 ]}

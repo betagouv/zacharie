@@ -1,8 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from '@codegouvfr/react-dsfr/Button';
-import { Input } from '@codegouvfr/react-dsfr/Input';
-import { canonicalOf, normalizeText, type AnomalieItem } from '@app/utils/anomalies-referentiel';
+import { Input } from '@app/components/Input';
+import Alert from '@codegouvfr/react-dsfr/Alert';
+import {
+  anomalieSeverity,
+  canonicalOf,
+  normalizeText,
+  type AnomalieItem,
+} from '@app/utils/anomalies-referentiel';
 import { track } from '@app/services/matomo';
 
 // Une section = un site anatomique (groupe + site), avec ses anomalies,
@@ -432,57 +438,67 @@ function AnomalieItemRow({
   onZoom: () => void;
 }) {
   return (
-    <div
-      className={[
-        'flex items-stretch overflow-hidden rounded-lg border transition-colors',
-        isSelected ? 'border-[#000091] bg-[#f5f5fe]' : 'border-gray-200 bg-white hover:border-gray-300',
-      ].join(' ')}
-    >
-      <button
-        type="button"
-        onClick={onZoom}
-        aria-label={`Agrandir la photo de « ${item.intitule} »`}
-        className="relative flex size-14 shrink-0 items-center justify-center overflow-hidden bg-gray-100 text-gray-400 transition-colors hover:bg-gray-200"
+    <div className="flex flex-col gap-1">
+      <div
+        className={[
+          'flex items-stretch overflow-hidden rounded-lg border transition-colors',
+          isSelected ? 'border-[#000091] bg-[#f5f5fe]' : 'border-gray-200 bg-white hover:border-gray-300',
+        ].join(' ')}
       >
-        {item.photos.length > 0 ? (
-          <>
-            <img
-              src={`/anomalies/${item.photos[0]}`}
-              alt={item.intitule}
-              loading="lazy"
-              className="size-full object-cover"
-            />
+        <button
+          type="button"
+          onClick={onZoom}
+          aria-label={`Agrandir la photo de « ${item.intitule} »`}
+          className="relative flex size-14 shrink-0 items-center justify-center overflow-hidden bg-gray-100 text-gray-400 transition-colors hover:bg-gray-200"
+        >
+          {item.photos.length > 0 ? (
+            <>
+              <img
+                src={`/anomalies/${item.photos[0]}`}
+                alt={item.intitule}
+                loading="lazy"
+                className="size-full object-cover"
+              />
+              <span
+                className="fr-icon-zoom-in-line fr-icon--sm absolute right-0.5 bottom-0.5 rounded-full bg-white/80 text-gray-700"
+                aria-hidden
+              />
+            </>
+          ) : (
             <span
-              className="fr-icon-zoom-in-line fr-icon--sm absolute right-0.5 bottom-0.5 rounded-full bg-white/80 text-gray-700"
+              className="fr-icon-image-line"
               aria-hidden
             />
-          </>
-        ) : (
+          )}
+        </button>
+        <button
+          type="button"
+          aria-pressed={isSelected}
+          onClick={onToggle}
+          className="flex flex-1 items-center justify-between gap-3 px-3 py-2 text-left text-sm text-gray-900"
+        >
+          <span className="flex flex-col">
+            <span className="font-medium">{item.intitule}</span>
+            {context && <span className="text-xs text-gray-500">{context}</span>}
+          </span>
+          {/* Rond vide / rond plein : c'est lui qui signale qu'on peut sélectionner. */}
           <span
-            className="fr-icon-image-line"
+            className={[
+              'shrink-0',
+              isSelected ? 'fr-icon-checkbox-fill text-[#000091]' : 'fr-icon-checkbox-line text-gray-400',
+            ].join(' ')}
             aria-hidden
           />
-        )}
-      </button>
-      <button
-        type="button"
-        aria-pressed={isSelected}
-        onClick={onToggle}
-        className="flex flex-1 items-center justify-between gap-3 px-3 py-2 text-left text-sm text-gray-900"
-      >
-        <span className="flex flex-col">
-          <span className="font-medium">{item.intitule}</span>
-          {context && <span className="text-xs text-gray-500">{context}</span>}
-        </span>
-        {/* Rond vide / rond plein : c'est lui qui signale qu'on peut sélectionner. */}
-        <span
-          className={[
-            'shrink-0',
-            isSelected ? 'fr-icon-checkbox-fill text-[#000091]' : 'fr-icon-checkbox-line text-gray-400',
-          ].join(' ')}
-          aria-hidden
+        </button>
+      </div>
+      {/* Dès la sélection, on montre la gravité de l'anomalie et la conduite à tenir. */}
+      {isSelected && item.message && (
+        <Alert
+          small
+          severity={anomalieSeverity(item.alert_level)}
+          description={item.message}
         />
-      </button>
+      )}
     </div>
   );
 }

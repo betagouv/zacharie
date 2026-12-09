@@ -640,7 +640,7 @@ router.post(
 /* -------------------------------------------------------------------------- */
 
 const poolSchema = z.object({
-  echantillon_ids: z.array(z.string().min(1)).min(1),
+  echantillon_ids: z.array(z.string().min(1)).min(1).max(200),
   pool_parent_id: z.string().optional(),
   date_constitution: z.coerce.date().optional(),
   cree_par_entity_id: z.string().optional(),
@@ -777,7 +777,7 @@ router.get(
 );
 
 const poolEditSchema = z.object({
-  echantillon_ids: z.array(z.string().min(1)).min(1).optional(),
+  echantillon_ids: z.array(z.string().min(1)).min(1).max(200).optional(),
   date_constitution: z.coerce.date().optional(),
   commentaire: z.string().optional(),
 });
@@ -932,7 +932,7 @@ router.delete(
 /* -------------------------------------------------------------------------- */
 
 const ftpSchema = z.object({
-  pool_ids: z.array(z.string().min(1)).min(1),
+  pool_ids: z.array(z.string().min(1)).min(1).max(200),
   destinataire_entity_id: z.string().min(1),
   expediteur_entity_id: z.string().optional(),
   mode_transport: z.string().optional(),
@@ -1124,7 +1124,7 @@ router.post(
 
 const ftpEditSchema = z.object({
   destinataire_entity_id: z.string().min(1).optional(),
-  pool_ids: z.array(z.string().min(1)).min(1).optional(),
+  pool_ids: z.array(z.string().min(1)).min(1).max(200).optional(),
   mode_transport: z.string().optional(),
   commentaire: z.string().optional(),
 });

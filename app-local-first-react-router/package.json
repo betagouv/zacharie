@@ -21,10 +21,10 @@
     "@af-utils/scrollend-polyfill": "^0.0.14",
     "@codegouvfr/react-dsfr": "^1.35.0",
     "@e965/xlsx": "^0.20.3",
-    "@prisma/client": "6.8.2",
+    "@prisma/client": "6.19.3",
     "@react-hookz/web": "^25.1.1",
     "@sentry/react": "^9.22.0",
-    "@tailwindcss/vite": "^4.1.11",
+    "@tailwindcss/vite": "^4.3.5",
     "@uidotdev/usehooks": "^2.4.1",
     "compression": "^1.8.2",
     "dayjs": "^1.11.13",
@@ -40,7 +40,7 @@
     "react-icons": "^5.6.0",
     "react-markdown": "^10.1.0",
     "react-player": "^3.3.2",
-    "react-router": "^7.18.4",
+    "react-router": "^7.18.5",
     "react-select": "^5.10.1",
     "react-toastify": "^11.0.5",
     "remark-gfm": "^4.0.1",
@@ -52,7 +52,7 @@
   "devDependencies": {
     "@eslint/js": "^9.13.0",
     "@sentry/vite-plugin": "^2.22.6",
-    "@tailwindcss/postcss": "^4.1.11",
+    "@tailwindcss/postcss": "^4.3.5",
     "@types/compression": "^1",
     "@types/express": "^4",
     "@types/node": "^22.9.3",
@@ -60,7 +60,7 @@
     "@types/react-dom": "^18.3.1",
     "@types/sortablejs": "^1.15.8",
     "@vitejs/plugin-react-swc": "^3.5.0",
-    "@vitest/coverage-v8": "^4.1.11",
+    "@vitest/coverage-v8": "^4.1.12",
     "eslint": "^9.13.0",
     "eslint-plugin-react-hooks": "^5.0.0",
     "eslint-plugin-react-refresh": "^0.4.14",
@@ -68,7 +68,7 @@
     "postcss": "^8.5.26",
     "prettier": "^3.8.3",
     "prettier-plugin-tailwindcss": "^0.7.2",
-    "prisma": "6.8.2",
+    "prisma": "6.19.3",
     "tailwindcss": "^4.1.11",
     "typescript": "~5.6.2",
     "typescript-eslint": "^8.11.0",
@@ -76,7 +76,7 @@
     "vite-plugin-checker": "^0.8.0",
     "vite-plugin-pwa": "^0.21.0",
     "vite-tsconfig-paths": "^5.0.1",
-    "vitest": "^4.1.11",
+    "vitest": "^4.1.12",
     "workbox-precaching": "^7.3.0",
     "workbox-window": "^7.3.0"
   },
@@ -92,6 +92,11 @@
     ]
   },
   "engines": {
-    "node": ">=26.13.0"
+    "node": "26.13.1"
+  },
+  "overrides": {
+    "glob": "^14.0.8",
+    "effect": "^3.22.6",
+    "deepmerge-ts": "^8.0.2"
   }
 }

@@ -7,8 +7,6 @@ const VITE_APP_URL = process.env.VITE_APP_URL ?? 'https://zacharie.beta.gouv.fr'
 
 const SENTRY_KEY = process.env.SENTRY_KEY ?? '';
 
-const SENTRY_SECRET = process.env.SENTRY_SECRET;
-
 const BREVO_BEARER = process.env.BREVO_BEARER;
 const BREVO_API = process.env.BREVO_API;
 
@@ -98,7 +96,6 @@ export {
   PORT,
   ENVIRONMENT,
   SENTRY_KEY,
-  SENTRY_SECRET,
   VERSION,
   SECRET,
   METABASE_SECRET_KEY,

@@ -23,6 +23,10 @@ vi.mock('~/utils/invite-user', () => ({
   inviteUser: vi.fn().mockResolvedValue(undefined),
 }));
 
+vi.mock('~/utils/classify-destinataire', () => ({
+  classifyDestinataire: vi.fn().mockResolvedValue('CIRCUIT_COURT'),
+}));
+
 vi.mock('~/third-parties/sentry', () => ({
   capture: vi.fn(),
   captureException: vi.fn(),
@@ -80,6 +84,10 @@ const destinataireBody = {
   code_postal: '34000',
   ville: 'Montpellier',
 };
+
+// le chasseur ne choisit pas le type : il dit « professionnel » et décrit le destinataire
+const { type: _type, ...destinataireSansType } = destinataireBody;
+const chasseurBody = { ...destinataireSansType, particulier: false, qualite_du_destinataire: 'boucherie' };
 
 const createdEntity = {
   id: 'entity-new',
@@ -146,7 +154,12 @@ describe('POST /entity/nouvelle (admin) — destinataire', () => {
       })
     );
 
-    expect(inviteUser).toHaveBeenCalledWith(createdOwner, expect.objectContaining({ id: 'admin-1' }));
+    expect(inviteUser).toHaveBeenCalledWith(
+      createdOwner,
+      expect.objectContaining({ id: 'admin-1' }),
+      expect.objectContaining({ id: 'entity-new' }),
+      { destinataire: true }
+    );
     expect(sendEmail).toHaveBeenCalledWith(
       expect.objectContaining({ emails: ['contact@zacharie.beta.gouv.fr'] })
     );
@@ -249,7 +262,7 @@ describe('POST /entite/partenaire (chasseur)', () => {
     const res = await request(entiteApp)
       .post('/entite/partenaire')
       .set('x-test-user', JSON.stringify(chasseurUser))
-      .send(destinataireBody);
+      .send(chasseurBody);
 
     expect(res.status).toBe(200);
     expect(prisma.entityAndUserRelations.create).toHaveBeenCalledTimes(2);
@@ -258,12 +271,66 @@ describe('POST /entite/partenaire (chasseur)', () => {
         owner_id: 'chasseur-1',
         entity_id: 'entity-new',
         relation: EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY,
+        status: EntityRelationStatus.MEMBER,
       },
     });
-    expect(inviteUser).toHaveBeenCalledWith(createdOwner, expect.objectContaining({ id: 'chasseur-1' }));
+    expect(inviteUser).toHaveBeenCalledWith(
+      createdOwner,
+      expect.objectContaining({ id: 'chasseur-1' }),
+      expect.objectContaining({ id: 'entity-new' }),
+      { destinataire: true }
+    );
   });
 
+  test('email d’un compte existant saisi avec des majuscules → 409, aucun compte en double', async () => {
+    // la base ne stocke que des emails en minuscules : on ne répond que pour la valeur exacte
+    (prisma.user.findUnique as any).mockImplementation(({ where }: any) =>
+      Promise.resolve(
+        where?.email === 'boucher@example.fr'
+          ? { id: 'user-existing', email: 'boucher@example.fr', roles: [UserRoles.COLLECTEUR_PRO] }
+          : null
+      )
+    );
+
+    const res = await request(entiteApp)
+      .post('/entite/partenaire')
+      .set('x-test-user', JSON.stringify(chasseurUser))
+      .send({ ...chasseurBody, email: '  Boucher@Example.fr ' });
+
+    expect(res.status).toBe(409);
+    expect(prisma.entity.create).not.toHaveBeenCalled();
+    expect(prisma.user.create).not.toHaveBeenCalled();
+    expect(inviteUser).not.toHaveBeenCalled();
+  });
+
+  test('le compte du représentant est créé avec l’email en minuscules', async () => {
+    await request(entiteApp)
+      .post('/entite/partenaire')
+      .set('x-test-user', JSON.stringify(chasseurUser))
+      .send({ ...chasseurBody, email: 'Boucher@Example.fr' });
+
+    expect(prisma.user.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ email: 'boucher@example.fr' }) })
+    );
+  });
+
+  test.each(['Nul', 'latelierducharcutier.com'])(
+    'email invalide (%s) → 400, ni entité, ni compte, ni invitation',
+    async (email) => {
+      const res = await request(entiteApp)
+        .post('/entite/partenaire')
+        .set('x-test-user', JSON.stringify(chasseurUser))
+        .send({ ...chasseurBody, email });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toContain('email');
+      expect(prisma.entity.create).not.toHaveBeenCalled();
+      expect(prisma.user.create).not.toHaveBeenCalled();
+      expect(inviteUser).not.toHaveBeenCalled();
+    }
+  );
+
   test('non authentifié → 401', async () => {
-    await request(entiteApp).post('/entite/partenaire').send(destinataireBody).expect(401);
+    await request(entiteApp).post('/entite/partenaire').send(chasseurBody).expect(401);
   });
 });

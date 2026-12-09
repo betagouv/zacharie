@@ -20,6 +20,7 @@ const LANDING_PATHS = [
   'accessibilite',
   'politique-de-confidentialite',
   'modalites-d-utilisation',
+  'conditions-d-utilisation-api',
   'stats',
   'stats/matrice-impact',
   'contact',
@@ -46,7 +47,7 @@ const APP_NON_PUBLIC_PATHS = [
   'proconnect',
   'contact',
   'nouvelle-fiche',
-  'tableau-de-bord',
+  'tableau-de-bord/*',
   'collecteur-pro/*',
 ];
 

@@ -533,6 +533,95 @@ describe('POST /user-entity/', () => {
       );
     });
 
+    describe('association de chasse sans membre (ex. importée par l’équipe Zacharie)', () => {
+      const associationDeChasse: Partial<Entity> = {
+        id: 'entity-pd',
+        nom_d_usage: '4111101 ANDREST',
+        code_postal: '65800',
+        ville: 'AUREILHAN',
+        type: EntityTypes.PREMIER_DETENTEUR,
+        deleted_at: null,
+      };
+
+      function mockAssociation({ hasMembers }: { hasMembers: boolean }) {
+        vi.mocked(prisma.entity.findUnique).mockResolvedValue(associationDeChasse as any);
+        // @ts-expect-error
+        vi.mocked(prisma.entityAndUserRelations.findFirst).mockImplementation((args: any) => {
+          // recherche d'un membre ou admin existant (règle du premier utilisateur)
+          if (args.where?.status?.in) {
+            return Promise.resolve(hasMembers ? ({ id: 'rel-existing' } as any) : null);
+          }
+          return Promise.resolve(null);
+        });
+        // @ts-expect-error
+        vi.mocked(prisma.entityAndUserRelations.create).mockImplementation((args: any) =>
+          Promise.resolve({ id: 'rel-pd', status: EntityRelationStatus.REQUESTED, ...args.data })
+        );
+        vi.mocked(prisma.entityAndUserRelations.findMany).mockResolvedValue([]);
+      }
+
+      const joinRequest = () =>
+        authed(
+          request(app).post(BASE).send({
+            owner_id: regularUser.id,
+            entity_id: 'entity-pd',
+            relation: EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY,
+            status: EntityRelationStatus.REQUESTED,
+          }),
+          regularUser
+        );
+
+      test('le premier chasseur qui la rejoint en devient admin et l’équipe Zacharie est prévenue', async () => {
+        // @ts-expect-error
+        const { sendEmail } = await import('~/third-parties/brevo');
+        mockAssociation({ hasMembers: false });
+
+        const res = await joinRequest();
+
+        expect(res.status).toBe(200);
+        expect(res.body.data.relation.status).toBe(EntityRelationStatus.ADMIN);
+        expect(sendEmail).toHaveBeenCalledWith(
+          expect.objectContaining({
+            emails: ['contact@zacharie.beta.gouv.fr'],
+            subject: "Premier membre d'une association de chasse : 4111101 ANDREST",
+          })
+        );
+      });
+
+      test('un chasseur qui rejoint une association avec des membres reste en attente, sans email à l’équipe', async () => {
+        // @ts-expect-error
+        const { sendEmail } = await import('~/third-parties/brevo');
+        mockAssociation({ hasMembers: true });
+
+        const res = await joinRequest();
+
+        expect(res.status).toBe(200);
+        expect(res.body.data.relation.status).toBe(EntityRelationStatus.REQUESTED);
+        expect(sendEmail).not.toHaveBeenCalled();
+      });
+
+      test('un chasseur déjà rattaché à 10 associations (demandes en attente comprises) ne peut pas en rejoindre une 11e', async () => {
+        mockAssociation({ hasMembers: true });
+        vi.mocked(prisma.entityAndUserRelations.count).mockResolvedValueOnce(10);
+
+        const res = await joinRequest();
+
+        expect(res.status).toBe(409);
+        expect(res.body.error).toBe('Vous ne pouvez pas être rattaché à plus de 10 associations de chasse.');
+        expect(prisma.entityAndUserRelations.create).not.toHaveBeenCalled();
+      });
+
+      test('un chasseur rattaché à 9 associations peut en rejoindre une 10e', async () => {
+        mockAssociation({ hasMembers: true });
+        vi.mocked(prisma.entityAndUserRelations.count).mockResolvedValueOnce(9);
+
+        const res = await joinRequest();
+
+        expect(res.status).toBe(200);
+        expect(prisma.entityAndUserRelations.create).toHaveBeenCalledOnce();
+      });
+    });
+
     test('REQUESTED relation by non-CHASSEUR is blocked from notifying admins', async () => {
       // Guard rail: only CHASSEUR users may legitimately reach the REQUESTED notification path.
       // Frontend already prevents it; the backend throws to trip Sentry if anything bypasses.
@@ -1075,5 +1164,130 @@ describe('DELETE /user-entity/', () => {
 
       expect(res.status).toBe(403);
     });
+  });
+});
+
+describe('CCG : seule l’équipe Zacharie gère les rattachements', () => {
+  const ccg: Partial<Entity> = {
+    id: 'ccg-1',
+    nom_d_usage: 'Le renard',
+    type: EntityTypes.CCG,
+    deleted_at: null,
+  };
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  test('un admin du CCG ne peut pas y rattacher un autre utilisateur', async () => {
+    vi.mocked(prisma.entity.findUnique).mockResolvedValue(ccg as any);
+    vi.mocked(prisma.entity.findFirst).mockResolvedValue(ccg as any);
+    vi.mocked(prisma.entityAndUserRelations.findFirst).mockResolvedValue({
+      status: EntityRelationStatus.ADMIN,
+    } as any);
+    await authed(request(app).post(BASE))
+      .send({
+        owner_id: otherUser.id,
+        entity_id: 'ccg-1',
+        relation: EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY,
+        status: EntityRelationStatus.ADMIN,
+      })
+      .expect(403);
+    expect(prisma.entityAndUserRelations.create).not.toHaveBeenCalled();
+  });
+
+  test('rejoindre un CCG donne le statut membre, jamais admin', async () => {
+    vi.mocked(prisma.entity.findUnique).mockResolvedValue(ccg as any);
+    vi.mocked(prisma.entity.findFirst).mockResolvedValue(ccg as any);
+    vi.mocked(prisma.entityAndUserRelations.findFirst).mockResolvedValue(null);
+    vi.mocked(prisma.entityAndUserRelations.create).mockResolvedValue({
+      id: 'rel-ccg',
+      owner_id: regularUser.id,
+      entity_id: 'ccg-1',
+      relation: EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY,
+      status: EntityRelationStatus.MEMBER,
+    } as any);
+    await authed(request(app).post(BASE))
+      .send({
+        owner_id: regularUser.id,
+        entity_id: 'ccg-1',
+        relation: EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY,
+        status: EntityRelationStatus.ADMIN,
+      })
+      .expect(200);
+    expect(prisma.entityAndUserRelations.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ status: EntityRelationStatus.MEMBER }),
+    });
+  });
+
+  // sinon, deviner un numéro de CCG suffit à en devenir membre validé et à lister ses chasseurs
+  test('un chasseur ne peut pas se déclarer membre (CAN_HANDLE) d’un CCG, même par son numéro', async () => {
+    vi.mocked(prisma.entity.findUnique).mockResolvedValue(ccg as any);
+    vi.mocked(prisma.entity.findFirst).mockResolvedValue(ccg as any);
+    vi.mocked(prisma.entityAndUserRelations.findFirst).mockResolvedValue(null);
+    for (const body of [{ entity_id: 'ccg-1' }, { numero_ddecpp: '03-CCG-12', type: EntityTypes.CCG }]) {
+      await authed(request(app).post(BASE))
+        .send({
+          owner_id: regularUser.id,
+          relation: EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY,
+          ...body,
+        })
+        .expect(403);
+    }
+    expect(prisma.entityAndUserRelations.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /user-entity : entité renvoyée', () => {
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  test('ne renvoie que les champs affichés sur une fiche (ni responsable, ni codes internes)', async () => {
+    const fullCcg = {
+      id: 'ccg-1',
+      nom_d_usage: 'Le renard',
+      type: EntityTypes.CCG,
+      numero_ddecpp: '03-CCG-12',
+      ccg_status: 'Pré-enregistré dans Zacharie',
+      deleted_at: null as Date | null,
+      nom_prenom_responsable: 'Secret Responsable',
+      brevo_id: 'brevo-1',
+      code_trichine: 'CG01',
+      for_testing: false,
+      scope_departements_codes: ['03'],
+    };
+    vi.mocked(prisma.entity.findFirst).mockResolvedValue(fullCcg as any);
+    vi.mocked(prisma.entityAndUserRelations.findFirst).mockResolvedValue(null);
+    vi.mocked(prisma.entityAndUserRelations.create).mockResolvedValue({
+      id: 'rel-ccg',
+      owner_id: regularUser.id,
+      entity_id: 'ccg-1',
+      relation: EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY,
+      status: EntityRelationStatus.MEMBER,
+    } as any);
+    const res = await authed(request(app).post(BASE))
+      .send({
+        owner_id: regularUser.id,
+        relation: EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY,
+        numero_ddecpp: '03-CCG-12',
+        type: EntityTypes.CCG,
+      })
+      .expect(200);
+    expect(res.body.data.entity).toMatchObject({
+      id: 'ccg-1',
+      nom_d_usage: 'Le renard',
+      numero_ddecpp: '03-CCG-12',
+      ccg_status: 'Pré-enregistré dans Zacharie',
+    });
+    for (const field of [
+      'nom_prenom_responsable',
+      'brevo_id',
+      'code_trichine',
+      'for_testing',
+      'scope_departements_codes',
+    ]) {
+      expect(res.body.data.entity).not.toHaveProperty(field);
+    }
   });
 });

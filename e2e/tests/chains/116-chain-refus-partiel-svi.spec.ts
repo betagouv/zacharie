@@ -26,7 +26,7 @@ test('SVI rend des décisions divergentes → chasseur voit chaque décision', a
   await connectWith(page, 'premier-detenteur@example.fr');
   await expect(page.getByRole('link', { name: feiId })).toBeVisible({ timeout: 15000 });
   await page.getByRole('link', { name: feiId }).click();
-  await ajouterVenteDon(page, { destinataire: 'ETG 1 - 75000 Paris (' });
+  await ajouterVenteDon(page, { destinataire: 'ETG 1 - 75000 Paris' });
   const transmettreBtn = page.getByRole('button', { name: 'Transmettre' });
   await transmettreBtn.scrollIntoViewIfNeeded();
   await transmettreBtn.click();
@@ -125,7 +125,7 @@ test('SVI rend des décisions divergentes → chasseur voit chaque décision', a
   await ipm1Fieldset2.getByLabel(/Mise en consigne/).check({ force: true });
 
   // MISE_EN_CONSIGNE requires pièces inspectées + lésions (per missingFields validation in
-  // SVI carcasse-svi route). Without these, save silently fails — see test 76 for proof.
+  // SVI carcasse-svi route). Without these, the save is blocked with « IPM1 non enregistrée » — see test 76.
   await page.locator('.input-for-search-prefilled-data__input-container').first().click();
   await page.getByRole('option').first().click();
   await page.locator('.input-for-search-prefilled-data__input-container').nth(1).click();

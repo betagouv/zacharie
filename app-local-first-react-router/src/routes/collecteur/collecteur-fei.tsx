@@ -13,7 +13,7 @@ import {
 } from '@prisma/client';
 import InputNotEditable from '@app/components/InputNotEditable';
 import { Button } from '@codegouvfr/react-dsfr/Button';
-import { Input } from '@codegouvfr/react-dsfr/Input';
+import { Input } from '@app/components/Input';
 import { Alert } from '@codegouvfr/react-dsfr/Alert';
 import useUser from '@app/zustand/user';
 import useZustandStore from '@app/zustand/store';
@@ -35,6 +35,7 @@ import { addAnSToWord, formatCountCarcasseByEspece } from '@app/utils/count-carc
 import FEIDonneesDeChasse from '@app/components/DonneesDeChasse';
 import Section from '@app/components/Section';
 import CardCarcasse from '@app/components/CardCarcasse';
+import RequestNewCarcasseButton from '@app/components/RequestNewCarcasseForm';
 import CollecteurHeaderFiche from './collecteur-header-fiche';
 import { useCollecteursProIds, useEntitiesIdsWorkingDirectlyFor } from '@app/utils/get-entity-relations';
 import DestinataireSelectIntermediaire from './collecteur-destinataire-select-intermediaire';
@@ -104,12 +105,11 @@ function CollecteurFeiLoader(props: Props) {
     )?.id ?? null;
   const [selectedIntermediaireId, setSelectedIntermediaireId] = useState<string | null>(myIntermediaireId);
 
-  // Update when intermediaires change (e.g., after take-charge creates new intermediaire)
+  // une prise en charge crée un intermédiaire plus récent : on le sélectionne, sinon la transmission
+  // s'appliquerait à l'ancien (ex. le transport fait par un collègue de l'ETG)
   useEffect(() => {
-    if (!selectedIntermediaireId && myIntermediaireId) {
-      setSelectedIntermediaireId(myIntermediaireId);
-    }
-  }, [myIntermediaireId, selectedIntermediaireId]);
+    if (myIntermediaireId) setSelectedIntermediaireId(myIntermediaireId);
+  }, [myIntermediaireId]);
 
   const intermediaire = intermediaires.find((i) => i.id === selectedIntermediaireId);
 
@@ -729,6 +729,15 @@ function CollecteurProFeiContent({
                     );
                   })}
                 </div>
+                {effectiveCanEdit && (
+                  <div className="my-4 flex justify-center">
+                    <RequestNewCarcasseButton
+                      feiNumero={fei.numero}
+                      intermediaire={intermediaire}
+                      transmission={transmission}
+                    />
+                  </div>
+                )}
                 {carcassesDejaRefusees.length > 0 && (
                   <div className="my-8 flex justify-center">
                     <Button

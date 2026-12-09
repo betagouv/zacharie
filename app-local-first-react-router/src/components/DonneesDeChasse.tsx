@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useParams } from 'react-router';
-import { Carcasse, CarcasseType, DepotType, EntityTypes, FeiOwnerRole } from '@prisma/client';
+import { Carcasse, CarcasseType, DepotType, FeiOwnerRole } from '@prisma/client';
 import { Tag } from '@codegouvfr/react-dsfr/Tag';
 import dayjs from 'dayjs';
 import useZustandStore from '@app/zustand/store';
@@ -15,12 +15,28 @@ import { getLatestSviDates } from '@app/utils/get-latest-svi-dates';
 type StepDetail = { icon: string; text: string; href?: string };
 type Step = { role: string; name: string; details: Array<StepDetail> };
 
+function formatEntityAddress(entity?: {
+  address_ligne_1?: string | null;
+  address_ligne_2?: string | null;
+  code_postal?: string | null;
+  ville?: string | null;
+}) {
+  if (!entity) return '';
+  return [
+    entity.address_ligne_1,
+    entity.address_ligne_2,
+    [entity.code_postal, entity.ville].filter(Boolean).join(' '),
+  ]
+    .filter(Boolean)
+    .join(', ');
+}
+
 export default function FEIDonneesDeChasse({
   carcasseId,
   intermediaires,
 }: {
   carcasseId?: Carcasse['zacharie_carcasse_id'];
-  intermediaires: Array<CarcassesIntermediaire>;
+  intermediaires: ReadonlyArray<CarcassesIntermediaire>;
 }) {
   const params = useParams();
   const feis = useZustandStore((state) => state.feis);
@@ -113,13 +129,14 @@ export default function FEIDonneesDeChasse({
     for (let i = intermediaires.length - 1; i >= 0; i--) {
       const intermediaire = intermediaires[i];
       const entity = entities[intermediaire.intermediaire_entity_id!];
-      if (
-        entity?.type === EntityTypes.ETG &&
-        intermediaire.intermediaire_role === FeiOwnerRole.COLLECTEUR_PRO
-      ) {
-        continue;
-      }
       const details: Array<StepDetail> = entityLocation(entity ?? {});
+      const intermediaireUser = users[intermediaire.intermediaire_user_id];
+      const intermediaireUserName = [intermediaireUser?.prenom, intermediaireUser?.nom_de_famille]
+        .filter(Boolean)
+        .join(' ');
+      if (intermediaireUserName) {
+        details.push({ icon: 'fr-icon-user-line', text: `Prise en charge par ${intermediaireUserName}` });
+      }
       if (intermediaire.prise_en_charge_at) {
         details.push({
           icon: 'fr-icon-calendar-line',
@@ -139,6 +156,10 @@ export default function FEIDonneesDeChasse({
             icon: 'fr-icon-inbox-2-line',
             text: `Dépôt CCG : ${depotEntity.nom_d_usage}`,
           });
+          const depotAddress = formatEntityAddress(depotEntity);
+          if (depotAddress) {
+            details.push({ icon: 'fr-icon-map-pin-2-line', text: `Adresse du CCG : ${depotAddress}` });
+          }
         }
       }
       _steps.push({
@@ -208,6 +229,7 @@ export default function FEIDonneesDeChasse({
     premierDetenteurUser,
     intermediaires,
     entities,
+    users,
     transmission?.content?.svi_entity_id,
     transmission?.content?.next_owner_role,
     transmission?.content?.next_owner_entity_id,
@@ -218,6 +240,9 @@ export default function FEIDonneesDeChasse({
   const ccgDate = transmission?.content?.premier_detenteur_depot_ccg_at
     ? dayjs(transmission?.content?.premier_detenteur_depot_ccg_at).format('dddd D MMMM YYYY à HH:mm')
     : null;
+
+  const ccgDepotEntityId = transmission?.content?.premier_detenteur_depot_entity_id;
+  const ccgAddress = ccgDepotEntityId ? formatEntityAddress(entities[ccgDepotEntityId]) : '';
 
   // Faits de la chasse propres à la fiche. Les dates de prise en charge / assignation SVI ne sont pas
   // répétées ici : elles figurent déjà dans la frise « Parcours de la fiche ».
@@ -247,6 +272,9 @@ export default function FEIDonneesDeChasse({
           .filter(Boolean)
           .join(', '),
       });
+      if (ccgAddress) {
+        _facts.push({ label: 'Adresse CCG', value: ccgAddress });
+      }
     }
     return _facts;
   }, [
@@ -255,6 +283,7 @@ export default function FEIDonneesDeChasse({
     fei.date_mise_a_mort,
     transmission?.content?.premier_detenteur_depot_entity_name_cache,
     ccgDate,
+    ccgAddress,
     onlyPetitGibier,
     carcasses,
   ]);

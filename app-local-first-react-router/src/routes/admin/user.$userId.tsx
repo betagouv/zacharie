@@ -1,9 +1,17 @@
-import { useState, type RefObject, type ReactNode, useRef, useMemo, useEffect } from 'react';
+import {
+  useState,
+  type RefObject,
+  type ReactNode,
+  useRef,
+  useMemo,
+  useEffect,
+  useDeferredValue,
+} from 'react';
 import dayjs from 'dayjs';
 import { ButtonsGroup } from '@codegouvfr/react-dsfr/ButtonsGroup';
 import { Button } from '@codegouvfr/react-dsfr/Button';
 import { Badge } from '@codegouvfr/react-dsfr/Badge';
-import { Input } from '@codegouvfr/react-dsfr/Input';
+import { Input } from '@app/components/Input';
 import { Select } from '@codegouvfr/react-dsfr/Select';
 import { Checkbox } from '@codegouvfr/react-dsfr/Checkbox';
 import {
@@ -18,7 +26,6 @@ import {
 } from '@prisma/client';
 import InputCodePostalEtVille from '@app/components/InputCodePostalEtVille';
 import { Tabs, type TabsProps } from '@codegouvfr/react-dsfr/Tabs';
-import { Table } from '@codegouvfr/react-dsfr/Table';
 import type {
   AdminUserDataResponse,
   AdminUserFeisResponse,
@@ -36,6 +43,7 @@ import { EntityWithUserRelations } from '@api/src/types/entity';
 import { toast } from 'react-toastify';
 import ConnexionButton from '@app/components/ConnexionButton';
 import AdminDeletedBanner from '@app/components/AdminDeletedBanner';
+import { isNumeroCfeiHorsFormat, NUMERO_CFEI_FORMAT_MESSAGE } from '@app/utils/numero-cfei';
 
 const loadData = (userId: string): Promise<AdminUserDataResponse> =>
   API.get({ path: `admin/user/${userId}` }).then((res) => res as AdminUserDataResponse);
@@ -51,6 +59,7 @@ const ROLE_OPTIONS: Array<{ value: UserRoles; label: string }> = [
   { value: UserRoles.ASSOCIATION_CARITATIVE, label: 'Association caritative' },
   { value: UserRoles.REPAS_DE_CHASSE_OU_ASSOCIATIF, label: 'Repas de chasse ou associatif' },
   { value: UserRoles.CONSOMMATEUR_FINAL, label: 'Consommateur final' },
+  { value: UserRoles.CIRCUIT_COURT, label: 'Circuit court (non classé)' },
   { value: UserRoles.LABORATOIRE, label: 'Laboratoire' },
   { value: UserRoles.FEDERATION, label: 'Fédération (sans être chasseur)' },
 ];
@@ -99,6 +108,7 @@ const initialState: State = {
     activated_at: null,
     last_login_at: null,
     deleted_at: null,
+    carcasses_reload_version: 0,
     onboarded_at: null,
     notifications: [UserNotifications.EMAIL, UserNotifications.PUSH],
     web_push_tokens: [],
@@ -122,6 +132,28 @@ const initialState: State = {
   },
   has_password: true,
 };
+
+// Champ non lié à l'état de la page : sa valeur part dans le FormData lu au blur du formulaire.
+// Il garde sa propre saisie pour afficher l'avertissement de format pendant la frappe.
+function NumeroCfeiInput({ defaultValue, disabled }: { defaultValue: string; disabled: boolean }) {
+  const [numeroCfei, setNumeroCfei] = useState(defaultValue);
+  return (
+    <Input
+      label="Numéro d'attestation de Chasseur Formé à l'Examen Initial"
+      hintText="De la forme CFEI-DEP-AA-123 ou DEP-FREI-AA-123"
+      disabled={disabled}
+      state={!disabled && isNumeroCfeiHorsFormat(numeroCfei) ? 'info' : 'default'}
+      stateRelatedMessage={NUMERO_CFEI_FORMAT_MESSAGE}
+      nativeInputProps={{
+        id: Prisma.UserScalarFieldEnum.numero_cfei,
+        name: Prisma.UserScalarFieldEnum.numero_cfei,
+        autoComplete: 'off',
+        value: numeroCfei,
+        onChange: (e) => setNumeroCfei(e.currentTarget.value),
+      }}
+    />
+  );
+}
 
 export default function AdminUser() {
   const params = useParams();
@@ -154,7 +186,7 @@ export default function AdminUser() {
       body,
     }).then((res) => {
       if (!res.ok) {
-        return toast.error("Une erreur est survenue lors de la mise à jour de l'utilisateur");
+        return toast.error(res.error || "Une erreur est survenue lors de la mise à jour de l'utilisateur");
       }
 
       loadData(params.userId!).then((res) => {
@@ -187,6 +219,27 @@ export default function AdminUser() {
         }
       });
       toast.success(isDeleted ? "L'utilisateur a été restauré" : "L'utilisateur a été supprimé");
+    });
+  };
+
+  const handleCarcassesReload = () => {
+    if (
+      !window.confirm(
+        `Tous les appareils de ${user.email} re-téléchargeront leurs fiches et carcasses à leur prochaine synchronisation. Continuer ?`
+      )
+    ) {
+      return;
+    }
+    API.post({ path: `admin/user/${params.userId}/carcasses-reload` }).then((res) => {
+      if (!res.ok) {
+        return toast.error('Une erreur est survenue lors de la demande de rechargement');
+      }
+      loadData(params.userId!).then((res) => {
+        if (res.ok && res.data) {
+          setUserResponseData(res.data as State);
+        }
+      });
+      toast.success('Rechargement demandé : il aura lieu à la prochaine synchronisation de chaque appareil');
     });
   };
 
@@ -299,7 +352,8 @@ export default function AdminUser() {
     API.post({ path: `admin/user/${params.userId}/send-reset-password` })
       .then((res) => {
         if (!res.ok) {
-          return toast.error("Une erreur est survenue lors de l'envoi du lien");
+          const error = (res as { error?: string }).error;
+          return toast.error(error || "Une erreur est survenue lors de l'envoi du lien");
         }
         toast.success(`Lien de réinitialisation envoyé à ${user.email}`);
       })
@@ -343,7 +397,7 @@ export default function AdminUser() {
     });
   }
 
-  if (user.roles.includes(UserRoles.CHASSEUR)) {
+  if (user.roles.includes(UserRoles.CHASSEUR) || user.roles.includes(UserRoles.FEDERATION)) {
     tabs.push({
       tabId: 'CCGs',
       label: `CCGs (${userEntitiesRelations.filter((rel) => rel.type === EntityTypes.CCG).length})`,
@@ -421,6 +475,17 @@ export default function AdminUser() {
                 onClick={handleToggleActivated}
               >
                 {user.activated ? 'Désactiver' : 'Activer'}
+              </Button>
+            )}
+            {!user.deleted_at && (
+              <Button
+                type="button"
+                priority="tertiary"
+                size="small"
+                iconId="fr-icon-refresh-line"
+                onClick={handleCarcassesReload}
+              >
+                Recharger ses données
               </Button>
             )}
             <Button
@@ -527,12 +592,17 @@ export default function AdminUser() {
               <p className="mt-1 mb-0 text-sm">
                 {lockout.is_locked ? (
                   <>
-                    Cet utilisateur est bloqué suite à {lockout.recent_failures} tentatives échouées en moins
-                    de 15 minutes.
+                    Cet utilisateur est bloqué suite à 5 tentatives échouées en moins de 15 minutes.
                     {lockout.lockout_expires_at && (
                       <>
                         {' '}
                         Le blocage expire le {dayjs(lockout.lockout_expires_at).format('DD/MM/YYYY à HH:mm')}.
+                      </>
+                    )}
+                    {lockout.last_failure_at && (
+                      <>
+                        {' '}
+                        Dernière tentative le {dayjs(lockout.last_failure_at).format('DD/MM/YYYY à HH:mm')}.
                       </>
                     )}
                   </>
@@ -752,16 +822,10 @@ export default function AdminUser() {
                       },
                     ]}
                   />
-                  <Input
-                    label="Numéro d'attestation de Chasseur Formé à l'Examen Initial"
-                    hintText="De la forme CFEI-DEP-AA-123 ou DEP-FREI-YY-001"
+                  <NumeroCfeiInput
+                    key={user.id}
+                    defaultValue={user.numero_cfei ?? ''}
                     disabled={!user.est_forme_a_l_examen_initial}
-                    nativeInputProps={{
-                      id: Prisma.UserScalarFieldEnum.numero_cfei,
-                      name: Prisma.UserScalarFieldEnum.numero_cfei,
-                      autoComplete: 'off',
-                      defaultValue: user.numero_cfei ?? '',
-                    }}
                   />
                   {!user.est_forme_a_l_examen_initial ? null : user.numero_cfei ? (
                     officialCfei ? (
@@ -808,7 +872,6 @@ export default function AdminUser() {
         {selectedTabId === 'Peut traiter des fiches au nom de' && (
           <PeutEnvoyerDesFichesAOuTraiterAuNomDe
             relationType={EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY}
-            id={selectedTabId}
             userResponseData={userResponseData}
             setUserResponseData={setUserResponseData}
           />
@@ -816,7 +879,6 @@ export default function AdminUser() {
         {selectedTabId === 'Fédération' && (
           <PeutEnvoyerDesFichesAOuTraiterAuNomDe
             relationType={EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY}
-            id={selectedTabId}
             userResponseData={userResponseData}
             setUserResponseData={setUserResponseData}
             forFederation
@@ -825,7 +887,6 @@ export default function AdminUser() {
         {selectedTabId === 'CCGs' && (
           <PeutEnvoyerDesFichesAOuTraiterAuNomDe
             relationType={EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY}
-            id={selectedTabId}
             userResponseData={userResponseData}
             setUserResponseData={setUserResponseData}
             forCCG
@@ -834,7 +895,6 @@ export default function AdminUser() {
         {selectedTabId === 'Peut envoyer des fiches à' && (
           <PeutEnvoyerDesFichesAOuTraiterAuNomDe
             relationType={EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY}
-            id={selectedTabId}
             userResponseData={userResponseData}
             setUserResponseData={setUserResponseData}
           />
@@ -1127,7 +1187,6 @@ function UserNotificationsLogs({ userId }: { userId: string }) {
 
 interface PeutEnvoyerDesFichesAOuTraiterAuNomDeProps {
   relationType: EntityRelationType;
-  id: string;
   userResponseData: State;
   setUserResponseData: (data: State) => void;
   forCCG?: boolean;
@@ -1136,7 +1195,6 @@ interface PeutEnvoyerDesFichesAOuTraiterAuNomDeProps {
 
 function PeutEnvoyerDesFichesAOuTraiterAuNomDe({
   relationType,
-  id,
   userResponseData,
   setUserResponseData,
   forCCG,
@@ -1220,6 +1278,10 @@ function PeutEnvoyerDesFichesAOuTraiterAuNomDe({
           if (entity.type === EntityTypes.SVI) {
             entities.push(entity);
           }
+        } else if (user.roles.includes(UserRoles.FEDERATION)) {
+          if (entity.type === EntityTypes.CCG) {
+            entities.push(entity);
+          }
         }
       } else if (relationType === EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY) {
         if (user.roles.includes(UserRoles.CHASSEUR)) {
@@ -1243,6 +1305,60 @@ function PeutEnvoyerDesFichesAOuTraiterAuNomDe({
     }
     return entities;
   }, [allEntities, userEntitiesRelations, forCCG, forFederation, relationType, user.roles]);
+
+  const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+
+  // Texte de recherche fabriqué une fois par entité, pas à chaque frappe.
+  const searchableTextByEntityId = useMemo(() => {
+    const map = new Map<string, string>();
+    potentialEntities.forEach((entity) => {
+      map.set(
+        entity.id,
+        [
+          entity.nom_d_usage,
+          entity.raison_sociale,
+          entity.numero_ddecpp,
+          entity.siret,
+          entity.code_postal,
+          entity.ville,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase()
+      );
+    });
+    return map;
+  }, [potentialEntities]);
+
+  const shownEntities = useMemo(() => {
+    const query = deferredSearchQuery.trim().toLowerCase();
+    const matching = query
+      ? potentialEntities.filter((entity) => searchableTextByEntityId.get(entity.id)?.includes(query))
+      : potentialEntities;
+    // CCG : plusieurs milliers, on n'affiche que ceux qui correspondent à la recherche
+    if (forCCG) return query.length < 2 ? [] : matching.slice(0, 20);
+    return matching;
+  }, [forCCG, deferredSearchQuery, potentialEntities, searchableTextByEntityId]);
+
+  const addEntity = (entityId: string) => {
+    API.post({
+      path: 'admin/user-entity',
+      body: {
+        [Prisma.EntityAndUserRelationsScalarFieldEnum.owner_id]: user.id,
+        relation: relationType,
+        [Prisma.EntityAndUserRelationsScalarFieldEnum.entity_id]: entityId,
+        // ajout par un admin Zacharie : validé d'office (le premier devient admin de l'entité)
+        ...(relationType === EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY
+          ? { [Prisma.EntityAndUserRelationsScalarFieldEnum.status]: EntityRelationStatus.MEMBER }
+          : {}),
+      },
+    }).then(() => {
+      loadData(user.id).then((response) => {
+        if (response.data) setUserResponseData(response.data!);
+      });
+    });
+  };
 
   return (
     <>
@@ -1295,7 +1411,9 @@ function PeutEnvoyerDesFichesAOuTraiterAuNomDe({
                 user={user}
                 displayEntity
                 entityLink={`/app/admin/entity/${entity.id}`}
-                canApproveRelation={relationType === EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY}
+                canApproveRelation={
+                  relationType === EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY || forCCG
+                }
                 canDelete={!isSviLinkedToEtg}
                 userEntityPath="admin/user-entity"
                 onChange={() => {
@@ -1324,67 +1442,75 @@ function PeutEnvoyerDesFichesAOuTraiterAuNomDe({
           </Highlight>
         )}
       {!!potentialEntities.length && (
-        <div className="p-4 md:p-8 md:pb-0 [&_a]:block [&_a]:p-4 [&_a]:no-underline has-[a]:[&_td]:p-0!">
-          <Table
-            fixed
-            noCaption
-            className="[&_td]:align-middle"
-            data={potentialEntities.map((entity) => [
-              <form
+        <div className="p-4 md:p-8 md:pb-0">
+          <div className="relative mb-4">
+            <span
+              className="fr-icon--sm fr-icon-search-line absolute top-1/2 left-3 -translate-y-1/2 text-gray-400"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              aria-label="Rechercher (nom, SIRET, DDECPP, ville)"
+              placeholder={
+                forCCG
+                  ? 'Rechercher un CCG (nom, numéro, SIRET, ville), 2 caractères minimum'
+                  : 'Rechercher (nom, SIRET, DDECPP, ville)'
+              }
+              autoComplete="off"
+              data-1p-ignore
+              data-lpignore="true"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full rounded border border-gray-300 py-2 pr-3 pl-10 text-sm transition-colors outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+            />
+          </div>
+          {shownEntities.length === 0 && (!forCCG || deferredSearchQuery.trim().length >= 2) && (
+            <p className="text-sm text-gray-500">Aucune entité ne correspond à la recherche.</p>
+          )}
+          <ul
+            aria-label="Entités à ajouter"
+            className="m-0 list-none divide-y divide-gray-200 p-0"
+          >
+            {shownEntities.map((entity) => (
+              <li
                 key={entity.id}
-                id={id}
-                className="flex w-full flex-col items-start gap-4"
-                method="POST"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  API.post({
-                    path: 'admin/user-entity',
-                    body: {
-                      [Prisma.EntityAndUserRelationsScalarFieldEnum.owner_id]: user.id,
-                      relation: relationType,
-                      [Prisma.EntityAndUserRelationsScalarFieldEnum.entity_id]: entity.id,
-                      // ajout par un admin Zacharie : validé d'office (le premier devient admin de l'entité)
-                      ...(relationType === EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY
-                        ? {
-                            [Prisma.EntityAndUserRelationsScalarFieldEnum.status]:
-                              EntityRelationStatus.MEMBER,
-                          }
-                        : {}),
-                    },
-                  }).then(() => {
-                    loadData(user.id).then((response) => {
-                      if (response.data) setUserResponseData(response.data!);
-                    });
-                  });
-                }}
+                className="p-0"
               >
-                <Link
-                  to={`/app/admin/entity/${entity.id}`}
-                  className="inline-flex! size-full items-center justify-start bg-none! no-underline!"
+                <form
+                  className="flex items-center gap-3 py-2"
+                  method="POST"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    addEntity(entity.id);
+                  }}
                 >
-                  {entity.nom_d_usage}
-                  <br />
-                  {entity.siret}
-                  {entity.numero_ddecpp}
-                  <br />
-                  {entity.code_postal} {entity.ville}
-                </Link>
-                <Button
-                  type="submit"
-                  className="m-2"
-                >
-                  Ajouter
-                </Button>
-              </form>,
-              <p
-                key={user.id}
-                className="inline-flex! size-full items-center justify-start bg-none! no-underline!"
-              >
-                {entity.type}
-              </p>,
-            ])}
-            headers={['Entité', 'Type']}
-          />
+                  <div className="min-w-0 flex-1">
+                    <Link
+                      to={`/app/admin/entity/${entity.id}`}
+                      className="font-medium"
+                    >
+                      {entity.nom_d_usage || entity.raison_sociale || entity.id}
+                    </Link>
+                    <div className="flex flex-wrap items-center gap-x-2 text-xs text-gray-500">
+                      <span>{entity.type}</span>
+                      {(entity.siret || entity.numero_ddecpp) && (
+                        <span>· {[entity.siret, entity.numero_ddecpp].filter(Boolean).join(' ')}</span>
+                      )}
+                      {(entity.code_postal || entity.ville) && (
+                        <span>· {[entity.code_postal, entity.ville].filter(Boolean).join(' ')}</span>
+                      )}
+                    </div>
+                  </div>
+                  <Button
+                    type="submit"
+                    size="small"
+                  >
+                    Ajouter
+                  </Button>
+                </form>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
     </>

@@ -38,11 +38,12 @@ Key domains:
 
 ## Hard Rules (non-negotiable)
 
-- **One role per user.** A user shall not have multiple roles. The frontend forbids it. **The backend does not enforce it yet** — the zod `roles` schema (`api-express/src/controllers/user.ts`) is a plain `z.array()` with no length cap. Any route you write or touch that persists `roles` must reject an array longer than 1.
+- **One role per user.** A user shall not have multiple roles. The frontend forbids it and the backend rejects it: every route that receives `roles` validates it with `userRolesSchema` (`api-express/src/utils/user-roles-schema.ts`, `.max(1)`) and answers 400 for an array longer than 1. Any new route that persists `roles` must use this schema.
 - **Never write backward-compatibility or data-retroactivity code.** When the data model changes (schema, enums, field names, formats), update the code to work with the new model only. No runtime transformations, fallbacks, or migration logic in app code to handle old formats. Old data is migrated at the DB level (Prisma migrations, SQL scripts), never patched at read-time.
 - **Never roll your own logout sequence.** Call `disconnect(...)` (full logout) or `clearLocalAppState(reason)` (session swap). See @app-local-first-react-router/CLAUDE.md.
 - **Admin routes require ProConnect.** `/admin` is behind the `admin` passport strategy, which rejects a session without a recent `proconnect_at` (403 `PROCONNECT_REQUIRED`). Never add an admin-only route outside `api-express/src/controllers/admin/`. See `doc/proconnect-admin.md`.
 - **Never navigate via `window.location.href`** in the frontend — it ejects the user from the Expo WebView into Safari. Use `pushState` + `popstate`.
+- **Every field an API response sends must be legitimate.** Before adding or changing a route, a `select`, an `include` or a returned object, ask: who receives it (role, scope), which frontend screen reads each field, and is it legitimate? Legitimate = needed offline by the requester, OR contact details of a previous actor of the fiche, OR public companies/services (ETG, collecteurs pro, SVI) needed to pick a destinataire. A `User` or an `Entity` (alone or through a relation) always goes out through an explicit `select` (shared selects in `api-express/src/types/`), never as a bare Prisma row or `include: { relation: true }` sent to a non-admin client. The business rows the local-first store mirrors (`Fei`, `Carcasse`, `CarcasseIntermediaire`, modification requests — `GET /carcasse`, `POST /sync`) go out whole, to their readers only. A field nobody reads is a leak. Update the inventory `doc/donnees-exposees.md` in the same change.
 
 ## Anti-Patterns (never do)
 
@@ -50,6 +51,7 @@ Key domains:
 - No hand-rolled `useUser.setState({ user: null })` + `clearCache()` + `navigate(...)` logout.
 - No `window.location.href = ...` navigation.
 - No `waitForTimeout` / wall-clock waits in E2E — assert on outcomes.
+- No full `User` or `Entity` row in an API response (no missing `select`, no `include: { user: true }`, no `...row`), not even the requester's own entity: the #1003 leak sent every entity's address, SIRET and manager name to every user. The requester's own `User` row is the only exception.
 
 ## ⚠️ High Blast-Radius Files
 
@@ -125,7 +127,7 @@ The message must answer **"what changes for the user?"**, not "what did I change
 - **Title**: same format as commits.
 - **Description** (in French): a short text of what changes for the user (one bullet per correction if several), then **always** a `## Comment tester` section. Write it so a non-dev can reproduce the fix/feat by hand. Reference: PR #776.
   - One `###` sub-section per correction.
-  - First line: `- Compte : \`<seed email>\` / \`secret-secret\`` (seed from @e2e/CLAUDE.md), then the starting state (seed fiche number if any).
+  - First lines, in plain words for a non-dev: `- Compte : <rôle>` (e.g. `SVI`, `ETG`, `Premier détenteur`), then `- Fiche : <état de départ>` (e.g. `clôturée par le SVI`, `prise en charge par l'ETG`). No seed email, no password, no fiche number, no seed name.
   - Then one bullet per concrete UI step, with the exact labels in « ».
   - End with two bullets: `- **Avant** (main) : <what goes wrong>` and `- **Après** (cette branche) : <what happens now>`. The Avant/Après pair is mandatory: it is how the reviewer checks the fix.
   - Last line(s): `Tests e2e :` + the spec path(s).
@@ -203,7 +205,7 @@ Two API types:
 - Create migrations: `npm run prisma-create-migration <name>` (in api-express/)
 - Schema is copied to frontend via `api-express/scripts/copy-schema-to-app-side.js`
 - After a DB-level data correction or a change of access scope rules, bump `FORCE_FULL_RELOAD_AFTER` so every client re-downloads its scope. See `doc/rechargement-complet.md`.
-- **History tables** (migrations `20261014100000_history_tables`, `20261105100000_trichine_history_tables`): before every UPDATE / DELETE on Fei, Carcasse, CarcasseIntermediaire, User, Entity, EntityAndUserRelations, TrichineEchantillon, TrichinePool, TrichineFTP, TrichinePoolFTP, TrichineAlias, TrichineDocument, a Postgres trigger copies the previous row into `<Table>History` (same columns, all nullable, plus `history_id`, `history_op`, `sys_period`). **Adding a column to one of these tables = add it, nullable, to its History model too** — `src/__tests__/history-tables.test.ts` fails otherwise. Triggers are invisible to Prisma: never drop them; change them through a new migration (`CREATE OR REPLACE FUNCTION`). `prisma db push` ignores migration SQL, so the e2e seed replays the trigger functions from the migrations on every `resetDb` (`api-express/scripts/apply-history-triggers.ts`): keep them as `CREATE OR REPLACE FUNCTION history_trigger_*` + `CREATE TRIGGER`. The admin reads them through `api-express/src/utils/admin-history.ts` (tabs « Historique », page `/app/admin/historique`). A broken trigger fails the business write: copy by column name (`jsonb_populate_record`), never reference a non-key `OLD.<column>`.
+- **History tables** (migrations `20261014100000_history_tables`, `20261105100000_trichine_history_tables`): before every UPDATE / DELETE on Fei, Carcasse, CarcasseIntermediaire, User, Entity, EntityAndUserRelations, TrichineEchantillon, TrichinePool, TrichineFTP, TrichinePoolFTP, TrichineAlias, TrichineDocument, a Postgres trigger copies the previous row into `<Table>History` (same columns, all nullable, plus `history_id`, `history_op`, `sys_period`). **Adding a column to one of these tables = add it, nullable, to its History model too** — `src/__tests__/history-tables.test.ts` fails otherwise. Triggers are invisible to Prisma: never drop them; change them through a new migration (`CREATE OR REPLACE FUNCTION`). `prisma db push` ignores migration SQL, so the e2e test API replays the trigger functions from the migrations once per process, on the first `POST /__e2e/reset` (`api-express/scripts/apply-history-triggers.ts`, called from `src/controllers/e2e.ts`): keep every trigger as `CREATE OR REPLACE FUNCTION <name>() RETURNS trigger` + `CREATE TRIGGER <name> AFTER|BEFORE … ON "<Table>"`. The same script replays the `CarcasseIntermediaire.carcasse_updated_at` triggers (copy of `Carcasse.updated_at`, migration `20261118100000_carcasse_intermediaire_carcasse_updated_at`, used by the `GET /carcasse` pull — never write that column from app code). The admin reads them through `api-express/src/utils/admin-history.ts` (tabs « Historique », page `/app/admin/historique`). A broken trigger fails the business write: copy by column name (`jsonb_populate_record`), never reference a non-key `OLD.<column>`.
 
 ### Frontend
 
@@ -219,7 +221,7 @@ Local-first sync and the disconnect/logout flow are deep topics — see @app-loc
 GitHub Actions (`.github/workflows/`):
 
 - `format.yml`: Prettier check per package (`cd <pkg> && npx prettier --check .`)
-- `tests.yml`: typecheck → build → vitest → Playwright (sharded 4-way)
+- `tests.yml`: typecheck → build → vitest → Playwright (sharded 6-way)
 - `shai-hulud-check.yml`: security scanning
 
 ## Environment Variables

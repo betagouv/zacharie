@@ -16,10 +16,19 @@ import type {
   TrichineResultatAnalyse,
   BugInvestigation,
   AdminAuditLog,
+  StatsRefNational,
 } from '@prisma/client';
-import type { UserForFei, UserForAdmin } from './user';
+import type { UserForFei, UserForAdmin, UserPartenaire } from './user';
 import type { BugInvestigationMessage } from './bug-investigation';
-import type { EntityForAdmin, EntityWithUserRelation, EntitiesByTypeAndId, EntitiesById } from './entity';
+import type { ApiKeyAdminUser, ApiKeyForAdmin, ApiKeySafe } from './api-key';
+import type {
+  EntityForAdmin,
+  EntityForFiche,
+  EntityWithUserRelation,
+  EntityWithUserRelations,
+  EntitiesByTypeAndId,
+  EntitiesById,
+} from './entity';
 
 export interface SearchResponse {
   ok: boolean;
@@ -45,7 +54,12 @@ export interface UserConnexionResponse {
       ApiKeyApprovalByUserOrEntity & {
         ApiKey: Omit<
           ApiKey,
-          'private_key' | 'public_key' | 'access_token' | 'access_token_read_at' | 'slug_for_context'
+          | 'private_key'
+          | 'public_key'
+          | 'access_token'
+          | 'access_token_read_at'
+          | 'access_token_expires_at'
+          | 'slug_for_context'
         >;
       }
     >;
@@ -57,10 +71,10 @@ export interface UserConnexionResponse {
   message: string;
 }
 
-export interface UserForFeiResponse {
+export interface UserPartenaireResponse {
   ok: boolean;
   data: {
-    user: UserForFei | null;
+    user: UserPartenaire | null;
   };
   error: string;
 }
@@ -68,7 +82,7 @@ export interface UserForFeiResponse {
 export interface UserEntityResponse {
   ok: boolean;
   data: {
-    entity: Entity | null;
+    entity: EntityForFiche | null;
     relation: EntityAndUserRelations | null;
   };
   error: string;
@@ -77,7 +91,7 @@ export interface UserEntityResponse {
 export interface UserCCGsResponse {
   ok: boolean;
   data: {
-    userCCGs: Array<Entity>;
+    userCCGs: Array<EntityWithUserRelations>;
   };
   error: string;
 }
@@ -86,7 +100,7 @@ export interface UserMyRelationsResponse {
   ok: true;
   data: {
     user: User;
-    detenteursInitiaux: Array<UserForFei>;
+    detenteursInitiaux: Array<UserPartenaire>;
     // examinateursInitiaux:  Array<User>,
     associationsDeChasse: Array<EntityWithUserRelation>;
     ccgs: Array<EntityWithUserRelation>;
@@ -111,7 +125,7 @@ export interface EntitiesWorkingForResponse {
 export interface EtgParametresResponse {
   ok: boolean;
   data: {
-    entity: Entity | null;
+    entity: EntityForFiche | null;
   };
   error: string;
 }
@@ -156,7 +170,7 @@ export interface AdminGetEntityResponse {
   ok: boolean;
   data: null | {
     entity: EntityForAdmin;
-    dedicatedApiKey: ApiKey | null;
+    dedicatedApiKey: ApiKeySafe | null;
     canTakeFichesForEntity: Array<UserForAdmin>;
     canSendFichesToEntity: Array<UserForAdmin>;
     sviRelatedToETG: Entity | null;
@@ -200,6 +214,7 @@ export interface AdminEntitiesResponse {
   data: {
     entities: Array<Entity>;
     counts: Record<string, number>;
+    activityCounts: Record<Entity['id'], { carcasses: number; fiches: number }>;
   };
   error: string;
 }
@@ -209,6 +224,10 @@ export interface AdminUsersResponse {
   data: {
     users: Array<User>;
     counts: Record<User['id'], { carcasses: number; fiches: number }>;
+    // entrée de la liste officielle correspondant au numéro saisi, par id de compte (absent si non trouvé)
+    officialCfeis: Record<User['id'], OfficialCfei>;
+    // false tant que la liste officielle n'a pas été importée (le statut CFEI n'est alors pas affiché)
+    hasOfficialCfeis: boolean;
   };
   error: string;
 }
@@ -219,6 +238,23 @@ export interface AdminUserLockoutInfo {
   lockout_expires_at: string | null;
   last_failure_action: string | null;
   last_failure_at: string | null;
+}
+
+export interface AdminInboxResponse {
+  ok: boolean;
+  data: null | {
+    en_attente_activation: number;
+    cfei_introuvable: number;
+    onboarding_incomplet: number;
+    comptes_bloques: Array<{
+      id: string;
+      prenom: string | null;
+      nom_de_famille: string | null;
+      email: string;
+    }>;
+    entites_non_pretes: number;
+  };
+  error: string;
 }
 
 export interface AdminUserDataResponse {
@@ -261,10 +297,16 @@ export interface CarcassesGetResponse {
     entities: Array<EntityWithUserRelation>;
     carcassesIntermediaires: Array<CarcasseIntermediaire>;
     carcasseModifRequests: Array<CarcasseModificationRequest>;
+    // CCG dont l'utilisateur (fédération ou chasseur) est propriétaire
+    ccgEntityIds: Array<string>;
+    // carcasses de la page servies en lecture seule, sans statut (comprises dans `carcasses`)
+    ccgCarcasseIds: Array<string>;
+    nextCursor: { updatedAt: string; id: string } | null;
     hasMore: boolean;
-    total: number;
     // le client remplace ses carcasses locales au lieu de les merger (voir FORCE_FULL_RELOAD_AFTER)
     fullReload: boolean;
+    // User.carcasses_reload_version : le client la renvoie à son prochain pull (voir doc/rechargement-complet.md)
+    reloadVersion: number;
   };
   error: string;
 }
@@ -275,6 +317,7 @@ export interface CarcassesCountResponse {
   ok: boolean;
   data: {
     count: number;
+    refuseesHorsPerimetreIds: string[];
   } | null;
   error: string;
 }
@@ -375,9 +418,7 @@ export interface CertificatResponse {
 export interface AdminApiKeysResponse {
   ok: boolean;
   data: {
-    apiKeys: Array<
-      ApiKey & { approvals: Array<ApiKeyApprovalByUserOrEntity & { User: User; Entity: Entity }> }
-    >;
+    apiKeys: Array<ApiKeyForAdmin>;
   };
   error: string;
 }
@@ -385,7 +426,31 @@ export interface AdminApiKeysResponse {
 export interface AdminApiKeyResponse {
   ok: boolean;
   data: {
-    apiKey: ApiKey;
+    apiKey: ApiKeySafe;
+  };
+  error: string;
+}
+
+export interface AdminApiKeyAccessTokenResponse {
+  ok: boolean;
+  data: {
+    access_token: string;
+  };
+  error: string;
+}
+
+export interface AdminStatsRefsResponse {
+  ok: boolean;
+  data: {
+    statsRefs: Array<StatsRefNational>;
+  };
+  error: string;
+}
+
+export interface AdminStatsRefResponse {
+  ok: boolean;
+  data: {
+    statsRef: StatsRefNational | null;
   };
   error: string;
 }
@@ -393,8 +458,8 @@ export interface AdminApiKeyResponse {
 export interface AdminApiKeyAndApprovalsResponse {
   ok: boolean;
   data: {
-    apiKey: ApiKey & { approvals: Array<ApiKeyApprovalByUserOrEntity & { User: User; Entity: Entity }> };
-    allUsers: Record<string, User>;
+    apiKey: ApiKeyForAdmin;
+    allUsers: Record<string, ApiKeyAdminUser>;
     allEntities: Record<string, Entity>;
   };
   error: string;
@@ -459,14 +524,6 @@ export interface OfficialCfei {
   nom: string | null;
   prenom: string | null;
   departement: string | null;
-}
-
-export interface AdminOfficialCfeisResponse {
-  ok: boolean;
-  data: {
-    officialCfeis: Array<OfficialCfei>;
-  };
-  error: string;
 }
 
 export interface AdminCarcassesIntermediairesResponse {
@@ -948,5 +1005,29 @@ export interface AdminAuditLogResponse {
     admins: Array<{ id: string; email: string }>;
     actions: Array<string>;
   } | null;
+  error: string;
+}
+
+export interface PremierDetenteurImportRow {
+  raison_sociale: string;
+  code_postal: string;
+  ville: string;
+}
+
+export interface AdminPremiersDetenteursPreviewResponse {
+  ok: boolean;
+  data: {
+    nouveaux: PremierDetenteurImportRow[];
+    existants: PremierDetenteurImportRow[];
+  };
+  error: string;
+}
+
+export interface AdminPremiersDetenteursImportResponse {
+  ok: boolean;
+  data: {
+    created: number;
+    skipped: number;
+  };
   error: string;
 }

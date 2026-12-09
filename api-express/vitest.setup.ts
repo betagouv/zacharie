@@ -36,7 +36,9 @@ vi.mock('./src/prisma', () => ({
     },
     apiKey: {
       findFirst: vi.fn(),
+      findUnique: vi.fn(),
       update: vi.fn(),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
     apiKeyLog: {
       create: vi.fn(),
@@ -58,10 +60,12 @@ vi.mock('./src/prisma', () => ({
       findMany: vi.fn().mockResolvedValue([]),
       findUnique: vi.fn(),
       findUniqueOrThrow: vi.fn(),
+      update: vi.fn(),
     },
     entityAndUserRelations: {
       findFirst: vi.fn(),
       findMany: vi.fn().mockResolvedValue([]),
+      count: vi.fn().mockResolvedValue(0),
       create: vi.fn(),
       update: vi.fn(),
       delete: vi.fn(),
@@ -90,6 +94,8 @@ vi.mock('./src/prisma', () => ({
     },
     password: {
       findUnique: vi.fn().mockResolvedValue(null),
+      findFirst: vi.fn(),
+      update: vi.fn(),
       upsert: vi.fn(),
     },
     userRelations: {
@@ -99,6 +105,8 @@ vi.mock('./src/prisma', () => ({
     },
     officialCfei: {
       findUnique: vi.fn().mockResolvedValue(null),
+      findMany: vi.fn().mockResolvedValue([]),
+      count: vi.fn().mockResolvedValue(0),
     },
     notificationLog: {
       findFirst: vi.fn(),
@@ -163,6 +171,13 @@ vi.mock('./src/prisma', () => ({
     trichineHistoriqueStatut: {
       create: vi.fn(),
       findMany: vi.fn().mockResolvedValue([]),
+    },
+    statsRefNational: {
+      findMany: vi.fn().mockResolvedValue([]),
+      findUnique: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+      delete: vi.fn(),
     },
   },
 }));

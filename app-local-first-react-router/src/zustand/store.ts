@@ -47,8 +47,11 @@ const PERSISTED_KEYS: (keyof State)[] = [
   'apiKeyApprovals',
   'federation',
   'lastUpdateFromServer',
+  'carcassesReloadVersion',
   'logs',
   'feiIdsRenvoiToHide',
+  'ccgEntityIds',
+  'ccgCarcasseIds',
 ];
 
 // Tranches qui sont des maps par id : stockées enregistrement par enregistrement, pour qu'une
@@ -79,12 +82,18 @@ export interface State {
   // fédération (FDC / FRC / FNC) dont l'utilisateur est membre validé : donne accès au tableau de bord fédération
   federation: NonNullable<UserConnexionResponse['data']['federation']> | null;
   lastUpdateFromServer: number;
+  // User.carcasses_reload_version reçue au dernier pull réussi, renvoyée au suivant : le serveur décide
+  // d'un rechargement complet (voir doc/rechargement-complet.md).
+  carcassesReloadVersion: number;
   // Fiches que ce compte a renvoyées à l'expéditeur : masquées de ses listes sans attendre la
   // synchro, pour que le renvoi marche hors ligne. Le serveur ne les lui enverra plus (périmètre
   // getCarcasseAccessWhere côté api-express) ; si elles lui sont réattribuées plus tard,
   // loadCarcasses les redescend et retire la fiche de cette liste.
   feiIdsRenvoiToHide: Array<Fei['numero']>;
   logs: Array<Log>;
+  ccgEntityIds: Array<string>;
+  // carcasses des CCG, hors du périmètre du rôle : servies sans statut, jamais modifiables
+  ccgCarcasseIds: Array<Carcasse['zacharie_carcasse_id']>;
   // Items que le serveur a refusé d'écrire lors d'une synchro de cette session, avec le `updated_at`
   // (en ms) de la version refusée. Cette version n'est plus renvoyée ; une nouvelle modification
   // locale de l'item l'est (voir sync-data.ts).
@@ -155,6 +164,7 @@ function initialState(): State {
     dataIsSynced: true,
     feiIdsRenvoiToHide: [],
     lastUpdateFromServer: 0,
+    carcassesReloadVersion: 0,
     logs: [],
     feis: {},
     users: {},
@@ -165,6 +175,8 @@ function initialState(): State {
     carcasses: {},
     carcassesIntermediaireById: {},
     modifRequestsByCarcasseId: {},
+    ccgEntityIds: [],
+    ccgCarcasseIds: [],
     syncRejections: [],
     _hasHydrated: false,
   };
@@ -214,6 +226,7 @@ export function migratePersistedState(persistedState: unknown): Partial<State> {
     modifRequestsByCarcasseId,
     logs,
     lastUpdateFromServer: 0,
+    carcassesReloadVersion: 0,
   };
 }
 
@@ -394,6 +407,7 @@ const useZustandStore = create<State & Actions>()(
                     newIntermediaire.intermediaire_prochain_detenteur_id_cache,
                   intermediaire_poids: null,
                   numero_bon_reception: newIntermediaire.numero_bon_reception,
+                  carcasse_updated_at: null, // posé par trigger côté serveur
                   created_at: newIntermediaire.created_at,
                   updated_at: newIntermediaire.created_at,
                   deleted_at: null,

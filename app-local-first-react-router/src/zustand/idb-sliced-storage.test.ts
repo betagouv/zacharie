@@ -3,7 +3,17 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 type Batch = { puts: Array<[IDBValidKey, unknown]>; deletes: IDBValidKey[] };
 
 const idb = new Map<IDBValidKey, unknown>();
-const failures = { read: false, write: false };
+const failures = { read: false, write: false, abortsWithoutError: 0, connectionClosing: 0 };
+// iOS WebKit : connexion IndexedDB fermée par le système
+const throwIfConnectionClosing = () => {
+  if (failures.connectionClosing > 0) {
+    failures.connectionClosing--;
+    throw new DOMException(
+      "Failed to execute 'transaction' on 'IDBDatabase': The database connection is closing.",
+      'InvalidStateError'
+    );
+  }
+};
 // transactions d'écriture validées, dans l'ordre
 const batches: Batch[] = [];
 
@@ -13,6 +23,7 @@ vi.mock('idb-keyval', () => ({
     return idb.get(key);
   }),
   entries: vi.fn(async () => {
+    throwIfConnectionClosing();
     if (failures.read) throw new Error('read failed');
     return [...idb.entries()];
   }),
@@ -30,7 +41,13 @@ vi.mock('idb-keyval', () => ({
     });
   }),
   promisifyRequest: vi.fn(async (batch: Batch) => {
+    throwIfConnectionClosing();
     if (failures.write) throw new Error('QuotaExceededError');
+    // transaction annulée par WebKit (app iOS en arrière-plan) : rejet avec null
+    if (failures.abortsWithoutError > 0) {
+      failures.abortsWithoutError--;
+      throw null;
+    }
     batches.push(batch);
     for (const [key, value] of batch.puts) idb.set(key, value);
     for (const key of batch.deletes) idb.delete(key);
@@ -40,7 +57,7 @@ vi.mock('idb-keyval', () => ({
 vi.mock('react-toastify', () => ({ toast: { error: vi.fn() } }));
 vi.mock('@app/services/sentry', () => ({ capture: vi.fn() }));
 
-import { promisifyRequest } from 'idb-keyval';
+import { createStore, promisifyRequest } from 'idb-keyval';
 import { toast } from 'react-toastify';
 import { capture } from '@app/services/sentry';
 import { createSlicedIDBStorage, setLocalTeardownInProgress } from './idb-sliced-storage';
@@ -51,11 +68,24 @@ const RECORD_KEYS = ['feis'];
 
 const putKeys = (batch: Batch) => batch.puts.map(([key]) => key);
 
+// environnement node : un document minimal pour la visibilité de l'app
+const fakeDocument = Object.assign(new EventTarget(), {
+  visibilityState: 'visible' as DocumentVisibilityState,
+});
+vi.stubGlobal('document', fakeDocument);
+const setVisibility = (state: DocumentVisibilityState) => {
+  fakeDocument.visibilityState = state;
+  fakeDocument.dispatchEvent(new Event('visibilitychange'));
+};
+
 beforeEach(() => {
   idb.clear();
   batches.length = 0;
   failures.read = false;
   failures.write = false;
+  failures.abortsWithoutError = 0;
+  failures.connectionClosing = 0;
+  fakeDocument.visibilityState = 'visible';
   vi.clearAllMocks();
   setLocalTeardownInProgress(false);
 });
@@ -242,5 +272,86 @@ describe('createSlicedIDBStorage', () => {
     await storage.setItem('x', { state: { feis: {}, logs: [] }, version: 11 });
     expect(idb.has('zs:feis/a')).toBe(false);
     expect(idb.get('zs:__meta__')).toEqual({ version: 11 });
+  });
+
+  it('réécrit sans alerter quand WebKit annule la transaction sans erreur', async () => {
+    const storage = createSlicedIDBStorage<State>(KEYS, RECORD_KEYS);
+    await storage.getItem('x');
+    failures.abortsWithoutError = 1;
+    await storage.setItem('x', { state: { feis: { A: 1 }, logs: [] }, version: 11 });
+
+    expect(idb.get('zs:feis/A')).toBe(1);
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(capture).not.toHaveBeenCalled();
+  });
+
+  it("attend que l'app revienne au premier plan pour réécrire après une annulation sans erreur", async () => {
+    const storage = createSlicedIDBStorage<State>(KEYS, RECORD_KEYS);
+    await storage.getItem('x');
+    fakeDocument.visibilityState = 'hidden';
+    failures.abortsWithoutError = 1;
+    const write = storage.setItem('x', { state: { feis: { A: 1 }, logs: [] }, version: 11 });
+
+    await vi.waitFor(() => expect(promisifyRequest).toHaveBeenCalledTimes(1));
+    expect(idb.has('zs:feis/A')).toBe(false);
+
+    setVisibility('visible');
+    await write;
+    expect(idb.get('zs:feis/A')).toBe(1);
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('alerte et remonte une vraie erreur si la nouvelle tentative est aussi annulée sans erreur', async () => {
+    const storage = createSlicedIDBStorage<State>(KEYS, RECORD_KEYS);
+    await storage.getItem('x');
+    failures.abortsWithoutError = 2;
+    await storage.setItem('x', { state: { feis: { A: 1 }, logs: [] }, version: 11 });
+
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(capture).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(capture).mock.calls[0][0]).toBeInstanceOf(Error);
+    expect(vi.mocked(capture).mock.calls[0][1]).toMatchObject({ extra: { visibilityState: 'visible' } });
+  });
+
+  it('rouvre la connexion et relit les données quand iOS a fermé la connexion IndexedDB', async () => {
+    idb.set('zs:__meta__', { version: 11 });
+    idb.set('zs:feis/A', 1);
+    idb.set('zs:logs', [1]);
+    const storage = createSlicedIDBStorage<State>(KEYS, RECORD_KEYS);
+    failures.connectionClosing = 1;
+    const createStoreCalls = vi.mocked(createStore).mock.calls.length;
+
+    expect(await storage.getItem('x')).toEqual({ state: { feis: { A: 1 }, logs: [1] }, version: 11 });
+    expect(vi.mocked(createStore).mock.calls.length).toBeGreaterThan(createStoreCalls);
+    expect(capture).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
+
+    // les écritures ne sont pas bloquées
+    await storage.setItem('x', { state: { feis: { A: 1, B: 2 }, logs: [1] }, version: 11 });
+    expect(idb.get('zs:feis/B')).toBe(2);
+  });
+
+  it('bloque les écritures et alerte si la lecture échoue encore avec une connexion neuve', async () => {
+    const storage = createSlicedIDBStorage<State>(KEYS, RECORD_KEYS);
+    failures.connectionClosing = 2;
+
+    expect(await storage.getItem('x')).toBeNull();
+    expect(capture).toHaveBeenCalledTimes(1);
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    await storage.setItem('x', { state: { feis: { A: 1 }, logs: [] }, version: 11 });
+    expect(batches).toHaveLength(0);
+  });
+
+  it('rouvre la connexion et réécrit sans alerter quand iOS a fermé la connexion IndexedDB', async () => {
+    const storage = createSlicedIDBStorage<State>(KEYS, RECORD_KEYS);
+    await storage.getItem('x');
+    failures.connectionClosing = 1;
+    const createStoreCalls = vi.mocked(createStore).mock.calls.length;
+
+    await storage.setItem('x', { state: { feis: { A: 1 }, logs: [] }, version: 11 });
+    expect(idb.get('zs:feis/A')).toBe(1);
+    expect(vi.mocked(createStore).mock.calls.length).toBeGreaterThan(createStoreCalls);
+    expect(capture).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
   });
 });

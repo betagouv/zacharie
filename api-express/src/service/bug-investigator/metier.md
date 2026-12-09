@@ -25,8 +25,9 @@ schéma = `api-express/prisma/schema.prisma`.
 ### 1.1 `User.roles` (enum `UserRoles`, schéma)
 
 `CHASSEUR`, `COLLECTEUR_PRO`, `ETG`, `SVI`, `COMMERCE_DE_DETAIL`, `CANTINE_OU_RESTAURATION_COLLECTIVE`,
-`ASSOCIATION_CARITATIVE`, `REPAS_DE_CHASSE_OU_ASSOCIATIF`, `CONSOMMATEUR_FINAL`, `LABORATOIRE`, `FEDERATION`,
-`ADMIN`. Admin Zacharie = `User.isZacharieAdmin` (pas un rôle).
+`ASSOCIATION_CARITATIVE`, `REPAS_DE_CHASSE_OU_ASSOCIATIF`, `CONSOMMATEUR_FINAL`, `CIRCUIT_COURT`, `LABORATOIRE`,
+`FEDERATION`, `ADMIN`. `CIRCUIT_COURT` = destinataire professionnel créé par un chasseur que l'IA (Albert) n'a pas
+su classer à partir de `Entity.qualite_du_destinataire` (saisie libre). Admin Zacharie = `User.isZacharieAdmin` (pas un rôle).
 
 - **Un seul rôle par utilisateur.** Le front lit `user.roles[0]` (`FRONT/utils/get-transmissions-sorted.ts`,
   `computeTransmissions`). Le backend ne l'impose pas encore (zod `roles` sans longueur max, `API/controllers/user.ts`).
@@ -100,7 +101,8 @@ Puis « Transmettre » (`chasseur-fei.tsx`, `handleTransmettre`) pose `current_o
   `premier_detenteur_depot_type` (`CCG`/`ETG`/`AUCUN`) + `premier_detenteur_depot_entity_id` + `_ccg_at`,
   `premier_detenteur_transport_type` (`PREMIER_DETENTEUR` = « je transporte moi-même »,
   `COLLECTEUR_PRO` = « transport réalisé par un collecteur professionnel ») + `_transport_date`.
-- `next_owner_user_id` n'est PAS posé : le destinataire est une entité, tous ses membres le voient.
+- `next_owner_user_id/_name_cache` remis à null (ils portaient le premier détenteur depuis la désignation) : le
+  destinataire est une entité, tous ses membres le voient.
 - Log `premier-detenteur-need-select-next-select-destinataire`. Usage domestique : `consommateur_final_usage_domestique`
   - log `premier-detenteur-usage-domestique` (carcasse terminale).
 - Serveur : `notifyNextOwnerEntity` notifie les membres de l'entité quand `next_owner_entity_id` change

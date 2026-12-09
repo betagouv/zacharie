@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useParams } from 'react-router';
-import { Input } from '@codegouvfr/react-dsfr/Input';
+import { Input } from '@app/components/Input';
 import {
   Prisma,
   CarcasseType,
@@ -22,12 +22,13 @@ import {
 } from '@app/utils/etablissementsTraitementSaintaire';
 import dayjs from 'dayjs';
 import InputNotEditable from '@app/components/InputNotEditable';
-import { createModal } from '@codegouvfr/react-dsfr/Modal';
+import { createModal } from '@app/components/Modal';
 import ModalTreeDisplay from '@app/components/ModalTreeDisplay';
 import { RadioButtons } from '@codegouvfr/react-dsfr/RadioButtons';
 import useUser from '@app/zustand/user';
 import useZustandStore from '@app/zustand/store';
 import { syncData } from '@app/utils/sync-data';
+import { IpmSaveStatus } from './ipm-save-status';
 import { Button } from '@codegouvfr/react-dsfr/Button';
 import { createHistoryInput } from '@app/utils/create-history-entry';
 import { Alert } from '@codegouvfr/react-dsfr/Alert';
@@ -126,7 +127,8 @@ export function CarcasseIPM2({ canEdit = false }: { canEdit?: boolean }) {
   const [sviIpm2UserName, setSviIpm2UserName] = useState(
     carcasse.svi_ipm2_user_name_cache ?? `${user.prenom} ${user.nom_de_famille}`
   );
-  const [triedToSave, setTriedToSave] = useState(false);
+  const [saveAttempts, setSaveAttempts] = useState(0);
+  const [saved, setSaved] = useState(false);
 
   const missingFields = useMemo(() => {
     if (!sviIpm2Date) {
@@ -147,7 +149,7 @@ export function CarcasseIPM2({ canEdit = false }: { canEdit?: boolean }) {
       }
       if (sviIpm2Decision !== IPM2Decision.LEVEE_DE_LA_CONSIGNE) {
         if (!sviIpm2LesionsOuMotifs?.length) {
-          return 'Il manque les lésions';
+          return 'Il manque les lésions ou motifs';
         }
       }
       if (sviIpm2Decision === IPM2Decision.TRAITEMENT_ASSAINISSANT) {
@@ -204,8 +206,9 @@ export function CarcasseIPM2({ canEdit = false }: { canEdit?: boolean }) {
   ]);
 
   function handleSave() {
-    setTriedToSave(true);
+    setSaveAttempts((n) => n + 1);
     if (missingFields) {
+      setSaved(false);
       return;
     }
     let newCarcasseCommentaire = '';
@@ -276,8 +279,7 @@ export function CarcasseIPM2({ canEdit = false }: { canEdit?: boolean }) {
       carcasse_intermediaire_id: null,
     });
     syncData('svi-ipm2-edit');
-    // TODO: vérifier qu'elles sont réellement bien enregistrées
-    alert('IPM2 enregistrée');
+    setSaved(true);
   }
 
   const canDoIPM2 = useMemo(() => {
@@ -481,7 +483,7 @@ export function CarcasseIPM2({ canEdit = false }: { canEdit?: boolean }) {
           <div>
             <InputMultiSelect
               data={lesionsList[carcasse.type ?? CarcasseType.GROS_GIBIER]}
-              label="Observations (lésions) *"
+              label="Lésion ou motif *"
               disabled={!canDoIPM2}
               canEdit
               hintText={
@@ -492,7 +494,7 @@ export function CarcasseIPM2({ canEdit = false }: { canEdit?: boolean }) {
                     type="button"
                     onClick={() => lesionsOuMotifsConsigneModal.open()}
                   >
-                    Voir le référentiel des lésions de carcasse en <u className="inline">cliquant ici</u>
+                    Voir le référentiel des lésions ou motifs en <u className="inline">cliquant ici</u>
                   </button>
                 </>
               }
@@ -508,7 +510,7 @@ export function CarcasseIPM2({ canEdit = false }: { canEdit?: boolean }) {
               data={lesionsTree[carcasse.type ?? CarcasseType.GROS_GIBIER]}
               skipParent
               modal={lesionsOuMotifsConsigneModal}
-              title={`Lésions de carcasse ${carcasse.type === CarcasseType.GROS_GIBIER ? 'de grands gibier' : 'de petit gibier'}`}
+              title={`Lésions ou motifs ${carcasse.type === CarcasseType.GROS_GIBIER ? 'de grands gibier' : 'de petit gibier'}`}
               onItemClick={(newLesionsOuMotifSaisie) => {
                 const nextLesionsOuMotifsSaisie = [...sviIpm2LesionsOuMotifs, newLesionsOuMotifSaisie];
                 setSviIpm2LesionsOuMotifs(nextLesionsOuMotifsSaisie);
@@ -858,14 +860,13 @@ export function CarcasseIPM2({ canEdit = false }: { canEdit?: boolean }) {
           Enregistrer
         </Button>
       </div>
-      {triedToSave && missingFields && (
-        <Alert
-          title="Attention"
-          className="mt-4"
-          severity="error"
-          description={missingFields}
-        />
-      )}
+      <IpmSaveStatus
+        ipm="IPM2"
+        zacharieCarcasseId={carcasse.zacharie_carcasse_id}
+        missingFields={missingFields}
+        saveAttempts={saveAttempts}
+        saved={saved}
+      />
     </form>
   );
 }

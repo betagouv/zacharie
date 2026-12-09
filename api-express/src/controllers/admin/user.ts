@@ -6,12 +6,14 @@ import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import dayjs from 'dayjs';
 import createUserId from '~/utils/createUserId';
+import { isRolesValidationError, userRolesSchema } from '~/utils/user-roles-schema';
 import { Prisma, User, UserEtgRoles, UserNotifications, UserRoles } from '@prisma/client';
-import { cookieOptions, JWT_MAX_AGE } from '~/utils/cookie';
+import { cookieOptions, JWT_MAX_AGE, SESSION_COOKIE_NAME } from '~/utils/cookie';
 import { signSessionToken } from '~/utils/session-token';
 import { SECRET, VITE_APP_URL } from '~/config';
 import { z } from 'zod';
 import { normalizeNumeroCfei, sanitize } from '~/utils/sanitize';
+import { findOfficialCfeisForNumerosSaisis } from '~/utils/official-cfei';
 import { hasAllRequiredFields } from '~/utils/user';
 import type {
   AdminUsersResponse,
@@ -34,9 +36,13 @@ import {
 } from '~/third-parties/brevo';
 import { sendOnboardingEmailOnce } from '~/utils/send-onboarding-email';
 import { BrevoTemplateId } from '~/third-parties/brevo-templates';
-
-const MAX_FAILED_ATTEMPTS = 5;
-const LOCKOUT_DURATION_MINUTES = 15;
+import { requestCarcassesReload } from '~/utils/carcasses-reload';
+import {
+  getLockoutExpiresAt,
+  getLockoutState,
+  LOCKOUT_DURATION_MINUTES,
+  LOCKOUT_FAILED_ACTIONS,
+} from '~/utils/login-lockout';
 
 async function getLockoutInfo(email: string): Promise<AdminUserLockoutInfo> {
   const since = dayjs().subtract(LOCKOUT_DURATION_MINUTES, 'minute').toDate();
@@ -45,21 +51,21 @@ async function getLockoutInfo(email: string): Promise<AdminUserLockoutInfo> {
     orderBy: { created_at: 'desc' },
   });
   const failureSince = lastUnlock ? lastUnlock.created_at : since;
-  const recentFailures = await prisma.securityLog.count({
-    where: { email, action: { startsWith: 'LOGIN_FAILED' }, created_at: { gte: failureSince } },
-  });
-  const lastFailure = await prisma.securityLog.findFirst({
-    where: { email, action: { startsWith: 'LOGIN_FAILED' }, created_at: { gte: failureSince } },
-    orderBy: { created_at: 'desc' },
-  });
-  const isLocked = recentFailures >= MAX_FAILED_ATTEMPTS;
+  const [lockout, recentFailures, lastFailure] = await Promise.all([
+    getLockoutState(email),
+    prisma.securityLog.count({
+      where: { email, action: LOCKOUT_FAILED_ACTIONS, created_at: { gte: failureSince } },
+    }),
+    // toutes les tentatives échouées, y compris pendant le blocage : l'admin voit si elles continuent
+    prisma.securityLog.findFirst({
+      where: { email, action: { startsWith: 'LOGIN_FAILED' }, created_at: { gte: failureSince } },
+      orderBy: { created_at: 'desc' },
+    }),
+  ]);
   return {
-    is_locked: isLocked,
+    is_locked: !!lockout.locked_at,
     recent_failures: recentFailures,
-    lockout_expires_at:
-      isLocked && lastFailure
-        ? dayjs(lastFailure.created_at).add(LOCKOUT_DURATION_MINUTES, 'minute').toISOString()
-        : null,
+    lockout_expires_at: lockout.locked_at ? getLockoutExpiresAt(lockout.locked_at).toISOString() : null,
     last_failure_action: lastFailure?.action ?? null,
     last_failure_at: lastFailure?.created_at.toISOString() ?? null,
   };
@@ -98,7 +104,7 @@ router.post(
       // La session usurpée n'emporte pas le ProConnect de l'admin : si la cible est aussi admin,
       // elle devra refaire ProConnect pour atteindre /admin
       const token = signSessionToken({ userId: user.id });
-      res.cookie('zacharie_express_jwt', token, cookieOptions(req));
+      res.cookie(SESSION_COOKIE_NAME, token, cookieOptions(req));
       res.status(200).send({
         ok: true,
         data: { user, token },
@@ -110,12 +116,8 @@ router.post(
 );
 
 const adminNewUserSchema = z.object({
-  [Prisma.UserScalarFieldEnum.email]: z.string().trim().toLowerCase().email(),
-  [Prisma.UserScalarFieldEnum.roles]: z
-    .array(
-      z.enum(Object.values(UserRoles).filter((r) => r !== UserRoles.ADMIN) as [UserRoles, ...UserRoles[]])
-    )
-    .max(1, 'Un utilisateur ne peut avoir qu’un seul rôle'),
+  [Prisma.UserScalarFieldEnum.email]: z.string().trim().toLowerCase().email('Adresse email invalide'),
+  [Prisma.UserScalarFieldEnum.roles]: userRolesSchema,
   [Prisma.UserScalarFieldEnum.isZacharieAdmin]: z.boolean(),
 });
 
@@ -129,7 +131,7 @@ router.post(
     ) => {
       const result = adminNewUserSchema.safeParse(req.body);
       if (!result.success) {
-        res.status(400).send({ ok: false, data: null, error: result.error.errors[0].message });
+        res.status(400).send({ ok: false, data: null, error: result.error.issues[0].message });
         return;
       }
       const { email, roles, isZacharieAdmin } = result.data;
@@ -162,16 +164,11 @@ const adminUserUpdateSchema = z.object({
   [Prisma.UserScalarFieldEnum.prenom]: z.string().optional(),
   [Prisma.UserScalarFieldEnum.prochain_bracelet_a_utiliser]: z.number().optional(),
   [Prisma.UserScalarFieldEnum.telephone]: z.string().optional(),
-  [Prisma.UserScalarFieldEnum.email]: z.string().email().optional(),
+  [Prisma.UserScalarFieldEnum.email]: z.email('Adresse email invalide').optional(),
   [Prisma.UserScalarFieldEnum.addresse_ligne_1]: z.string().optional(),
   [Prisma.UserScalarFieldEnum.addresse_ligne_2]: z.string().optional(),
   [Prisma.UserScalarFieldEnum.code_postal]: z.string().optional(),
-  [Prisma.UserScalarFieldEnum.roles]: z
-    .array(
-      z.enum(Object.values(UserRoles).filter((r) => r !== UserRoles.ADMIN) as [UserRoles, ...UserRoles[]])
-    )
-    .max(1, 'Un utilisateur ne peut avoir qu’un seul rôle')
-    .optional(),
+  [Prisma.UserScalarFieldEnum.roles]: userRolesSchema.optional(),
   [Prisma.UserScalarFieldEnum.isZacharieAdmin]: z.boolean().optional(),
   [Prisma.UserScalarFieldEnum.ville]: z.string().optional(),
   [Prisma.UserScalarFieldEnum.etg_role]: z
@@ -196,9 +193,13 @@ router.post(
     ) => {
       const result = adminUserUpdateSchema.safeParse(req.body);
       if (!result.success) {
-        const error = new Error(result.error.message);
-        res.status(406);
-        return next(error);
+        res.status(isRolesValidationError(result.error) ? 400 : 406).send({
+          ok: false,
+          data: { user: null },
+          error: result.error.issues[0].message,
+          message: '',
+        });
+        return;
       }
       const body = result.data;
       const userId = req.params.user_id;
@@ -375,6 +376,28 @@ router.post(
   )
 );
 
+// Tous les appareils de l'utilisateur re-téléchargent leur périmètre de carcasses à leur prochaine synchro.
+router.post(
+  '/user/:user_id/carcasses-reload',
+  catchErrors(
+    async (
+      req: express.Request,
+      res: express.Response<UserConnexionResponse>,
+      next: express.NextFunction
+    ) => {
+      const userId = req.params.user_id;
+      const user = await prisma.user.findUnique({ where: { id: userId } });
+      if (!user) {
+        res.status(400).send({ ok: false, data: { user: null }, error: 'User not found', message: '' });
+        return;
+      }
+      const savedUser = await requestCarcassesReload(userId);
+      setAdminAuditChanges(res, user, savedUser, ['carcasses_reload_version']);
+      res.status(200).send({ ok: true, data: { user: savedUser }, error: '', message: '' });
+    }
+  )
+);
+
 // Restaure un utilisateur soft-deleted : remet deleted_at à null.
 router.post(
   '/user/:user_id/restore',
@@ -443,15 +466,8 @@ router.get(
 
       let officialCfei = null;
       if (user.numero_cfei) {
-        officialCfei = await prisma.officialCfei.findUnique({
-          where: { numero_cfei: user.numero_cfei.toUpperCase() },
-          select: {
-            numero_cfei: true,
-            nom: true,
-            prenom: true,
-            departement: true,
-          },
-        });
+        const getOfficialCfei = await findOfficialCfeisForNumerosSaisis([user.numero_cfei]);
+        officialCfei = getOfficialCfei(user.numero_cfei);
       }
 
       const lockout = await getLockoutInfo(user.email);
@@ -658,9 +674,20 @@ router.get(
       for (const row of countsRows) {
         counts[row.user_id] = { carcasses: row.carcasses, fiches: row.fiches };
       }
+      // la liste officielle compte des dizaines de milliers de numéros : on ne renvoie que ceux des comptes
+      const usersAvecCfei = users.filter((user) => !!user.numero_cfei);
+      const [getOfficialCfei, officialCfeisCount] = await Promise.all([
+        findOfficialCfeisForNumerosSaisis(usersAvecCfei.map((user) => user.numero_cfei!)),
+        prisma.officialCfei.count(),
+      ]);
+      const officialCfeis: AdminUsersResponse['data']['officialCfeis'] = {};
+      for (const user of usersAvecCfei) {
+        const officialCfei = getOfficialCfei(user.numero_cfei!);
+        if (officialCfei) officialCfeis[user.id] = officialCfei;
+      }
       res.status(200).send({
         ok: true,
-        data: { users, counts },
+        data: { users, counts, officialCfeis, hasOfficialCfeis: officialCfeisCount > 0 },
         error: '',
       });
     }
@@ -758,16 +785,18 @@ router.post(
         res.status(400).send({ ok: false, error: 'User not found' });
         return;
       }
+      const existingPassword = await prisma.password.findUnique({ where: { user_id: user.id } });
+      if (!existingPassword?.password) {
+        res.status(400).send({
+          ok: false,
+          error: "Cet utilisateur n'a pas encore de mot de passe : envoyez-lui un lien d'invitation",
+        });
+        return;
+      }
       const token = crypto.randomUUID();
-      await prisma.password.upsert({
+      await prisma.password.update({
         where: { user_id: user.id },
-        update: {
-          reset_password_token: token,
-          reset_password_last_email_sent_at: new Date(),
-        },
-        create: {
-          User: { connect: { id: user.id } },
-          password: '',
+        data: {
           reset_password_token: token,
           reset_password_last_email_sent_at: new Date(),
         },

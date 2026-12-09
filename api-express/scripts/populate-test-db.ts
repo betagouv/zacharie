@@ -25,38 +25,30 @@ import prisma from '~/prisma';
 import { hashPassword } from '~/service/crypto';
 import createUserId from '~/utils/createUserId';
 import { getAllFederationEntities } from '~/utils/federation-stats';
-import { applyHistoryTriggers } from './apply-history-triggers';
+
+// tous les comptes de test ont le même mot de passe : un seul hash bcrypt (~60 ms) par process
+let testPasswordHash: Promise<string> | undefined;
+function getTestPasswordHash() {
+  testPasswordHash ??= hashPassword('secret-secret');
+  return testPasswordHash;
+}
 
 export async function populateDb(role?: FeiOwnerRole) {
-  console.log('Populate db', process.env.NODE_ENV, process.env.POSTGRESQL_ADDON_URI);
   if (process.env.NODE_ENV !== 'test') {
-    console.log('Not in test environment');
-    return;
+    throw new Error('populateDb: NODE_ENV must be test');
   }
   if (process.env.POSTGRESQL_ADDON_URI !== 'postgres://postgres:postgres@localhost:5432/zacharietest') {
-    console.log('Not the test db 🤪');
-    return;
+    throw new Error('populateDb: POSTGRESQL_ADDON_URI must be the local zacharietest database');
   }
 
-  await applyHistoryTriggers();
-
-  // Delete in FK-safe order: children before parents
-  await prisma.adminAuditLog.deleteMany();
-  await prisma.securityLog.deleteMany();
-  await prisma.log.deleteMany();
-  await prisma.carcasseIntermediaire.deleteMany();
-  await prisma.carcasse.deleteMany();
-  await prisma.fei.deleteMany();
-  await prisma.entityAndUserRelations.deleteMany();
-  await prisma.userRelations.deleteMany();
-  await prisma.apiKeyLog.deleteMany();
-  await prisma.apiKeyApprovalByUserOrEntity.deleteMany();
-  await prisma.apiKey.deleteMany();
-  await prisma.password.deleteMany();
-  await prisma.entity.deleteMany();
-  await prisma.user.deleteMany();
-  // les suppressions ci-dessus remplissent les tables d'historique par les triggers : on les vide en dernier
-  await prisma.$executeRaw`TRUNCATE "FeiHistory", "CarcasseHistory", "CarcasseIntermediaireHistory", "UserHistory", "EntityHistory", "EntityAndUserRelationsHistory"`;
+  // TRUNCATE ne déclenche pas les triggers d'historique (row-level) : les tables History restent vides
+  await prisma.$executeRaw`TRUNCATE
+    "AdminAuditLog", "SecurityLog", "Log", "CarcasseIntermediaire", "Carcasse", "Fei",
+    "EntityAndUserRelations", "UserRelations", "ApiKeyLog", "ApiKeyApprovalByUserOrEntity", "ApiKey",
+    "Password", "Entity", "User", "OfficialCfei",
+    "FeiHistory", "CarcasseHistory", "CarcasseIntermediaireHistory", "UserHistory", "EntityHistory",
+    "EntityAndUserRelationsHistory", "stats_ref_national"
+    RESTART IDENTITY CASCADE`;
 
   /* 
   Martin
@@ -93,6 +85,15 @@ Julie
 Thomas
 Christine
 */
+  // Liste officielle des CFEI (forme canonique, comme l'import) : Martin et Petit y figurent malgré leur
+  // saisie « CFEI-075-… », Moreau (CFEI-075-25-003) non → « CFEI introuvable »
+  await prisma.officialCfei.createMany({
+    data: [
+      { numero_cfei: 'CFEI-75-25-1', nom: 'Martin', prenom: 'Marie', departement: '75' },
+      { numero_cfei: 'CFEI-75-25-2', nom: 'Petit', prenom: 'Pierre', departement: '75' },
+    ],
+  });
+
   await prisma.user.createMany({
     data: [
       {
@@ -458,7 +459,7 @@ Christine
     data: await Promise.all(
       users.map(async (user) => ({
         user_id: user.id,
-        password: await hashPassword('secret-secret'),
+        password: await getTestPasswordHash(),
       }))
     ),
   });
@@ -623,11 +624,13 @@ Christine
         owner_id: users.find((user) => user.email === 'premier-detenteur@example.fr')?.id,
         entity_id: entities.find((entity) => entity.raison_sociale === 'Commerce de Détail 1')?.id,
         relation: EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY,
+        status: EntityRelationStatus.MEMBER,
       },
       {
         owner_id: users.find((user) => user.email === 'examinateur@example.fr')?.id,
         entity_id: entities.find((entity) => entity.raison_sociale === 'Association de chasseurs')?.id,
         relation: EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY,
+        status: EntityRelationStatus.MEMBER,
       },
       {
         owner_id: users.find((user) => user.email === 'premier-detenteur@example.fr')?.id,
@@ -645,6 +648,7 @@ Christine
         owner_id: users.find((user) => user.email === 'examinateur-premier-detenteur@example.fr')?.id,
         entity_id: entities.find((entity) => entity.raison_sociale === 'ETG 1')?.id,
         relation: EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY,
+        status: EntityRelationStatus.MEMBER,
       },
       {
         owner_id: users.find((user) => user.email === 'collecteur-pro@example.fr')?.id,
@@ -779,11 +783,9 @@ Christine
       private_key: 'test-private-key-user',
       public_key: 'test-public-key-user',
       active: true,
-      scopes: [
-        ApiKeyScope.FEI_READ_FOR_USER,
-        ApiKeyScope.CARCASSE_READ_FOR_USER,
-        ApiKeyScope.USER_LOGIN_FOR_USER,
-      ],
+      scopes: [ApiKeyScope.FEI_READ_FOR_USER, ApiKeyScope.CARCASSE_READ_FOR_USER],
+      // contexte de création des fiches ouvertes par son lien `/app/nouvelle-fiche?contexte=bac-a-sable`
+      slug_for_context: 'bac-a-sable',
     },
   });
   const etg1User = users.find((u) => u.email === 'etg-1@example.fr');
@@ -803,7 +805,7 @@ Christine
   if ((role as string) === 'API_BAC_A_SABLE') {
     await prisma.apiKey.update({
       where: { id: apiKeyUser.id },
-      data: { webhook_url: 'http://localhost:3292/api/webhook', slug_for_context: 'bac-a-sable' },
+      data: { webhook_url: 'http://localhost:3292/api/webhook' },
     });
     console.log('API_BAC_A_SABLE: webhook de la clé tierce partie vers le bac à sable');
   }
@@ -815,6 +817,55 @@ Christine
         data: getCarcasses(fei, ownershipValidatedByExaminateur),
       });
       console.log(`Fei ${fei.numero} created with ${carcasses.count} carcasses (for premier détenteur)`);
+    }
+    // Même fiche que PREMIER_DETENTEUR, mais le premier détenteur est « Association de chasseurs »
+    // (dont premier-detenteur@ est admin) : l'association peut garder les carcasses pour un repas de chasse.
+    if ((role as string) === 'PREMIER_DETENTEUR_ASSOCIATION') {
+      const fei = await prisma.fei.create({
+        data: {
+          ...feiValidatedByExaminateur,
+          premier_detenteur_entity_id: '5b916331-632e-4c29-be2e-12a834e92688',
+          premier_detenteur_name_cache: 'Association de chasseurs',
+        },
+      });
+      const carcasses = await prisma.carcasse.createMany({
+        data: getCarcasses(fei, {
+          ...ownershipValidatedByExaminateur,
+          current_owner_entity_id: '5b916331-632e-4c29-be2e-12a834e92688',
+          current_owner_entity_name_cache: 'Association de chasseurs',
+        }),
+      });
+      console.log(
+        `Fei ${fei.numero} created with ${carcasses.count} carcasses (premier détenteur = association)`
+      );
+    }
+    // Même fiche que PREMIER_DETENTEUR, mais premier-detenteur@ n'a encore enregistré aucun destinataire
+    if ((role as string) === 'PREMIER_DETENTEUR_SANS_DESTINATAIRE') {
+      const fei = await prisma.fei.create({ data: feiValidatedByExaminateur });
+      const carcasses = await prisma.carcasse.createMany({
+        data: getCarcasses(fei, ownershipValidatedByExaminateur),
+      });
+      // Fiche précédente dont les carcasses gardent l'association (son propriétaire initial) en
+      // prochain détenteur : elle ne doit pas être reprise comme destinataire de la nouvelle vente / don.
+      const feiPrecedente = await prisma.fei.create({
+        data: { ...feiValidatedByExaminateur, numero: 'ZACH-20250706-QZ6E0-155242' },
+      });
+      await prisma.carcasse.createMany({
+        data: getCarcasses(feiPrecedente, {
+          ...ownershipValidatedByExaminateur,
+          premier_detenteur_prochain_detenteur_id_cache: '5b916331-632e-4c29-be2e-12a834e92688',
+          premier_detenteur_prochain_detenteur_role_cache: FeiOwnerRole.PREMIER_DETENTEUR,
+        }),
+      });
+      await prisma.entityAndUserRelations.deleteMany({
+        where: {
+          owner_id: users.find((user) => user.email === 'premier-detenteur@example.fr')?.id,
+          relation: EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY,
+        },
+      });
+      console.log(
+        `Fei ${fei.numero} created with ${carcasses.count} carcasses (premier détenteur sans destinataire)`
+      );
     }
     if ((role as string) === 'ETG_PD_EXAMINATEUR') {
       const fei = await prisma.fei.create({ data: feiPremierDetenteurEstExaminateur });
@@ -829,6 +880,31 @@ Christine
         data: getCarcasses(fei, ownershipPremierDetenteurEstAssociation),
       });
       console.log(`Fei ${fei.numero} created with ${carcasses.count} carcasses (ETG, PD = association)`);
+    }
+    // Fiche de « Association de chasseurs » où examinateur@ n'apparaît nulle part : elle n'y a accès
+    // qu'en devenant membre de l'association.
+    if ((role as string) === 'ASSOCIATION_FICHE_EXISTANTE') {
+      const membre = users.find((user) => user.email === 'examinateur-premier-detenteur@example.fr')!;
+      const fei = await prisma.fei.create({
+        data: {
+          ...feiPremierDetenteurEstAssociation,
+          numero: 'ZACH-20250707-ASSO1-165245',
+          created_by_user_id: membre.id,
+          examinateur_initial_user_id: membre.id,
+          premier_detenteur_user_id: membre.id,
+        },
+      });
+      const carcasses = await prisma.carcasse.createMany({
+        data: getCarcasses(fei, {
+          ...ownershipValidatedByPremierDetenteur,
+          current_owner_user_id: membre.id,
+          current_owner_user_name_cache: `${membre.prenom} ${membre.nom_de_famille}`,
+          prev_owner_user_id: membre.id,
+        }),
+      });
+      console.log(
+        `Fei ${fei.numero} created with ${carcasses.count} carcasses (association, sans examinateur@)`
+      );
     }
     if (role === FeiOwnerRole.ETG) {
       const fei = await prisma.fei.create({ data: feiValidatedByPremierDetenteur });
@@ -1101,7 +1177,13 @@ Christine
         },
       });
       const carcasses = await prisma.carcasse.createMany({
-        data: getCarcasses(fei, ownershipTakenChargeByEtg),
+        data: getCarcasses(fei, {
+          ...ownershipTakenChargeByEtg,
+          // en prod, une carcasse prise en charge par l'ETG vaut `false`, comme une carcasse ajoutée
+          ...((role as string) === 'ETG_TAKEN_CHARGE_PD_HORS_LIGNE'
+            ? { intermediaire_carcasse_manquante: false }
+            : {}),
+        }),
       });
       await prisma.carcasseIntermediaire.createMany({
         data: getCarcasses(fei).map((c) => ({
@@ -1135,6 +1217,61 @@ Christine
         })),
       });
       console.log(`Fei ${fei.numero} created with ${carcasses.count} carcasses (ETG taken charge)`);
+    }
+    // Propriétaires du « CCG Chasseurs » : fnc@example.fr (rôle FEDERATION) et fdc@example.fr (chasseur).
+    // Une fiche y a été déposée par le premier détenteur puis sortie par l'ETG 1, qui a refusé MM-001-002 ;
+    // le SVI a saisi MM-001-001. Les deux voient la fiche, sans le refus ni la saisie.
+    if ((role as string) === 'FEDERATION_CCG') {
+      await prisma.entityAndUserRelations.createMany({
+        data: ['fnc@example.fr', 'fdc@example.fr'].map((email) => ({
+          owner_id: users.find((u) => u.email === email)?.id ?? '',
+          entity_id: '4f67364a-8373-49f9-a4f6-31a0d88ba27b',
+          relation: EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY,
+          status: EntityRelationStatus.ADMIN,
+        })),
+      });
+      // fiche de la saison en cours : la liste des fiches du chasseur n'affiche que celle-ci par défaut
+      const today = dayjs().startOf('day').toDate();
+      const fei = await prisma.fei.create({
+        data: {
+          ...feiTakenChargeByEtgAndAssignedToSvi,
+          numero: 'ZACH-20250707-QZ6E0-245242',
+          date_mise_a_mort: today,
+        },
+      });
+      const devenir: Record<string, Partial<Prisma.CarcasseUncheckedCreateInput>> = {
+        'MM-001-001': {
+          svi_carcasse_status: CarcasseStatus.SAISIE_TOTALE,
+          svi_ipm2_lesions_ou_motifs: ['Tuberculose'],
+        },
+        'MM-001-002': {
+          svi_carcasse_status: CarcasseStatus.REFUS_ETG_COLLECTEUR,
+          intermediaire_carcasse_refus_motif: 'Carcasse avariée',
+        },
+      };
+      const carcasses = await prisma.carcasse.createMany({
+        data: getCarcasses(fei, ownershipTakenChargeByEtgAndAssignedToSvi).map((c) => ({
+          ...c,
+          date_mise_a_mort: today,
+          ...devenir[c.numero_bracelet],
+        })),
+      });
+      const etg1UserId = users.find((u) => u.email === 'etg-1@example.fr')?.id ?? '';
+      await prisma.carcasseIntermediaire.createMany({
+        data: getCarcasses(fei).map((c) => ({
+          fei_numero: fei.numero,
+          numero_bracelet: c.numero_bracelet,
+          zacharie_carcasse_id: c.zacharie_carcasse_id!,
+          intermediaire_id: `${fei.numero}_2a8bc866-a709-47d9-aebe-2768fceb2ecb_${etg1UserId}`,
+          intermediaire_entity_id: '2a8bc866-a709-47d9-aebe-2768fceb2ecb',
+          intermediaire_user_id: etg1UserId,
+          intermediaire_role: FeiOwnerRole.ETG,
+          prise_en_charge: c.numero_bracelet !== 'MM-001-002',
+          refus: c.numero_bracelet === 'MM-001-002' ? 'Carcasse avariée' : null,
+          prise_en_charge_at: '2025-07-08T09:30:00.000Z',
+        })),
+      });
+      console.log(`Fei ${fei.numero} created with ${carcasses.count} carcasses (déposées au CCG de la FDC)`);
     }
     // Tableau de bord ETG 1 : une fiche du jour (saison en cours), 3 daims + 1 lot de 10 pigeons.
     //   - MM-001-001 : acceptée, saisie totale pour balle d'abdomen (motif BPH et disqualifiant)
@@ -1359,6 +1496,32 @@ Christine
       }
       console.log(`CHASSEUR_MANY_FICHES seeded: ${count} fiches À compléter`);
     }
+    // examinateur@example.fr est rattaché au maximum d'associations de chasse (10, dont une demande en attente)
+    if ((role as string) === 'CHASSEUR_10_ASSOCIATIONS') {
+      const examinateur = users.find((u) => u.email === 'examinateur@example.fr')!;
+      for (let i = 1; i <= 10; i++) {
+        const association = await prisma.entity.create({
+          data: {
+            raison_sociale: `Association limite ${i}`,
+            nom_d_usage: `Association limite ${i}`,
+            type: EntityTypes.PREMIER_DETENTEUR,
+            zacharie_compatible: true,
+            address_ligne_1: `${i} rue des Chasseurs`,
+            code_postal: '75000',
+            ville: 'Paris',
+          },
+        });
+        await prisma.entityAndUserRelations.create({
+          data: {
+            owner_id: examinateur.id,
+            entity_id: association.id,
+            relation: EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY,
+            status: i === 10 ? EntityRelationStatus.REQUESTED : EntityRelationStatus.ADMIN,
+          },
+        });
+      }
+      console.log('CHASSEUR_10_ASSOCIATIONS seeded: examinateur rattaché à 10 associations');
+    }
     if ((role as string) === 'ETG_ALL_REFUSED_TO_SVI') {
       const fei = await prisma.fei.create({ data: feiAllRefusedByEtgToSvi });
       const carcasses = await prisma.carcasse.createMany({
@@ -1456,13 +1619,11 @@ Christine
   console.log('Database populated successfully');
 }
 
-const withRole = process.argv.find((arg) => arg.includes('--role'));
-if (withRole) {
-  const roleArg = withRole?.split('=')[1];
+// lancé en CLI (`tsx ./scripts/populate-test-db.ts --role=ETG`) ; importé par l'API de test, il ne fait rien
+if (process.argv[1]?.endsWith('populate-test-db.ts')) {
+  const roleArg = process.argv.find((arg) => arg.includes('--role'))?.split('=')[1];
   console.log('Populate db with role', roleArg);
   populateDb(roleArg as FeiOwnerRole);
-} else {
-  populateDb();
 }
 
 // Les champs de propriété / transmission ont été retirés de la Fei : ils vivent désormais
@@ -1788,7 +1949,7 @@ async function createLaboratoiresTrichine() {
     },
   });
   await prisma.password.create({
-    data: { user_id: laborantin.id, password: await hashPassword('secret-secret') },
+    data: { user_id: laborantin.id, password: await getTestPasswordHash() },
   });
   await prisma.entityAndUserRelations.create({
     data: {
@@ -1830,7 +1991,7 @@ async function createLaboratoiresTrichine() {
     },
   });
   await prisma.password.create({
-    data: { user_id: laborantinLnr.id, password: await hashPassword('secret-secret') },
+    data: { user_id: laborantinLnr.id, password: await getTestPasswordHash() },
   });
   await prisma.entityAndUserRelations.create({
     data: {
