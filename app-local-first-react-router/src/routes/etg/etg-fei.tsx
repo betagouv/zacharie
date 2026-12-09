@@ -975,6 +975,7 @@ function EtgFeiContent({
                 <TelechargerFichePdf
                   feiNumero={fei_numero}
                   premierDetenteurProchainDetenteurId={params.premier_detenteur_prochain_detenteur_id_cache!}
+                  carcasses={transmissionWithMetadata.carcasses}
                 />
               )}
               <Button

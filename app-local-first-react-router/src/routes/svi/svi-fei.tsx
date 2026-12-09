@@ -77,6 +77,7 @@ function SviFei() {
                 <TelechargerFichePdf
                   feiNumero={fei.numero}
                   premierDetenteurProchainDetenteurId={params.premier_detenteur_prochain_detenteur_id_cache!}
+                  carcasses={transmissionMetadata.carcasses}
                 />
               )}
               <Button
