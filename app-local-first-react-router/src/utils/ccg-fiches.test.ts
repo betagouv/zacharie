@@ -45,7 +45,6 @@ describe('getCcgFiches', () => {
     const [fiche] = getCcgFiches({
       ...empty,
       ccgEntityIds: ['ccg-1'],
-      ccgCarcasseIds: ['FEI-1_B1', 'FEI-1_B2'],
       feis: { 'FEI-1': fei },
       carcasses: {
         'FEI-1_B1': carcasse('FEI-1_B1', {
@@ -65,7 +64,6 @@ describe('getCcgFiches', () => {
     const [fiche] = getCcgFiches({
       ...empty,
       ccgEntityIds: ['ccg-1'],
-      ccgCarcasseIds: ['FEI-1_B1', 'FEI-1_B2'],
       feis: { 'FEI-1': fei },
       carcasses: { 'FEI-1_B1': carcasse('FEI-1_B1'), 'FEI-1_B2': carcasse('FEI-1_B2') },
       carcassesIntermediaireById: {
@@ -77,5 +75,48 @@ describe('getCcgFiches', () => {
     expect(fiche.carcasses.map((view) => view.carcasse.zacharie_carcasse_id)).toEqual(['FEI-1_B1']);
     expect(fiche.carcasses[0].deposant?.intermediaire_id).toBe('collecteur');
     expect(fiche.carcasses[0].sortie?.intermediaire_id).toBe('etg');
+  });
+
+  it('fiche « En cours » tant qu’une carcasse est encore dans la chambre froide', () => {
+    const [fiche] = getCcgFiches({
+      ...empty,
+      ccgEntityIds: ['ccg-1'],
+      feis: { 'FEI-1': fei },
+      carcasses: {
+        'FEI-1_B1': carcasse('FEI-1_B1', { premier_detenteur_depot_entity_id: 'ccg-1' }),
+        'FEI-1_B2': carcasse('FEI-1_B2', { premier_detenteur_depot_entity_id: 'ccg-1' }),
+      },
+      carcassesIntermediaireById: { a: intermediaire('FEI-1_B1', 'collecteur', 20) },
+    });
+    expect(fiche.carcasses.map((view) => view.collectee)).toEqual([true, false]);
+    expect(fiche.status).toBe('En cours');
+  });
+
+  it('fiche « Collectées » quand chaque carcasse est sortie ou clôturée', () => {
+    const [fiche] = getCcgFiches({
+      ...empty,
+      ccgEntityIds: ['ccg-1'],
+      feis: { 'FEI-1': fei },
+      carcasses: {
+        'FEI-1_B1': carcasse('FEI-1_B1', { premier_detenteur_depot_entity_id: 'ccg-1' }),
+        'FEI-1_B2': carcasse('FEI-1_B2', {
+          premier_detenteur_depot_entity_id: 'ccg-1',
+          svi_automatic_closed_at: at(50),
+        }),
+      },
+      carcassesIntermediaireById: { a: intermediaire('FEI-1_B1', 'collecteur', 20) },
+    });
+    expect(fiche.carcasses.map((view) => view.collectee)).toEqual([true, true]);
+    expect(fiche.status).toBe('Collectées');
+  });
+
+  it('carcasse déposée dans le CCG d’un autre : absente', () => {
+    const fiches = getCcgFiches({
+      ...empty,
+      ccgEntityIds: ['ccg-1'],
+      feis: { 'FEI-1': fei },
+      carcasses: { 'FEI-1_B1': carcasse('FEI-1_B1', { premier_detenteur_depot_entity_id: 'ccg-2' }) },
+    });
+    expect(fiches).toEqual([]);
   });
 });
