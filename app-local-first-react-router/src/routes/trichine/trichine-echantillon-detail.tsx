@@ -18,6 +18,7 @@ import TrichineDetailPage, {
   TrichineFields,
 } from '@app/components/trichine/TrichineDetailPage';
 import { useTrichineBasePath, useTrichineCarcasseLink } from '@app/utils/trichine-hooks';
+import { monAlias, useMesEntitesAlias } from '@app/services/trichine-alias';
 import {
   getTrichineEchantillon,
   modifierTrichineEchantillon,
@@ -42,6 +43,7 @@ export default function TrichineEchantillonDetailPage() {
   const { reference } = useParams();
   const basePath = useTrichineBasePath();
   const carcasseLink = useTrichineCarcasseLink();
+  const mesEntites = useMesEntitesAlias();
   const [echantillon, setEchantillon] = useState<TrichineEchantillonDetail | null>(null);
   const [historique, setHistorique] = useState<Array<TrichineHistoriqueStatut>>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -92,6 +94,8 @@ export default function TrichineEchantillonDetailPage() {
   // Retiré par le laboratoire : l'échantillon reste tel qu'il a été reçu, pour la traçabilité
   const retire = estRetireParLabo(echantillon);
   const etape = etapeEchantillon(echantillon);
+  // La référence interne de mon service passe en titre, celle de Zacharie en sous-titre
+  const maReference = monAlias(echantillon.Aliases, mesEntites)?.reference;
 
   const etapes: Array<ChaineEtape> = [
     {
@@ -99,14 +103,22 @@ export default function TrichineEchantillonDetailPage() {
       value: echantillon.Carcasse.numero_bracelet ?? '—',
       to: lienCarcasse ?? undefined,
     },
-    { label: 'Échantillon', value: echantillon.reference_echantillon, current: true },
+    { label: 'Échantillon', value: maReference ?? echantillon.reference_echantillon, current: true },
     pool
-      ? { label: 'Pool', value: pool.reference_pool, to: `${basePath}/pools/${pool.reference_pool}` }
+      ? {
+          label: 'Pool',
+          value: monAlias(pool.Aliases, mesEntites)?.reference ?? pool.reference_pool,
+          to: `${basePath}/pools/${pool.reference_pool}`,
+        }
       : retire
         ? { label: 'Pool', value: 'Retiré par le laboratoire', absent: true }
         : { label: 'Pool', value: 'À regrouper', absent: true },
     derniereFtp
-      ? { label: 'FTP', value: derniereFtp.numero_fiche, to: `${basePath}/ftp/${derniereFtp.numero_fiche}` }
+      ? {
+          label: 'FTP',
+          value: monAlias(derniereFtp.Aliases, mesEntites)?.reference ?? derniereFtp.numero_fiche,
+          to: `${basePath}/ftp/${derniereFtp.numero_fiche}`,
+        }
       : { label: 'FTP', value: 'Pas encore envoyé', absent: true },
     laboratoire
       ? { label: 'Laboratoire', value: laboratoire }
@@ -115,12 +127,12 @@ export default function TrichineEchantillonDetailPage() {
 
   return (
     <TrichineDetailPage
-      surtitre={
+      surtitre={`${
         echantillon.type === TrichineType.INITIAL
           ? 'Échantillon'
           : `Échantillon — ${trichineTypeLabels[echantillon.type]}`
-      }
-      titre={echantillon.reference_echantillon}
+      }${maReference ? ` · Réf. Zacharie ${echantillon.reference_echantillon}` : ''}`}
+      titre={maReference ?? echantillon.reference_echantillon}
       retour={{ to: `${basePath}/echantillons`, label: 'Tous les échantillons' }}
       badges={
         <>

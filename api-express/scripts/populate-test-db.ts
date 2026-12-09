@@ -15,6 +15,7 @@ import {
   UserRelationType,
   UserRoles,
   Carcasse,
+  TrichineAliasObjet,
   TrichineSitePrelevement,
   TrichineStatutAnalyse,
   TrichineStatutLogistiqueFTP,
@@ -1013,7 +1014,9 @@ Christine
     // LABORATOIRE_FTP_RECUE : un LVD a réceptionné la FTP F-26-SVI01-0001 du SVI 1, avec deux pools sans
     // résultat (P-26-SVI01-0001 : MM-001-001 + MM-001-002, P-26-SVI01-0002 : MM-001-004). Import de
     // résultats côté laboratoire (e2e laboratoire/import-resultats).
-    if ((role as string) === 'LABORATOIRE_FTP_RECUE') {
+    // SVI_TRICHINE_ALIAS : même état, avec les références internes du SVI 1 sur la FTP, le pool
+    // P-26-SVI01-0002 et son échantillon E-26-SVI01-0003 (e2e svi/185-trichine-reference-interne).
+    if ((role as string) === 'LABORATOIRE_FTP_RECUE' || (role as string) === 'SVI_TRICHINE_ALIAS') {
       const { laboratoire } = await createLaboratoiresTrichine();
 
       const fei = await prisma.fei.create({ data: feiTransmittedByEtgToSvi });
@@ -1071,6 +1074,36 @@ Christine
             },
           });
         }
+      }
+      if ((role as string) === 'SVI_TRICHINE_ALIAS') {
+        const pool = await prisma.trichinePool.findUniqueOrThrow({
+          where: { reference_pool: 'P-26-SVI01-0002' },
+        });
+        const echantillon = await prisma.trichineEchantillon.findUniqueOrThrow({
+          where: { reference_echantillon: 'E-26-SVI01-0003' },
+        });
+        await prisma.trichineAlias.createMany({
+          data: [
+            {
+              entity_id: sviEntityId,
+              objet_type: TrichineAliasObjet.FTP,
+              ftp_id: ftp.id,
+              reference: 'SVI-FTP-1',
+            },
+            {
+              entity_id: sviEntityId,
+              objet_type: TrichineAliasObjet.POOL,
+              pool_id: pool.id,
+              reference: 'SVI-POOL-2',
+            },
+            {
+              entity_id: sviEntityId,
+              objet_type: TrichineAliasObjet.ECHANTILLON,
+              echantillon_id: echantillon.id,
+              reference: 'SVI-ECH-3',
+            },
+          ],
+        });
       }
       console.log(`FTP ${ftp.numero_fiche} reçue par ${laboratoire.nom_d_usage} (fei ${fei.numero})`);
     }

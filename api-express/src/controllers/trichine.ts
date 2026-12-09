@@ -1438,10 +1438,12 @@ router.get(
         RetireDuPool: { select: { reference_pool: true } },
         TrichinePool: {
           include: {
+            ...trichineAliasesInclude,
             TrichinePoolFTPs: {
               include: {
                 TrichineFTP: {
                   include: {
+                    ...trichineAliasesInclude,
                     DestinataireEntity: {
                       select: { id: true, nom_d_usage: true, raison_sociale: true, is_lnr: true },
                     },
@@ -1498,6 +1500,7 @@ router.get(
           include: {
             TrichineFTP: {
               include: {
+                ...trichineAliasesInclude,
                 DestinataireEntity: {
                   select: { id: true, nom_d_usage: true, raison_sociale: true, is_lnr: true },
                 },
