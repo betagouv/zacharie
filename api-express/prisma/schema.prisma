@@ -245,7 +245,8 @@ enum EntityRelationType {
 }
 
 enum EntityRelationStatus {
-  REQUESTED
+  REQUESTED // l'utilisateur demande à rejoindre l'entité, un admin de l'entité valide
+  INVITED // un admin de l'entité invite un compte existant, l'invité accepte ou refuse
   MEMBER
   ADMIN
 }

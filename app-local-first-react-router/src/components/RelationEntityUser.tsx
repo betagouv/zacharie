@@ -11,6 +11,7 @@ import SelectCustom from './SelectCustom';
 import { getUserRoleLabel } from '@app/utils/get-user-roles-label';
 import RelationEntityUsersList from './RelationEntityUsersList';
 import useUser from '@app/zustand/user';
+import EntityInvitationActions from './EntityInvitationActions';
 
 interface RelationEntityUserProps {
   entity: EntityWithUserRelations;
@@ -83,6 +84,8 @@ export default function RelationEntityUser({
   const myRelationIsPending = !canHandleCarcassesForEntity
     ? false
     : canHandleCarcassesForEntity.status === EntityRelationStatus.REQUESTED;
+  const relationIsInvitation = canHandleCarcassesForEntity?.status === EntityRelationStatus.INVITED;
+  const iAmInvited = relationIsInvitation && user.id === me.id;
 
   useEffect(() => {
     if (
@@ -186,12 +189,24 @@ export default function RelationEntityUser({
           </div>
         )}
         {/* un compte pas encore activé par l'équipe Zacharie est aussi en attente, même admin de l'entité */}
+        {iAmInvited && !canApproveRelation && (
+          <EntityInvitationActions
+            entityId={entity.id}
+            userId={user.id}
+            onChange={onChange}
+          />
+        )}
         {(myRelationIsPending || (canHandleCarcassesForEntity && !user.activated)) &&
+          !iAmInvited &&
           !canApproveRelation &&
           relationType === EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY && (
             <p className="flex-1 self-center italic md:flex-none">En attente de validation</p>
           )}
-        {canApproveRelation && (
+        {/* seul l'invité accepte une invitation : l'admin de l'entité ne peut que la retirer */}
+        {canApproveRelation && relationIsInvitation && userEntityPath === '/user-entity' && (
+          <p className="flex-1 self-center italic md:flex-none">Invitation envoyée</p>
+        )}
+        {canApproveRelation && !(relationIsInvitation && userEntityPath === '/user-entity') && (
           <div className="flex min-w-40 flex-1 flex-col justify-center md:flex-none md:basis-3xs">
             <RelationStatusSelector
               entity={entity}
@@ -203,7 +218,7 @@ export default function RelationEntityUser({
             />
           </div>
         )}
-        {canDelete && (
+        {canDelete && !iAmInvited && (
           <div className="ml-auto flex shrink-0 flex-col justify-center md:ml-0">
             <Button
               type="button"

@@ -8,6 +8,7 @@ import useUser from '@app/zustand/user';
 import API from '@app/services/api';
 import RelationEntityUsersList from '@app/components/RelationEntityUsersList';
 import { getUserRoleLabel } from '@app/utils/get-user-roles-label';
+import EntityInvitationActions from '@app/components/EntityInvitationActions';
 
 // Fédération dont l'utilisateur est membre (rattachement par l'équipe Zacharie ou par un admin de la
 // fédération). Rien n'est affiché si l'utilisateur n'est membre d'aucune fédération.
@@ -38,6 +39,7 @@ export default function MaFederation() {
       relation.relation === EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY
   );
   const iAmAdmin = myRelation?.status === EntityRelationStatus.ADMIN;
+  const iAmInvited = myRelation?.status === EntityRelationStatus.INVITED;
 
   return (
     <div className="mb-6 bg-white md:shadow-sm">
@@ -49,8 +51,16 @@ export default function MaFederation() {
           Ma fédération : {federation.nom_d_usage}
         </h3>
         <p className="mb-8 text-sm text-gray-600">
-          {getUserRoleLabel(federation.type)} — {iAmAdmin ? 'Administrateur' : 'Membre'}
+          {getUserRoleLabel(federation.type)} —{' '}
+          {iAmAdmin ? 'Administrateur' : iAmInvited ? 'Invitation en attente' : 'Membre'}
         </p>
+        {iAmInvited && (
+          <EntityInvitationActions
+            entityId={federation.id}
+            userId={user.id}
+            onChange={() => setRefreshKey((k) => k + 1)}
+          />
+        )}
         {iAmAdmin && (
           <>
             <form
