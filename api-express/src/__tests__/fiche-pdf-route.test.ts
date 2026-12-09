@@ -71,6 +71,7 @@ const carcasse = {
   intermediaire_carcasse_refus_motif: 'Souillure',
   svi_ipm1_lesions_ou_motifs: [] as Array<string>,
   svi_ipm2_lesions_ou_motifs: [] as Array<string>,
+  svi_ipm1_pieces: [] as Array<string>,
   svi_ipm2_pieces: [] as Array<string>,
 };
 
@@ -196,6 +197,10 @@ describe('Carcasses reprises', () => {
     expect(getFicheExtraitPdfBuffer).not.toHaveBeenCalled();
   });
 
+  test('plafond à 200 carcasses : le rendu bloque le serveur, sa durée croît avec le nombre de lignes', () => {
+    expect(MAX_CARCASSES_FICHE_PDF).toBe(200);
+  });
+
   test(`exactement ${MAX_CARCASSES_FICHE_PDF} carcasses → 200`, async () => {
     vi.mocked(prisma.carcasse.findMany).mockResolvedValue(
       Array.from(
@@ -205,6 +210,40 @@ describe('Carcasses reprises', () => {
     );
     const res = await request(app).get(URL).set('x-test-user', JSON.stringify(etgUser));
     expect(res.status).toBe(200);
+  });
+});
+
+describe('Un seul rendu à la fois', () => {
+  test('un rendu en cours → 429 pour une autre demande, puis le rendu suivant passe', async () => {
+    vi.mocked(prisma.carcasse.findMany).mockResolvedValue([carcasse as any]);
+    let terminerRendu: (buffer: Buffer) => void = () => {};
+    vi.mocked(getFicheExtraitPdfBuffer).mockImplementationOnce(
+      () => new Promise<Buffer>((resolve) => (terminerRendu = resolve))
+    );
+    const premiere = request(app)
+      .get(URL)
+      .set('x-test-user', JSON.stringify(sviUser))
+      .then((res) => res);
+    await vi.waitFor(() => expect(getFicheExtraitPdfBuffer).toHaveBeenCalledTimes(1));
+
+    const seconde = await request(app).get(URL).set('x-test-user', JSON.stringify(etgUser));
+    expect(seconde.status).toBe(429);
+    expect(seconde.body.error).toContain('réessayez dans quelques secondes');
+    expect(getFicheExtraitPdfBuffer).toHaveBeenCalledTimes(1);
+
+    terminerRendu(Buffer.from('%PDF-test'));
+    expect((await premiere).status).toBe(200);
+    const suivante = await request(app).get(URL).set('x-test-user', JSON.stringify(etgUser));
+    expect(suivante.status).toBe(200);
+  });
+
+  test('un rendu en erreur libère la place', async () => {
+    vi.mocked(prisma.carcasse.findMany).mockResolvedValue([carcasse as any]);
+    vi.mocked(getFicheExtraitPdfBuffer).mockRejectedValueOnce(new Error('rendu cassé'));
+    const enErreur = await request(app).get(URL).set('x-test-user', JSON.stringify(sviUser));
+    expect(enErreur.status).toBe(500);
+    const suivante = await request(app).get(URL).set('x-test-user', JSON.stringify(sviUser));
+    expect(suivante.status).toBe(200);
   });
 });
 
@@ -347,6 +386,19 @@ describe('Contenu du PDF', () => {
     ]);
   });
 
+  test('traçabilité : le transport fait par l’ETG elle-même reste une étape, comme à l’écran', async () => {
+    vi.mocked(prisma.carcasse.findMany).mockResolvedValue([carcasseClotureeParSvi as any]);
+    (prisma.carcasseIntermediaire as any).findMany.mockResolvedValue([
+      { ...ciEtg, intermediaire_id: 'inter-1_transport', intermediaire_role: FeiOwnerRole.COLLECTEUR_PRO },
+      { ...ciEtg, intermediaire_id: 'inter-1_reception' },
+    ]);
+    await request(app).get(URL).set('x-test-user', JSON.stringify(etgUser));
+    expect(pdfData().intermediaires).toEqual([
+      { nom: 'ETG 1', role: 'Collecteur', priseEnChargeAt: ciEtg.prise_en_charge_at },
+      { nom: 'ETG 1', role: 'ETG', priseEnChargeAt: ciEtg.prise_en_charge_at },
+    ]);
+  });
+
   test('examinateur sans prénom → nom seul, sans « null »', async () => {
     vi.mocked(prisma.carcasse.findMany).mockResolvedValue([carcasse as any]);
     vi.mocked(prisma.user.findUnique).mockResolvedValue({ prenom: null, nom_de_famille: 'Dupont' } as any);
@@ -429,14 +481,68 @@ describe('Décision et motif', () => {
     ).toEqual({ decision: 'Saisie partielle', motif: 'Pièces : Épaule gauche, Cuisse. Souillure' });
   });
 
-  test('consigne clôturée par le SVI → motifs de la consigne', async () => {
+  test('saisie : les lésions ne sont jamais coupées en silence, le surplus est compté', async () => {
+    const trichine =
+      "Viandes issues d'un suidé soumis à un test de dépistage de la trichinellose pour lequel le résultat du laboratoire agréé est non négatif";
+    expect(
+      await decisionEtMotif({
+        ...carcasseClotureeParSvi,
+        svi_carcasse_status: CarcasseStatus.SAISIE_TOTALE,
+        svi_ipm2_lesions_ou_motifs: [trichine, 'Abcès ou nodules multiples', 'Cachexie'],
+      })
+    ).toEqual({ decision: 'Saisie totale', motif: `${trichine} (+ 2 autres motifs)` });
+  });
+
+  test('saisie : un seul motif en surplus → « + 1 autre motif »', async () => {
+    const lesions = ['a'.repeat(70), 'b'.repeat(70), 'Cachexie'];
+    expect(
+      await decisionEtMotif({
+        ...carcasseClotureeParSvi,
+        svi_carcasse_status: CarcasseStatus.SAISIE_TOTALE,
+        svi_ipm2_lesions_ou_motifs: lesions,
+      })
+    ).toEqual({
+      decision: 'Saisie totale',
+      motif: `${'a'.repeat(70)}, ${'b'.repeat(70)} (+ 1 autre motif)`,
+    });
+  });
+
+  test('pièces et lésions partagent la place du motif, pour borner la durée du rendu', async () => {
+    const pieces = Array.from({ length: 20 }, (_, i) => `Pièce numéro ${i}`);
+    const lesions = Array.from({ length: 10 }, (_, i) => `Lésion longue numéro ${i} ${'x'.repeat(30)}`);
+    const { motif } = await decisionEtMotif({
+      ...carcasseClotureeParSvi,
+      svi_carcasse_status: CarcasseStatus.SAISIE_PARTIELLE,
+      svi_ipm2_pieces: pieces,
+      svi_ipm2_lesions_ou_motifs: lesions,
+    });
+    const [texteAvantCompte] = motif!.split(' (+ ');
+    expect(Array.from(texteAvantCompte).length).toBeLessThanOrEqual(LONGUEUR_MAX_MOTIF_FICHE_PDF);
+    expect(motif).toMatch(
+      /^Pièces : Pièce numéro 0, .*…\. Lésion longue numéro 0 .* \(\+ \d+ autres motifs\)$/
+    );
+  });
+
+  test('consigne clôturée par le SVI → pièces consignées et motifs de la consigne', async () => {
     expect(
       await decisionEtMotif({
         ...carcasseClotureeParSvi,
         svi_carcasse_status: CarcasseStatus.CONSIGNE,
+        svi_ipm1_pieces: ['Cuisse'],
         svi_ipm1_lesions_ou_motifs: ['Test trichine'],
       })
-    ).toEqual({ decision: 'Consignée', motif: 'Test trichine' });
+    ).toEqual({ decision: 'Consignée', motif: 'Pièces : Cuisse. Test trichine' });
+  });
+
+  test('traitement assainissant → pièces et motifs', async () => {
+    expect(
+      await decisionEtMotif({
+        ...carcasseClotureeParSvi,
+        svi_carcasse_status: CarcasseStatus.TRAITEMENT_ASSAINISSANT,
+        svi_ipm2_pieces: ['Cuisse'],
+        svi_ipm2_lesions_ou_motifs: ['Larves de Sarcocystis'],
+      })
+    ).toEqual({ decision: 'En traitement assainissant', motif: 'Pièces : Cuisse. Larves de Sarcocystis' });
   });
 
   test('lot de petit gibier partiellement accepté → « 7 sur 10 », libellés au masculin', async () => {

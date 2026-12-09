@@ -13,15 +13,38 @@ import { fichePdfRateLimit } from '~/middlewares/fiche-pdf-rate-limit';
 
 const router: express.Router = express.Router();
 
-// Le rendu bloque le serveur (environ 2 s pour 500 carcasses, jusqu'à 5 s si tous les textes sont longs) :
-// au-delà, pas de PDF.
-export const MAX_CARCASSES_FICHE_PDF = 500;
+// Le rendu bloque le serveur d'un seul tenant, et sa durée croît plus vite que le nombre de lignes
+// (environ 0,5 s de calcul pour 200 carcasses, 1 s si tous les textes sont longs) : au-delà, pas de PDF.
+export const MAX_CARCASSES_FICHE_PDF = 200;
+// Un seul rendu à la fois sur le serveur : les autres demandes reçoivent un 429 au lieu d'attendre
+// à la file en bloquant la synchronisation de tous les utilisateurs.
+let renduEnCours = false;
 
 // Les textes sont saisis librement, sans limite de longueur, et la durée du rendu suit le nombre de lignes
 // du PDF : on les tronque (les motifs de refus prédéfinis font au plus 48 caractères).
 export const LONGUEUR_MAX_TEXTE_FICHE_PDF = 60;
 // Les motifs de saisie ou de consigne sont une liste de lésions : plus de place, toujours bornée.
 export const LONGUEUR_MAX_MOTIF_FICHE_PDF = 150;
+
+// « Pièces : … . » puis les lésions, pour une saisie partielle, une consigne ou un traitement assainissant.
+// Pièces et lésions partagent la place du motif. Les lésions sont gardées entières tant qu'elles tiennent,
+// la première toujours (tronquée s'il le faut) : celles qui ne tiennent pas sont comptées, pour qu'aucune
+// ne disparaisse sans que le lecteur le sache.
+function getMotifSvi(pieces: Array<string>, lesions: Array<string>) {
+  const piecesTexte = pieces.length ? `Pièces : ${tronquer(pieces.join(', '))}. ` : '';
+  const place = LONGUEUR_MAX_MOTIF_FICHE_PDF - Array.from(piecesTexte).length;
+  const gardees: Array<string> = [];
+  let longueur = 0;
+  for (const lesion of lesions) {
+    const longueurAvecSeparateur = longueur + (gardees.length ? 2 : 0) + Array.from(lesion).length;
+    if (gardees.length && longueurAvecSeparateur > place) break;
+    gardees.push(tronquer(lesion, place));
+    longueur = longueurAvecSeparateur;
+  }
+  const autres = lesions.length - gardees.length;
+  const compte = autres ? ` (+ ${autres} ${autres > 1 ? 'autres motifs' : 'autre motif'})` : '';
+  return `${piecesTexte}${gardees.join(', ')}`.trim().concat(compte) || null;
+}
 export function tronquer<T extends string | null>(texte: T, longueurMax = LONGUEUR_MAX_TEXTE_FICHE_PDF): T {
   if (!texte) return texte;
   // par caractère complet : couper un emoji en deux fait planter le rendu du titre du PDF
@@ -53,23 +76,19 @@ function getDecisionLabel(carcasse: Carcasse, nomIntermediaire: string | null) {
   return getCarcasseStatusLabelForEmail(carcasse);
 }
 
-// Motif du refus de l'intermédiaire, de la saisie (avec les pièces pour une saisie partielle) ou de la
-// consigne du SVI
+// Motif du refus de l'intermédiaire, ou de la saisie, du traitement assainissant ou de la consigne du SVI
+// (avec les pièces concernées)
 function getMotif(carcasse: Carcasse) {
   switch (carcasse.svi_carcasse_status) {
     case CarcasseStatus.REFUS_ETG_COLLECTEUR:
       return tronquer(carcasse.intermediaire_carcasse_refus_motif, LONGUEUR_MAX_MOTIF_FICHE_PDF);
     case CarcasseStatus.SAISIE_TOTALE:
-      return tronquer(carcasse.svi_ipm2_lesions_ou_motifs.join(', ') || null, LONGUEUR_MAX_MOTIF_FICHE_PDF);
-    case CarcasseStatus.SAISIE_PARTIELLE: {
-      const pieces = carcasse.svi_ipm2_pieces.length
-        ? `Pièces : ${carcasse.svi_ipm2_pieces.join(', ')}. `
-        : '';
-      const motif = `${pieces}${carcasse.svi_ipm2_lesions_ou_motifs.join(', ')}`.trim();
-      return tronquer(motif || null, LONGUEUR_MAX_MOTIF_FICHE_PDF);
-    }
+      return getMotifSvi([], carcasse.svi_ipm2_lesions_ou_motifs);
+    case CarcasseStatus.SAISIE_PARTIELLE:
+    case CarcasseStatus.TRAITEMENT_ASSAINISSANT:
+      return getMotifSvi(carcasse.svi_ipm2_pieces, carcasse.svi_ipm2_lesions_ou_motifs);
     case CarcasseStatus.CONSIGNE:
-      return tronquer(carcasse.svi_ipm1_lesions_ou_motifs.join(', ') || null, LONGUEUR_MAX_MOTIF_FICHE_PDF);
+      return getMotifSvi(carcasse.svi_ipm1_pieces, carcasse.svi_ipm1_lesions_ou_motifs);
     default:
       return null;
   }
@@ -215,35 +234,49 @@ router.get(
         })
       : null;
 
-    const pdf = await getFicheExtraitPdfBuffer({
-      numero: tronquer(fei.numero),
-      dateMiseAMort: fei.date_mise_a_mort,
-      communeMiseAMort: tronquer(fei.commune_mise_a_mort),
-      examinateur: examinateur
-        ? tronquer([examinateur.prenom, examinateur.nom_de_famille].filter(Boolean).join(' ') || null)
-        : null,
-      premierDetenteur: tronquer(carcasses[0].premier_detenteur_name_cache),
-      intermediaires: intermediaires.map((intermediaire) => ({
-        nom: entityName(intermediaire.intermediaire_entity_id) ?? '-',
-        role: getIntermediaireRoleLabel(intermediaire.intermediaire_role),
-        priseEnChargeAt: intermediaire.prise_en_charge_at,
-      })),
-      svi: sviEntityId ? entityName(sviEntityId) : null,
-      carcasses: carcasses.map((carcasse) => {
-        const dernierIntermediaire = dernierIntermediaireParCarcasse.get(carcasse.zacharie_carcasse_id);
-        const nomIntermediaire = dernierIntermediaire
-          ? entityName(dernierIntermediaire.intermediaire_entity_id)
-          : null;
-        return {
-          numeroBracelet: tronquer(carcasse.numero_bracelet),
-          espece: tronquer(carcasse.espece),
-          nombreAnimaux: getNombreAnimaux(carcasse, dernierIntermediaire),
-          decision: getDecisionLabel(carcasse, nomIntermediaire),
-          motif: getMotif(carcasse),
-        };
-      }),
-      genereLe: new Date(),
-    });
+    if (renduEnCours) {
+      res.status(429).send({
+        ok: false,
+        data: null,
+        error: 'Un autre extrait PDF est en cours de génération, réessayez dans quelques secondes.',
+      });
+      return;
+    }
+    renduEnCours = true;
+    let pdf: Buffer;
+    try {
+      pdf = await getFicheExtraitPdfBuffer({
+        numero: tronquer(fei.numero),
+        dateMiseAMort: fei.date_mise_a_mort,
+        communeMiseAMort: tronquer(fei.commune_mise_a_mort),
+        examinateur: examinateur
+          ? tronquer([examinateur.prenom, examinateur.nom_de_famille].filter(Boolean).join(' ') || null)
+          : null,
+        premierDetenteur: tronquer(carcasses[0].premier_detenteur_name_cache),
+        intermediaires: intermediaires.map((intermediaire) => ({
+          nom: entityName(intermediaire.intermediaire_entity_id) ?? '-',
+          role: getIntermediaireRoleLabel(intermediaire.intermediaire_role),
+          priseEnChargeAt: intermediaire.prise_en_charge_at,
+        })),
+        svi: sviEntityId ? entityName(sviEntityId) : null,
+        carcasses: carcasses.map((carcasse) => {
+          const dernierIntermediaire = dernierIntermediaireParCarcasse.get(carcasse.zacharie_carcasse_id);
+          const nomIntermediaire = dernierIntermediaire
+            ? entityName(dernierIntermediaire.intermediaire_entity_id)
+            : null;
+          return {
+            numeroBracelet: tronquer(carcasse.numero_bracelet),
+            espece: tronquer(carcasse.espece),
+            nombreAnimaux: getNombreAnimaux(carcasse, dernierIntermediaire),
+            decision: getDecisionLabel(carcasse, nomIntermediaire),
+            motif: getMotif(carcasse),
+          };
+        }),
+        genereLe: new Date(),
+      });
+    } finally {
+      renduEnCours = false;
+    }
     res.setHeader('Content-Type', 'application/pdf');
     // le numéro de fiche est créé par le client : on n'en garde que des caractères sûrs pour l'en-tête
     res.setHeader('Content-Disposition', `attachment; filename="${getFichePdfFilename(fei.numero)}"`);
