@@ -33,6 +33,7 @@ import {
   upsertAlias,
 } from '~/utils/trichine-alias';
 import { recomputeFTPTrichine, recomputePoolAndLinkedFTPs } from '~/utils/trichine-status';
+import { COMMENTAIRE_RECEPTION_IMPLICITE, receptionnerFtp } from '~/utils/trichine-reception';
 
 // Résultats saisissables selon le type de laboratoire (cf doc/trichine.md §6.3-6.4)
 export const LVD_RESULTS: TrichineResultatAnalyse[] = [
@@ -289,6 +290,9 @@ export async function applyPoolResult({
   // (correction d'un résultat)
   const nombreLarves = body.nombre_larves ?? (isLnr ? pool.nombre_larves_lnr : pool.nombre_larves_lvd);
 
+  // Rendre un résultat, c'est avoir reçu le colis : une FTP pas encore réceptionnée l'est ici, avant
+  // le résultat, pour qu'elle se clôture comme les autres. L'émetteur n'est prévenu que du résultat.
+  await receptionnerFtp({ ftpId: ftp.id, userId, commentaire: COMMENTAIRE_RECEPTION_IMPLICITE });
   await prisma.trichinePool.update({
     where: { id: pool.id },
     data: {

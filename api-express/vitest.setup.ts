@@ -134,6 +134,7 @@ vi.mock('./src/prisma', () => ({
       findMany: vi.fn().mockResolvedValue([]),
       create: vi.fn(),
       update: vi.fn(),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
     trichineAlias: {
       findFirst: vi.fn().mockResolvedValue(null),
