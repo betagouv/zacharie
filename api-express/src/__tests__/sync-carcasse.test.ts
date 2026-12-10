@@ -165,6 +165,77 @@ describe('syncCarcasse — update', () => {
     expect(updateCall.data).toHaveProperty('numero_bracelet', 'BR-AUTRE');
   });
 
+  test("l'examinateur enregistre les infos complémentaires", async () => {
+    vi.mocked(prisma.fei.findUnique).mockResolvedValueOnce(baseFei);
+    vi.mocked(prisma.carcasse.findFirst).mockResolvedValueOnce(baseCarcasse);
+    vi.mocked(prisma.carcasse.update).mockResolvedValueOnce(baseCarcasse);
+
+    await syncCarcasse(
+      'FEI-1',
+      'ZC-1',
+      {
+        fei_numero: 'FEI-1',
+        examinateur_sexe: 'FEMELLE',
+        examinateur_poids: 52.5,
+        examinateur_temperature: 4,
+        heure_mise_a_mort: '08:15',
+        heure_evisceration: '08:40',
+      } as any,
+      chasseur,
+      scope
+    );
+
+    const data = vi.mocked(prisma.carcasse.update).mock.calls[0][0].data;
+    expect(data).toMatchObject({
+      examinateur_sexe: 'FEMELLE',
+      examinateur_poids: 52.5,
+      examinateur_temperature: 4,
+      heure_mise_a_mort: '08:15',
+      heure_evisceration: '08:40',
+    });
+  });
+
+  test("l'examinateur efface une info complémentaire", async () => {
+    vi.mocked(prisma.fei.findUnique).mockResolvedValueOnce(baseFei);
+    vi.mocked(prisma.carcasse.findFirst).mockResolvedValueOnce(baseCarcasse);
+    vi.mocked(prisma.carcasse.update).mockResolvedValueOnce(baseCarcasse);
+
+    await syncCarcasse(
+      'FEI-1',
+      'ZC-1',
+      { fei_numero: 'FEI-1', examinateur_poids: null } as any,
+      chasseur,
+      scope
+    );
+
+    const data = vi.mocked(prisma.carcasse.update).mock.calls[0][0].data;
+    expect(data.examinateur_poids).toBeNull();
+  });
+
+  test('une info complémentaire invalide est ignorée sans erreur', async () => {
+    vi.mocked(prisma.fei.findUnique).mockResolvedValueOnce(baseFei);
+    vi.mocked(prisma.carcasse.findFirst).mockResolvedValueOnce(baseCarcasse);
+    vi.mocked(prisma.carcasse.update).mockResolvedValueOnce(baseCarcasse);
+
+    await syncCarcasse(
+      'FEI-1',
+      'ZC-1',
+      {
+        fei_numero: 'FEI-1',
+        examinateur_sexe: 'X',
+        examinateur_poids: 'abc',
+        examinateur_temperature: NaN,
+      } as any,
+      chasseur,
+      scope
+    );
+
+    const data = vi.mocked(prisma.carcasse.update).mock.calls[0][0].data;
+    expect(data).not.toHaveProperty('examinateur_sexe');
+    expect(data).not.toHaveProperty('examinateur_poids');
+    expect(data).not.toHaveProperty('examinateur_temperature');
+  });
+
   test('hasOwnProperty semantics: omitted field not in update payload', async () => {
     vi.mocked(prisma.fei.findUnique).mockResolvedValueOnce(baseFei);
     vi.mocked(prisma.carcasse.findFirst).mockResolvedValueOnce(baseCarcasse);
@@ -575,8 +646,14 @@ describe('syncCarcasse — champs réservés à un rôle', () => {
       examinateur_commentaire: 'rien',
       examinateur_signed_at: new Date(),
       examinateur_initial_approbation_mise_sur_le_marche: true,
+      examinateur_sexe: 'FEMELLE',
+      examinateur_poids: 52.5,
+      examinateur_temperature: 4,
     });
     for (const field of [
+      'examinateur_sexe',
+      'examinateur_poids',
+      'examinateur_temperature',
       'numero_bracelet',
       'espece',
       'nombre_d_animaux',
