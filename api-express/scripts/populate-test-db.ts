@@ -15,6 +15,7 @@ import {
   UserRelationType,
   UserRoles,
   Carcasse,
+  TrichineAliasObjet,
   TrichineSitePrelevement,
   TrichineStatutAnalyse,
   TrichineStatutLogistiqueFTP,
@@ -1013,7 +1014,9 @@ Christine
     // LABORATOIRE_FTP_RECUE : un LVD a réceptionné la FTP F-26-SVI01-0001 du SVI 1, avec deux pools sans
     // résultat (P-26-SVI01-0001 : MM-001-001 + MM-001-002, P-26-SVI01-0002 : MM-001-004). Import de
     // résultats côté laboratoire (e2e laboratoire/import-resultats).
-    if ((role as string) === 'LABORATOIRE_FTP_RECUE') {
+    // SVI_TRICHINE_ALIAS : même état, avec les références internes du SVI 1 sur la FTP, le pool
+    // P-26-SVI01-0002 et son échantillon E-26-SVI01-0003 (e2e svi/185-trichine-reference-interne).
+    if ((role as string) === 'LABORATOIRE_FTP_RECUE' || (role as string) === 'SVI_TRICHINE_ALIAS') {
       const { laboratoire } = await createLaboratoiresTrichine();
 
       const fei = await prisma.fei.create({ data: feiTransmittedByEtgToSvi });
@@ -1071,6 +1074,36 @@ Christine
             },
           });
         }
+      }
+      if ((role as string) === 'SVI_TRICHINE_ALIAS') {
+        const pool = await prisma.trichinePool.findUniqueOrThrow({
+          where: { reference_pool: 'P-26-SVI01-0002' },
+        });
+        const echantillon = await prisma.trichineEchantillon.findUniqueOrThrow({
+          where: { reference_echantillon: 'E-26-SVI01-0003' },
+        });
+        await prisma.trichineAlias.createMany({
+          data: [
+            {
+              entity_id: sviEntityId,
+              objet_type: TrichineAliasObjet.FTP,
+              ftp_id: ftp.id,
+              reference: 'SVI-FTP-1',
+            },
+            {
+              entity_id: sviEntityId,
+              objet_type: TrichineAliasObjet.POOL,
+              pool_id: pool.id,
+              reference: 'SVI-POOL-2',
+            },
+            {
+              entity_id: sviEntityId,
+              objet_type: TrichineAliasObjet.ECHANTILLON,
+              echantillon_id: echantillon.id,
+              reference: 'SVI-ECH-3',
+            },
+          ],
+        });
       }
       console.log(`FTP ${ftp.numero_fiche} reçue par ${laboratoire.nom_d_usage} (fei ${fei.numero})`);
     }
@@ -1220,7 +1253,8 @@ Christine
     }
     // Propriétaires du « CCG Chasseurs » : fnc@example.fr (rôle FEDERATION) et fdc@example.fr (chasseur).
     // Une fiche y a été déposée par le premier détenteur puis sortie par l'ETG 1, qui a refusé MM-001-002 ;
-    // le SVI a saisi MM-001-001. Les deux voient la fiche, sans le refus ni la saisie.
+    // le SVI a saisi MM-001-001. Les deux voient la fiche, sans le refus ni la saisie (« Collectées »).
+    // Une seconde fiche y est encore déposée (« En cours »).
     if ((role as string) === 'FEDERATION_CCG') {
       await prisma.entityAndUserRelations.createMany({
         data: ['fnc@example.fr', 'fdc@example.fr'].map((email) => ({
@@ -1272,6 +1306,23 @@ Christine
         })),
       });
       console.log(`Fei ${fei.numero} created with ${carcasses.count} carcasses (déposées au CCG de la FDC)`);
+      // seconde fiche, encore dans la chambre froide : aucun détenteur suivant ne l'a prise en charge
+      const feiEnCours = await prisma.fei.create({
+        data: {
+          ...feiValidatedByPremierDetenteur,
+          numero: 'ZACH-20250707-QZ6E0-245243',
+          date_mise_a_mort: today,
+        },
+      });
+      const carcassesEnCours = await prisma.carcasse.createMany({
+        data: getCarcasses(feiEnCours, ownershipValidatedByPremierDetenteur).map((c) => ({
+          ...c,
+          date_mise_a_mort: today,
+        })),
+      });
+      console.log(
+        `Fei ${feiEnCours.numero} created with ${carcassesEnCours.count} carcasses (encore au CCG)`
+      );
     }
     // Tableau de bord ETG 1 : une fiche du jour (saison en cours), 3 daims + 1 lot de 10 pigeons.
     //   - MM-001-001 : acceptée, saisie totale pour balle d'abdomen (motif BPH et disqualifiant)

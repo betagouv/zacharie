@@ -91,6 +91,7 @@ Le rôle est porté par une dimension, **jamais par le nom de l'événement** : 
 | `fiche-voir-toutes-les-fiches`             | page de confirmation d'envoi                                           |
 | `deconnexion-annuler-donnees-non-envoyees` | modale « Des modifications ne sont pas encore envoyées » (déconnexion) |
 | `deconnexion-forcer-donnees-non-envoyees`  | modale « Des modifications ne sont pas encore envoyées » (déconnexion) |
+| `fiche-telecharger-pdf`                    | page fiche SVI et ETG                                                  |
 
 ### Événements antérieurs à cette taxonomie
 
