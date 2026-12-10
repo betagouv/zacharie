@@ -20,6 +20,7 @@ import TrichineDetailPage, {
 import TrichineResultatCard from '@app/components/trichine/TrichineResultatCard';
 import TrichineAliasesCard from '@app/components/trichine/TrichineAliases';
 import { useTrichineBasePath, useTrichineCarcasseLink } from '@app/utils/trichine-hooks';
+import { monAlias, useMesEntitesAlias } from '@app/services/trichine-alias';
 import {
   getTrichineEchantillons,
   getTrichinePool,
@@ -52,6 +53,7 @@ export default function TrichinePoolDetailPage() {
   const { reference } = useParams();
   const basePath = useTrichineBasePath();
   const carcasseLink = useTrichineCarcasseLink();
+  const mesEntites = useMesEntitesAlias();
   const [pool, setPool] = useState<TrichinePoolDetail | null>(null);
   const [historique, setHistorique] = useState<Array<TrichineHistoriqueStatut>>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -102,6 +104,8 @@ export default function TrichinePoolDetailPage() {
     0
   );
   const etape = etapePool(pool);
+  // La référence interne de mon service passe en titre, celle de Zacharie en sous-titre
+  const maReference = monAlias(pool.Aliases, mesEntites)?.reference;
   // Un pool douteux appelle des analyses de 2e intention
   const poolDouteux = pool.resultat_analyse === TrichineResultatAnalyse.DOUTEUX;
   // La décision est prise dès qu'un pool fille existe : la bannière n'a plus lieu d'être.
@@ -119,16 +123,21 @@ export default function TrichinePoolDetailPage() {
       label: pool.TrichineEchantillons.length > 1 ? 'Échantillons' : 'Échantillon',
       value:
         pool.TrichineEchantillons.length === 1
-          ? pool.TrichineEchantillons[0].reference_echantillon
+          ? (monAlias(pool.TrichineEchantillons[0].Aliases, mesEntites)?.reference ??
+            pool.TrichineEchantillons[0].reference_echantillon)
           : `${pool.TrichineEchantillons.length} échantillons`,
       to:
         pool.TrichineEchantillons.length === 1
           ? `${basePath}/echantillons/${pool.TrichineEchantillons[0].reference_echantillon}`
           : `${basePath}/echantillons`,
     },
-    { label: 'Pool', value: pool.reference_pool, current: true },
+    { label: 'Pool', value: maReference ?? pool.reference_pool, current: true },
     derniereFtp
-      ? { label: 'FTP', value: derniereFtp.numero_fiche, to: `${basePath}/ftp/${derniereFtp.numero_fiche}` }
+      ? {
+          label: 'FTP',
+          value: monAlias(derniereFtp.Aliases, mesEntites)?.reference ?? derniereFtp.numero_fiche,
+          to: `${basePath}/ftp/${derniereFtp.numero_fiche}`,
+        }
       : { label: 'FTP', value: 'Pas encore envoyé', absent: true },
     laboratoire
       ? { label: 'Laboratoire', value: laboratoire }
@@ -137,12 +146,12 @@ export default function TrichinePoolDetailPage() {
 
   return (
     <TrichineDetailPage
-      surtitre={
+      surtitre={`${
         pool.type === TrichineType.INITIAL
           ? "Pool d'analyse"
           : `Pool d'analyse — ${trichineTypeLabels[pool.type]}`
-      }
-      titre={pool.reference_pool}
+      }${maReference ? ` · Réf. Zacharie ${pool.reference_pool}` : ''}`}
+      titre={maReference ?? pool.reference_pool}
       retour={{ to: `${basePath}/pools`, label: 'Tous les pools' }}
       banniere={
         decisionAPrendre ? (
