@@ -8,7 +8,8 @@ import { logoutAndConnect } from '../../utils/logout-and-connect';
 // F-26-SVI01-0001 ; lnr@example.fr travaille pour le LNR. Sur un non négatif, le LVD indique le
 // nombre de larves, la date d'envoi, les modalités de transmission et les conditions de conservation :
 // la fiche de confirmation part d'office au LNR avec ces informations. « Analyse impossible » se choisit
-// dans la même modale que les autres résultats.
+// dans la même modale que les autres résultats. Le SVI voit passer la fiche de confirmation sur son
+// pool, sans lien : elle appartient au laboratoire.
 
 test.setTimeout(120_000);
 test.use({ launchOptions: { slowMo: 100 } });
@@ -68,6 +69,28 @@ test('Le LVD renseigne l’envoi au LNR avec le résultat non négatif, le LNR l
   await expect(page.getByText('Chronopost, colis isotherme')).toBeVisible();
   await expect(page.getByText('Larves dans l’éthanol à 70 %, sous froid positif')).toBeVisible();
   await expect(page.getByText('Larves comptées par le laboratoire agréé : 3')).toBeVisible();
+
+  // Côté SVI, la chaîne du pool et de l'échantillon mène toujours à sa propre FTP ; la fiche de
+  // confirmation du laboratoire apparaît dans les transmissions, sans lien
+  const numeroConfirmation = urlFicheConfirmation.split('/').pop()!;
+  await logoutAndConnect(page, 'svi@example.fr');
+  await expect(page).toHaveURL(/\/app\/svi/);
+  await page.goto('/app/svi/trichine/pools/P-26-SVI01-0002');
+  const chainePool = page.getByRole('navigation', { name: 'Chaîne de traçabilité' });
+  await expect(chainePool.getByRole('link', { name: /F-26-SVI01-0001/ })).toBeVisible({ timeout: 10000 });
+  await expect(page.getByText(`Confirmation LNR ${numeroConfirmation}`)).toBeVisible();
+  await expect(page.getByRole('link', { name: numeroConfirmation })).toHaveCount(0);
+
+  await page.goto('/app/svi/trichine/echantillons/E-26-SVI01-0003');
+  const chaineEchantillon = page.getByRole('navigation', { name: 'Chaîne de traçabilité' });
+  await expect(chaineEchantillon.getByRole('link', { name: /F-26-SVI01-0001/ })).toBeVisible({
+    timeout: 10000,
+  });
+  await expect(page.getByRole('link', { name: numeroConfirmation })).toHaveCount(0);
+
+  await page.goto('/app/svi/trichine/pools');
+  await expect(page.getByText(`Confirmation LNR ${numeroConfirmation}`)).toBeVisible({ timeout: 10000 });
+  await expect(page.getByRole('link', { name: numeroConfirmation })).toHaveCount(0);
 });
 
 test('Le LVD enregistre une analyse impossible depuis la modale de résultat, dates d’analyse contrôlées', async ({

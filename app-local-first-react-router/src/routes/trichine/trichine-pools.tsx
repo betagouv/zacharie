@@ -44,11 +44,13 @@ const RESULTATS = [
   })),
 ];
 
-// Numéros des FTP auxquelles le pool est rattaché (une FTP supprimée ne compte plus)
+// FTP auxquelles le pool est rattaché (une FTP supprimée ne compte plus)
+function ftpsListe(pool: TrichinePoolPopulated) {
+  return pool.TrichinePoolFTPs.filter((link) => !link.TrichineFTP.deleted_at).map((link) => link.TrichineFTP);
+}
+
 function ftpNumerosListe(pool: TrichinePoolPopulated): Array<string> {
-  return pool.TrichinePoolFTPs.filter((link) => !link.TrichineFTP.deleted_at).map(
-    (link) => link.TrichineFTP.numero_fiche
-  );
+  return ftpsListe(pool).map((ftp) => ftp.numero_fiche);
 }
 
 function ftpNumeros(pool: TrichinePoolPopulated): string {
@@ -281,12 +283,17 @@ export default function TrichinePools() {
             dataKey: 'updated_at',
             title: 'FTP',
             render: (pool) => {
-              const numeros = ftpNumerosListe(pool);
-              if (!numeros.length) return '—';
-              return numeros.map((numero, index) => (
-                <span key={numero}>
+              const ftps = ftpsListe(pool);
+              if (!ftps.length) return '—';
+              return ftps.map((ftp, index) => (
+                <span key={ftp.numero_fiche}>
                   {index > 0 && ', '}
-                  <LienTrichine to={`${basePath}/ftp/${numero}`}>{numero}</LienTrichine>
+                  {ftp.DestinataireEntity.is_lnr ? (
+                    // FTP du laboratoire vers le LNR : le SVI la voit passer mais ne l'ouvre pas
+                    `Confirmation LNR ${ftp.numero_fiche}`
+                  ) : (
+                    <LienTrichine to={`${basePath}/ftp/${ftp.numero_fiche}`}>{ftp.numero_fiche}</LienTrichine>
+                  )}
                 </span>
               ));
             },
