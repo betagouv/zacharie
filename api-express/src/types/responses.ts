@@ -14,6 +14,7 @@ import type {
   ApiKeyApprovalByUserOrEntity,
   UserNotifications,
   TrichineResultatAnalyse,
+  TrichineStatutLogistiqueFTP,
   BugInvestigation,
   AdminAuditLog,
   StatsRefNational,
@@ -608,8 +609,13 @@ export interface LimsResultRow {
   actions?: string[];
   // Référence Zacharie du pool (la ligne peut l'avoir désigné par l'alias du laboratoire)
   reference_pool_zacharie?: string;
-  // Fiche par laquelle le pool est arrivé : elle se clôture quand tous ses pools ont un résultat
-  ftp?: { numero_fiche: string; recue: boolean; pools_sans_resultat: string[] };
+  // Fiche par laquelle le pool est arrivé : elle se clôture quand tous ses pools ont un résultat.
+  // Encore ENVOYEE, l'import la réceptionne avant d'appliquer le résultat.
+  ftp?: {
+    numero_fiche: string;
+    statut_logistique: TrichineStatutLogistiqueFTP;
+    pools_sans_resultat: string[];
+  };
 }
 
 export interface LaboResultsPreviewResponse {

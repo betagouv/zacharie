@@ -1016,8 +1016,15 @@ Christine
     // résultats côté laboratoire (e2e laboratoire/import-resultats).
     // SVI_TRICHINE_ALIAS : même état, avec les références internes du SVI 1 sur la FTP, le pool
     // P-26-SVI01-0002 et son échantillon E-26-SVI01-0003 (e2e svi/185-trichine-reference-interne).
-    if ((role as string) === 'LABORATOIRE_FTP_RECUE' || (role as string) === 'SVI_TRICHINE_ALIAS') {
+    // LABORATOIRE_FTP_ENVOYEE : même FTP, envoyée mais pas encore réceptionnée par le laboratoire
+    // (e2e laboratoire/186-import-resultats-ftp-non-recue).
+    if (
+      (role as string) === 'LABORATOIRE_FTP_RECUE' ||
+      (role as string) === 'SVI_TRICHINE_ALIAS' ||
+      (role as string) === 'LABORATOIRE_FTP_ENVOYEE'
+    ) {
       const { laboratoire } = await createLaboratoiresTrichine();
+      const recue = (role as string) !== 'LABORATOIRE_FTP_ENVOYEE';
 
       const fei = await prisma.fei.create({ data: feiTransmittedByEtgToSvi });
       await prisma.carcasse.createMany({
@@ -1038,7 +1045,7 @@ Christine
           expediteur_user_id: svi.id,
           expediteur_entity_id: sviEntityId,
           destinataire_entity_id: laboratoire.id,
-          statut_logistique: TrichineStatutLogistiqueFTP.RECUE,
+          statut_logistique: recue ? TrichineStatutLogistiqueFTP.RECUE : TrichineStatutLogistiqueFTP.ENVOYEE,
           statut_analytique: TrichineStatutAnalyse.EN_COURS_ANALYSES,
           date_envoi: dayjs().subtract(2, 'day').toDate(),
         },
@@ -1052,7 +1059,7 @@ Christine
             cree_par_entity_id: sviEntityId,
             type: TrichineType.INITIAL,
             date_constitution: datePrelevement,
-            date_reception: dayjs().subtract(1, 'day').toDate(),
+            date_reception: recue ? dayjs().subtract(1, 'day').toDate() : null,
             statut: TrichineStatutAnalyse.EN_COURS_ANALYSES,
           },
         });
@@ -1105,7 +1112,9 @@ Christine
           ],
         });
       }
-      console.log(`FTP ${ftp.numero_fiche} reçue par ${laboratoire.nom_d_usage} (fei ${fei.numero})`);
+      console.log(
+        `FTP ${ftp.numero_fiche} ${recue ? 'reçue par' : 'envoyée à'} ${laboratoire.nom_d_usage} (fei ${fei.numero})`
+      );
     }
     if (role === FeiOwnerRole.COMMERCE_DE_DETAIL) {
       const fei = await prisma.fei.create({ data: feiTransmittedByPremierDetenteurToCommerceDeDetail });

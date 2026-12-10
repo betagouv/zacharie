@@ -1,3 +1,4 @@
+import { TrichineStatutLogistiqueFTP } from '@prisma/client';
 import type { LimsResultRow, PoolResultEffet } from '@api/src/types/responses';
 
 export type ImportRecap = {
@@ -5,11 +6,14 @@ export type ImportRecap = {
   carcasses: Record<PoolResultEffet, number>;
   confirmationsLnr: number;
   ftpsCloturees: Array<string>;
+  // Fiches encore en attente de réception : l'import les réceptionne avant d'appliquer les résultats
+  ftpsReceptionnees: Array<string>;
 };
 
 /**
  * Récapitulatif de ce que l'import des lignes cochées va faire dans Zacharie.
- * Une fiche reçue se clôture quand tous ses pools sans résultat en reçoivent un dans l'import.
+ * Une fiche envoyée est réceptionnée par l'import. Une fiche envoyée ou reçue se clôture quand
+ * tous ses pools sans résultat en reçoivent un dans l'import.
  */
 export function computeImportRecap(selectedRows: Array<LimsResultRow>): ImportRecap {
   const carcasses: Record<PoolResultEffet, number> = {
@@ -26,12 +30,21 @@ export function computeImportRecap(selectedRows: Array<LimsResultRow>): ImportRe
     if (row.ftp) ftps.set(row.ftp.numero_fiche, row.ftp);
   }
   const ftpsCloturees = [...ftps.values()]
-    .filter((ftp) => ftp.recue && ftp.pools_sans_resultat.every((reference) => poolsImportes.has(reference)))
+    .filter(
+      (ftp) =>
+        (ftp.statut_logistique === TrichineStatutLogistiqueFTP.ENVOYEE ||
+          ftp.statut_logistique === TrichineStatutLogistiqueFTP.RECUE) &&
+        ftp.pools_sans_resultat.every((reference) => poolsImportes.has(reference))
+    )
+    .map((ftp) => ftp.numero_fiche);
+  const ftpsReceptionnees = [...ftps.values()]
+    .filter((ftp) => ftp.statut_logistique === TrichineStatutLogistiqueFTP.ENVOYEE)
     .map((ftp) => ftp.numero_fiche);
   return {
     pools: poolsImportes.size,
     carcasses,
     confirmationsLnr: selectedRows.filter((row) => row.effet === 'en_attente_confirmation').length,
     ftpsCloturees,
+    ftpsReceptionnees,
   };
 }
