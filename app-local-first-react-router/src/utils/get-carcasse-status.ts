@@ -93,6 +93,30 @@ export function getCarcasseStatusLabel(carcasse: Carcasse): CarcasseStatusLabel 
   }
 }
 
+// Libellé sans accord au genre (lot de petit gibier / carcasse) : un seul libellé par statut,
+// pour les filtres et les regroupements.
+export type CarcasseStatusFilterLabel =
+  | Exclude<CarcasseStatusLabel, 'Accepté' | 'Acceptée' | 'Consigné' | 'Consignée' | 'Manquant' | 'Manquante'>
+  | 'Accepté(e)'
+  | 'Consigné(e)'
+  | 'Manquant(e)';
+export function getCarcasseStatusFilterLabel(carcasse: Carcasse): CarcasseStatusFilterLabel {
+  const label = getCarcasseStatusLabel(carcasse);
+  switch (label) {
+    case 'Accepté':
+    case 'Acceptée':
+      return 'Accepté(e)';
+    case 'Consigné':
+    case 'Consignée':
+      return 'Consigné(e)';
+    case 'Manquant':
+    case 'Manquante':
+      return 'Manquant(e)';
+    default:
+      return label;
+  }
+}
+
 export function getSimplifiedCarcasseStatus(carcasse: Pick<Carcasse, 'svi_carcasse_status'>) {
   switch (carcasse.svi_carcasse_status) {
     case CarcasseStatus.SANS_DECISION:

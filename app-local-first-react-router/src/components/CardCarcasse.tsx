@@ -25,6 +25,14 @@ import {
   type CardAccent,
   type CardViewRole,
 } from '@app/utils/get-carcasse-card-display';
+import { anomalieSeverity, lookupAnomalie } from '@app/utils/anomalies-referentiel';
+
+// Même couleur et même pictogramme que les alertes DSFR de la synthèse des anomalies.
+const anomalieStyle = {
+  error: { text: 'text-error-main-525 font-bold', icon: 'fr-icon-error-fill' },
+  warning: { text: 'text-warning-main-525 font-bold', icon: 'fr-icon-warning-fill' },
+  info: { text: 'text-action-high-blue-france', icon: 'fr-icon-info-fill' },
+} as const;
 
 interface CardCarcasseProps {
   carcasse: Carcasse;
@@ -122,13 +130,26 @@ export default function CardCarcasse({
     ? `Carcasse ajoutée${ajouteeParEntity?.nom_d_usage ? ` par ${ajouteeParEntity.nom_d_usage}` : ''}`
     : null;
 
-  let anomaliesExaminateurs =
-    carcasse.examinateur_anomalies_abats?.length + carcasse.examinateur_anomalies_carcasse?.length;
+  // Anomalies de l'examen initial, nommées sur la carte avec leur gravité (les plus graves en tête),
+  // pour retrouver d'un coup d'œil la carcasse concernée sans l'ouvrir.
+  const anomaliesExaminateur = useMemo(
+    () =>
+      [...(carcasse.examinateur_anomalies_carcasse ?? []), ...(carcasse.examinateur_anomalies_abats ?? [])]
+        .map((canonical) => {
+          const found = lookupAnomalie(canonical);
+          return {
+            canonical,
+            label: found?.item.intitule ?? canonical,
+            alertLevel: found?.item.alert_level ?? null,
+            // Sans message, le référentiel ne dit rien de la gravité : pas de couleur.
+            severity: found?.item.message ? anomalieSeverity(found.item.alert_level) : null,
+          };
+        })
+        .sort((a, b) => (b.alertLevel ?? 0) - (a.alertLevel ?? 0)),
+    [carcasse.examinateur_anomalies_carcasse, carcasse.examinateur_anomalies_abats]
+  );
+
   let descriptionLine = '';
-  if (anomaliesExaminateurs) {
-    descriptionLine = `${anomaliesExaminateurs} anomalie`;
-    if (anomaliesExaminateurs > 1) descriptionLine += 's';
-  }
   if (commentairesIntermediaires.length > 0) {
     if (descriptionLine.length > 0) descriptionLine += `, `;
     descriptionLine += `${commentairesIntermediaires.length} commentaire`;
@@ -249,6 +270,23 @@ export default function CardCarcasse({
                 {statusLabel}
               </p>
             )}
+            {anomaliesExaminateur.map(({ canonical, label, severity }) => (
+              <p
+                key={canonical}
+                className={[
+                  'inline-flex items-center gap-1 text-sm/4',
+                  severity ? anomalieStyle[severity].text : '',
+                ].join(' ')}
+              >
+                {severity && (
+                  <span
+                    className={`${anomalieStyle[severity].icon} fr-icon--sm shrink-0`}
+                    aria-hidden="true"
+                  />
+                )}
+                {label}
+              </p>
+            ))}
             {descriptionLine && (
               <p
                 className={[

@@ -2,6 +2,8 @@ import express from 'express';
 import passport from 'passport';
 import z from 'zod';
 import {
+  EntityRelationStatus,
+  EntityRelationType,
   EntityTypes,
   TrichineAliasObjet,
   TrichineSitePrelevement,
@@ -89,13 +91,28 @@ function isEmitter(req: RequestWithUser): boolean {
   return req.user.roles.includes(UserRoles.SVI);
 }
 
-function guardEmitter(req: RequestWithUser, res: express.Response): boolean {
+// Le rôle SVI ne suffit pas : l'agent doit travailler pour un service d'inspection actif. Un agent
+// retiré de son service garde son rôle mais perd la main sur les objets trichine.
+async function guardEmitter(req: RequestWithUser, res: express.Response): Promise<boolean> {
   if (!req.user.activated) {
     sendError(res, 400, "Le compte n'est pas activé");
     return false;
   }
   if (!isEmitter(req)) {
     sendError(res, 403, "Vous n'avez pas les droits pour effectuer cette action");
+    return false;
+  }
+  const relationsSvi = await prisma.entityAndUserRelations.count({
+    where: {
+      owner_id: req.user.id,
+      relation: EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY,
+      status: { in: [EntityRelationStatus.ADMIN, EntityRelationStatus.MEMBER] },
+      deleted_at: null,
+      EntityRelatedWithUser: { type: EntityTypes.SVI, deleted_at: null },
+    },
+  });
+  if (!relationsSvi) {
+    sendError(res, 403, "Aucun service d'inspection associé à votre compte");
     return false;
   }
   return true;
@@ -231,7 +248,7 @@ router.post(
   '/echantillon',
   passport.authenticate('user', { session: false }),
   catchErrors(async (req: RequestWithUser, res: express.Response) => {
-    if (!guardEmitter(req, res)) return;
+    if (!(await guardEmitter(req, res))) return;
     const bodyResult = echantillonSchema.safeParse(req.body);
     if (!bodyResult.success) {
       return sendError(res, 400, erreurParametres(bodyResult.error));
@@ -322,7 +339,7 @@ router.get(
   '/echantillons',
   passport.authenticate('user', { session: false }),
   catchErrors(async (req: RequestWithUser, res: express.Response) => {
-    if (!guardEmitter(req, res)) return;
+    if (!(await guardEmitter(req, res))) return;
     const sansPool = req.query.sans_pool === 'true';
     const echantillons = await prisma.trichineEchantillon.findMany({
       where: {
@@ -370,7 +387,7 @@ router.post(
   '/echantillons',
   passport.authenticate('user', { session: false }),
   catchErrors(async (req: RequestWithUser, res: express.Response) => {
-    if (!guardEmitter(req, res)) return;
+    if (!(await guardEmitter(req, res))) return;
     const bodyResult = echantillonsBulkSchema.safeParse(req.body);
     if (!bodyResult.success) {
       return sendError(res, 400, erreurParametres(bodyResult.error));
@@ -507,7 +524,7 @@ router.put(
   '/echantillon/:echantillon_id',
   passport.authenticate('user', { session: false }),
   catchErrors(async (req: RequestWithUser, res: express.Response) => {
-    if (!guardEmitter(req, res)) return;
+    if (!(await guardEmitter(req, res))) return;
     const bodyResult = echantillonEditSchema.safeParse(req.body);
     if (!bodyResult.success) {
       return sendError(res, 400, 'Paramètres invalides');
@@ -555,7 +572,7 @@ router.delete(
   '/echantillon/:echantillon_id',
   passport.authenticate('user', { session: false }),
   catchErrors(async (req: RequestWithUser, res: express.Response) => {
-    if (!guardEmitter(req, res)) return;
+    if (!(await guardEmitter(req, res))) return;
     const echantillon = await prisma.trichineEchantillon.findUnique({
       where: { id: req.params.echantillon_id },
     });
@@ -596,7 +613,7 @@ router.post(
   '/echantillon/:echantillon_id/retirer-du-pool',
   passport.authenticate('user', { session: false }),
   catchErrors(async (req: RequestWithUser, res: express.Response) => {
-    if (!guardEmitter(req, res)) return;
+    if (!(await guardEmitter(req, res))) return;
     const echantillon = await prisma.trichineEchantillon.findUnique({
       where: { id: req.params.echantillon_id },
       include: { TrichinePool: { include: { TrichineEchantillons: { where: { deleted_at: null } } } } },
@@ -640,7 +657,7 @@ router.post(
 /* -------------------------------------------------------------------------- */
 
 const poolSchema = z.object({
-  echantillon_ids: z.array(z.string().min(1)).min(1),
+  echantillon_ids: z.array(z.string().min(1)).min(1).max(200),
   pool_parent_id: z.string().optional(),
   date_constitution: z.coerce.date().optional(),
   cree_par_entity_id: z.string().optional(),
@@ -652,7 +669,7 @@ router.post(
   '/pool',
   passport.authenticate('user', { session: false }),
   catchErrors(async (req: RequestWithUser, res: express.Response) => {
-    if (!guardEmitter(req, res)) return;
+    if (!(await guardEmitter(req, res))) return;
     const bodyResult = poolSchema.safeParse(req.body);
     if (!bodyResult.success) {
       return sendError(res, 400, erreurParametres(bodyResult.error));
@@ -760,7 +777,7 @@ router.get(
   '/pools',
   passport.authenticate('user', { session: false }),
   catchErrors(async (req: RequestWithUser, res: express.Response) => {
-    if (!guardEmitter(req, res)) return;
+    if (!(await guardEmitter(req, res))) return;
     const pools = await prisma.trichinePool.findMany({
       where: { cree_par_user_id: { in: await trichineEquipeUserIds(req.user) }, deleted_at: null },
       include: {
@@ -777,7 +794,7 @@ router.get(
 );
 
 const poolEditSchema = z.object({
-  echantillon_ids: z.array(z.string().min(1)).min(1).optional(),
+  echantillon_ids: z.array(z.string().min(1)).min(1).max(200).optional(),
   date_constitution: z.coerce.date().optional(),
   commentaire: z.string().optional(),
 });
@@ -786,7 +803,7 @@ router.put(
   '/pool/:pool_id',
   passport.authenticate('user', { session: false }),
   catchErrors(async (req: RequestWithUser, res: express.Response) => {
-    if (!guardEmitter(req, res)) return;
+    if (!(await guardEmitter(req, res))) return;
     const bodyResult = poolEditSchema.safeParse(req.body);
     if (!bodyResult.success) {
       return sendError(res, 400, 'Paramètres invalides');
@@ -880,7 +897,7 @@ router.delete(
   '/pool/:pool_id',
   passport.authenticate('user', { session: false }),
   catchErrors(async (req: RequestWithUser, res: express.Response) => {
-    if (!guardEmitter(req, res)) return;
+    if (!(await guardEmitter(req, res))) return;
     const pool = await prisma.trichinePool.findUnique({
       where: { id: req.params.pool_id },
       include: {
@@ -932,7 +949,7 @@ router.delete(
 /* -------------------------------------------------------------------------- */
 
 const ftpSchema = z.object({
-  pool_ids: z.array(z.string().min(1)).min(1),
+  pool_ids: z.array(z.string().min(1)).min(1).max(200),
   destinataire_entity_id: z.string().min(1),
   expediteur_entity_id: z.string().optional(),
   mode_transport: z.string().optional(),
@@ -944,7 +961,7 @@ router.post(
   '/ftp',
   passport.authenticate('user', { session: false }),
   catchErrors(async (req: RequestWithUser, res: express.Response) => {
-    if (!guardEmitter(req, res)) return;
+    if (!(await guardEmitter(req, res))) return;
     const bodyResult = ftpSchema.safeParse(req.body);
     if (!bodyResult.success) {
       return sendError(res, 400, erreurParametres(bodyResult.error));
@@ -1041,7 +1058,7 @@ router.post(
   '/ftp/:ftp_id/envoyer',
   passport.authenticate('user', { session: false }),
   catchErrors(async (req: RequestWithUser, res: express.Response) => {
-    if (!guardEmitter(req, res)) return;
+    if (!(await guardEmitter(req, res))) return;
     const bodyResult = envoyerSchema.safeParse(req.body ?? {});
     if (!bodyResult.success) {
       return sendError(res, 400, 'Paramètres invalides');
@@ -1124,7 +1141,7 @@ router.post(
 
 const ftpEditSchema = z.object({
   destinataire_entity_id: z.string().min(1).optional(),
-  pool_ids: z.array(z.string().min(1)).min(1).optional(),
+  pool_ids: z.array(z.string().min(1)).min(1).max(200).optional(),
   mode_transport: z.string().optional(),
   commentaire: z.string().optional(),
 });
@@ -1133,7 +1150,7 @@ router.put(
   '/ftp/:ftp_id',
   passport.authenticate('user', { session: false }),
   catchErrors(async (req: RequestWithUser, res: express.Response) => {
-    if (!guardEmitter(req, res)) return;
+    if (!(await guardEmitter(req, res))) return;
     const bodyResult = ftpEditSchema.safeParse(req.body);
     if (!bodyResult.success) {
       return sendError(res, 400, 'Paramètres invalides');
@@ -1225,7 +1242,7 @@ router.delete(
   '/ftp/:ftp_id',
   passport.authenticate('user', { session: false }),
   catchErrors(async (req: RequestWithUser, res: express.Response) => {
-    if (!guardEmitter(req, res)) return;
+    if (!(await guardEmitter(req, res))) return;
     const ftp = await prisma.trichineFTP.findUnique({
       where: { id: req.params.ftp_id },
       include: { TrichinePoolFTPs: { select: { pool_id: true } } },
@@ -1272,7 +1289,7 @@ router.post(
   '/ftp/:ftp_id/annuler',
   passport.authenticate('user', { session: false }),
   catchErrors(async (req: RequestWithUser, res: express.Response) => {
-    if (!guardEmitter(req, res)) return;
+    if (!(await guardEmitter(req, res))) return;
     const bodyResult = annulerSchema.safeParse(req.body);
     if (!bodyResult.success) {
       return sendError(res, 400, "La raison de l'annulation est obligatoire");
@@ -1354,7 +1371,7 @@ router.get(
   '/ftps',
   passport.authenticate('user', { session: false }),
   catchErrors(async (req: RequestWithUser, res: express.Response) => {
-    if (!guardEmitter(req, res)) return;
+    if (!(await guardEmitter(req, res))) return;
     const ftps = await prisma.trichineFTP.findMany({
       where: { expediteur_user_id: { in: await trichineEquipeUserIds(req.user) }, deleted_at: null },
       include: {
@@ -1373,7 +1390,7 @@ router.get(
   '/ftp/:reference',
   passport.authenticate('user', { session: false }),
   catchErrors(async (req: RequestWithUser, res: express.Response) => {
-    if (!guardEmitter(req, res)) return;
+    if (!(await guardEmitter(req, res))) return;
     const ftp = await prisma.trichineFTP.findUnique({
       where: { numero_fiche: req.params.reference },
       include: {
@@ -1429,7 +1446,7 @@ router.get(
   '/echantillon/:reference',
   passport.authenticate('user', { session: false }),
   catchErrors(async (req: RequestWithUser, res: express.Response) => {
-    if (!guardEmitter(req, res)) return;
+    if (!(await guardEmitter(req, res))) return;
     const echantillon = await prisma.trichineEchantillon.findUnique({
       where: { reference_echantillon: req.params.reference },
       include: {
@@ -1438,10 +1455,12 @@ router.get(
         RetireDuPool: { select: { reference_pool: true } },
         TrichinePool: {
           include: {
+            ...trichineAliasesInclude,
             TrichinePoolFTPs: {
               include: {
                 TrichineFTP: {
                   include: {
+                    ...trichineAliasesInclude,
                     DestinataireEntity: {
                       select: { id: true, nom_d_usage: true, raison_sociale: true, is_lnr: true },
                     },
@@ -1473,7 +1492,7 @@ router.get(
   '/pool/:reference',
   passport.authenticate('user', { session: false }),
   catchErrors(async (req: RequestWithUser, res: express.Response) => {
-    if (!guardEmitter(req, res)) return;
+    if (!(await guardEmitter(req, res))) return;
     const pool = await prisma.trichinePool.findUnique({
       where: { reference_pool: req.params.reference },
       include: {
@@ -1498,6 +1517,7 @@ router.get(
           include: {
             TrichineFTP: {
               include: {
+                ...trichineAliasesInclude,
                 DestinataireEntity: {
                   select: { id: true, nom_d_usage: true, raison_sociale: true, is_lnr: true },
                 },
@@ -1533,7 +1553,7 @@ router.get(
   '/ftp/:ftp_id/pdf',
   passport.authenticate('user', { session: false }),
   catchErrors(async (req: RequestWithUser, res: express.Response) => {
-    if (!guardEmitter(req, res)) return;
+    if (!(await guardEmitter(req, res))) return;
     const ftp = await prisma.trichineFTP.findUnique({
       where: { id: req.params.ftp_id },
       select: { numero_fiche: true, expediteur_user_id: true, deleted_at: true },
@@ -1559,7 +1579,7 @@ router.get(
   '/carcasse/:zacharie_carcasse_id',
   passport.authenticate('user', { session: false }),
   catchErrors(async (req: RequestWithUser, res: express.Response) => {
-    if (!guardEmitter(req, res)) return;
+    if (!(await guardEmitter(req, res))) return;
     const carcasse = await prisma.carcasse.findUnique({
       where: { zacharie_carcasse_id: req.params.zacharie_carcasse_id },
       select: {
@@ -1606,7 +1626,7 @@ router.get(
   '/laboratoires',
   passport.authenticate('user', { session: false }),
   catchErrors(async (req: RequestWithUser, res: express.Response) => {
-    if (!guardEmitter(req, res)) return;
+    if (!(await guardEmitter(req, res))) return;
     // LVD uniquement : le LNR ne reçoit que les FTP générées automatiquement après un résultat douteux
     const laboratoires = await prisma.entity.findMany({
       where: { type: EntityTypes.LABORATOIRE, is_lnr: false, deleted_at: null },

@@ -93,7 +93,9 @@ async function checkIfUserIsAdmin(body: z.infer<typeof userEntitySchema>, user: 
     where: {
       owner_id: user.id,
       entity_id: entity.id,
+      relation: EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY,
       status: EntityRelationStatus.ADMIN,
+      deleted_at: null,
     },
   });
   if (isCurrentUserAdminOfEntity) {

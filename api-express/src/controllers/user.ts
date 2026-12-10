@@ -1070,6 +1070,7 @@ router.post(
         owner_id: user.id,
         entity_id: entity_id,
         relation: EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY,
+        deleted_at: null,
       },
     });
     if (myRelation?.status !== EntityRelationStatus.ADMIN) {

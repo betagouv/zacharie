@@ -73,6 +73,7 @@ const body = (ids: Array<string>) => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(prisma.entityAndUserRelations.count).mockResolvedValue(1);
   vi.mocked(prisma.entityAndUserRelations.findMany).mockResolvedValue([{ entity_id: 'entity-svi' } as never]);
   vi.mocked(prisma.trichineEchantillon.findFirst).mockResolvedValue(null);
   vi.mocked(prisma.trichineHistoriqueStatut.create).mockResolvedValue({} as never);

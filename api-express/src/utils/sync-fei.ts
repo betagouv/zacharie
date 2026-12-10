@@ -10,6 +10,7 @@ import { assertNoNewDeletedEntity } from '~/utils/deleted-entities';
 import { assertCanDesignateEntityIds } from '~/utils/designated-entities';
 import { isStaleWrite, nextVersion } from '~/utils/sync-version';
 import { isAllowedPremierDetenteurUserId } from '~/utils/premier-detenteur-user-id';
+import { assertCanDesignateBeforeActivation } from '~/utils/designation-compte-non-valide';
 
 export interface SaveFeiResult {
   savedFei: Fei;
@@ -133,6 +134,14 @@ export async function syncFei(
     if (premierDetenteurEntityId && premierDetenteurEntityId !== existingFei?.premier_detenteur_entity_id) {
       await assertCanDesignateEntityIds([premierDetenteurEntityId], numero, user);
     }
+    // Le premier détenteur de la fiche est recopié sur ses carcasses comme prochain détenteur.
+    await assertCanDesignateBeforeActivation({
+      user,
+      entityId: premierDetenteurEntityId,
+      currentUserIds: [],
+      currentEntityIds: [existingFei?.premier_detenteur_entity_id],
+      context: { kind: 'fei', numero },
+    });
   }
 
   // L'approbation de mise sur le marché est la signature réglementaire de l'examinateur initial.

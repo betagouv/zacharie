@@ -7,8 +7,8 @@ import FederationCoordonnees from './federation-coordonnees';
 import FederationMaFederation from './federation-ma-federation';
 import FederationCCGs from './federation-ccgs';
 import ChasseurCCGEdit from '@app/routes/chasseur/profil/chasseur-ccg-edit';
-import ChasseurFiches from '@app/routes/chasseur/chasseur-fiches';
 import CcgFiche from '@app/routes/ccg/ccg-fiche';
+import CcgFichesList from '@app/routes/ccg/ccg-fiches-list';
 
 export default function RouterFederation() {
   return (
@@ -38,12 +38,12 @@ export default function RouterFederation() {
         element={<FederationTableauDeBord basePath="/app/federation/tableau-de-bord" />}
       />
       <Route
-        path="fiches"
-        element={<ChasseurFiches basePath="/app/federation/fiches" />}
+        path="chambres-froides"
+        element={<CcgFichesList basePath="/app/federation/chambres-froides" />}
       />
       <Route
-        path="fiches/ccg/:fei_numero"
-        element={<CcgFiche basePath="/app/federation/fiches" />}
+        path="chambres-froides/:fei_numero"
+        element={<CcgFiche basePath="/app/federation/chambres-froides" />}
       />
       <Route
         path="profil/ccgs"

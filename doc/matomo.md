@@ -93,6 +93,7 @@ Le rôle est porté par une dimension, **jamais par le nom de l'événement** : 
 | `deconnexion-forcer-donnees-non-envoyees`  | modale « Des modifications ne sont pas encore envoyées » (déconnexion)                  |
 | `association-chasse-choisir-existante`     | alerte « Une association au nom proche existe déjà » (création d'association de chasse) |
 | `association-chasse-creer-quand-meme`      | alerte « Une association au nom proche existe déjà » (création d'association de chasse) |
+| `fiche-telecharger-pdf`                    | page fiche SVI et ETG                                                                   |
 
 ### Événements antérieurs à cette taxonomie
 

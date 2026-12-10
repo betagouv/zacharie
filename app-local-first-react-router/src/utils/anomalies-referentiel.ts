@@ -87,3 +87,11 @@ export function isAnomalieGrave(canonical: string): boolean {
   const alertLevel = lookupAnomalie(canonical)?.item.alert_level ?? null;
   return alertLevel === null || alertLevel >= 2;
 }
+
+// Gravité du référentiel (1 bénin → 4 danger) vers la sévérité DSFR.
+// Sans niveau renseigné on reste sur l'avertissement : l'anomalie porte quand même un message.
+export function anomalieSeverity(alertLevel: number | null): 'info' | 'warning' | 'error' {
+  if (alertLevel === 4) return 'error';
+  if (alertLevel === 1) return 'info';
+  return 'warning';
+}

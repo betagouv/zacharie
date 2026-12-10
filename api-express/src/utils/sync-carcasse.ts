@@ -25,6 +25,7 @@ import { carcasseHasResultatTrichineNegatif, TRICHINE_ESPECE_CONCERNEE } from '~
 import { isStaleWrite, nextVersion } from '~/utils/sync-version';
 import { isAllowedPremierDetenteurUserId } from '~/utils/premier-detenteur-user-id';
 import { capture } from '~/third-parties/sentry';
+import { assertCanDesignateBeforeActivation } from '~/utils/designation-compte-non-valide';
 import { isCarcasseFrozenBySvi } from '~/utils/is-carcasse-frozen-by-svi';
 
 export interface SaveCarcasseResult {
@@ -125,6 +126,16 @@ export async function syncCarcasse(
       throw new SyncRejectedError('Version obsolète');
     }
   }
+
+  // Avant la création : un refus ne doit pas laisser de carcasse nue en base.
+  await assertCanDesignateBeforeActivation({
+    user,
+    userId: body.hasOwnProperty('next_owner_user_id') ? body.next_owner_user_id : null,
+    entityId: body.hasOwnProperty('next_owner_entity_id') ? body.next_owner_entity_id : null,
+    currentUserIds: [existingCarcasse?.next_owner_user_id],
+    currentEntityIds: [existingCarcasse?.next_owner_entity_id],
+    context: { kind: 'carcasse', fei_numero, zacharie_carcasse_id, next_owner_role: body.next_owner_role },
+  });
 
   const isJustCreated = !existingCarcasse;
   if (!existingCarcasse) {
