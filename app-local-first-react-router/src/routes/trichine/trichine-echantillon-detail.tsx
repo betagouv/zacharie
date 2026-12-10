@@ -83,8 +83,11 @@ export default function TrichineEchantillonDetailPage() {
   }
 
   const pool = echantillon.TrichinePool;
-  const ftpLinks = pool?.TrichinePoolFTPs.filter((link) => !link.TrichineFTP.deleted_at) ?? [];
-  const derniereFtp = ftpLinks[ftpLinks.length - 1]?.TrichineFTP;
+  // La FTP de confirmation vers le LNR est celle du laboratoire : la chaîne mène à la FTP du service
+  const ftpsDuService = (pool?.TrichinePoolFTPs ?? []).filter(
+    (link) => !link.TrichineFTP.deleted_at && !link.TrichineFTP.DestinataireEntity.is_lnr
+  );
+  const derniereFtp = ftpsDuService[ftpsDuService.length - 1]?.TrichineFTP;
   const laboratoire = derniereFtp
     ? derniereFtp.DestinataireEntity.nom_d_usage || derniereFtp.DestinataireEntity.raison_sociale
     : null;
