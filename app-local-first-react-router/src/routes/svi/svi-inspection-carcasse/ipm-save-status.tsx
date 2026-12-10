@@ -51,16 +51,15 @@ export function IpmSaveStatus({
     alert = (
       <Alert
         severity="error"
-        title={`${ipm} refusée par le serveur`}
-        description={`Elle est enregistrée sur cet appareil mais n'a pas été envoyée : ${rejection.reason}`}
+        title={`${ipm} non enregistrée`}
+        description={rejection.reason}
       />
     );
   } else if (saved && carcasse?.is_synced) {
     alert = (
       <Alert
         severity="success"
-        title={`${ipm} enregistrée`}
-        description="Elle a été envoyée au serveur."
+        title={`${ipm} bien enregistrée`}
       />
     );
   } else if (saved && !isOnline) {
@@ -76,7 +75,7 @@ export function IpmSaveStatus({
       <Alert
         severity="info"
         title={`${ipm} enregistrée sur cet appareil`}
-        description="Envoi au serveur en cours…"
+        description="Enregistrement en cours…"
       />
     );
   }
