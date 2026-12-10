@@ -7,6 +7,7 @@ import {
   CarcasseStatus,
   EntityRelationStatus,
   EntityRelationType,
+  EntityTypes,
   Fei,
   FeiOwnerRole,
   IPM1Decision,
@@ -17,7 +18,10 @@ import {
 import dayjs from 'dayjs';
 import { TRICHINE_FEATURE_ENABLED } from '~/config';
 import type { SyncScope } from '~/utils/sync-scope';
-import { isCarcassePriseEnChargeEnAval } from '~/utils/carcasse-prise-en-charge';
+import {
+  carcasseAcceptableAutomatiquementWhere,
+  isCarcassePriseEnChargeEnAval,
+} from '~/utils/carcasse-prise-en-charge';
 import { SyncRejectedError } from '~/utils/sync-errors';
 import { assertNoNewDeletedEntity } from '~/utils/deleted-entities';
 import { assertCanDesignateEntityIds } from '~/utils/designated-entities';
@@ -588,16 +592,28 @@ export async function syncCarcasse(
     nextCarcasse.latest_intermediaire_name_cache =
       body[Prisma.CarcasseScalarFieldEnum.latest_intermediaire_name_cache];
   }
-  // svi_assigned_at et svi_entity_id sont écrits par l'ETG qui assigne la fiche à un SVI,
-  // pas par le SVI lui-même : ils restent hors du bloc réservé au rôle SVI plus bas.
-  if (canWriteTransmission && body.hasOwnProperty(Prisma.CarcasseScalarFieldEnum.svi_assigned_at)) {
-    nextCarcasse.svi_assigned_at = await getSviAssignedAt(
-      body[Prisma.CarcasseScalarFieldEnum.svi_assigned_at],
-      existingCarcasse
-    );
-  }
-  if (canWriteTransmission && body.hasOwnProperty(Prisma.CarcasseScalarFieldEnum.svi_entity_id)) {
-    nextCarcasse.svi_entity_id = body[Prisma.CarcasseScalarFieldEnum.svi_entity_id];
+  // L'assignation au SVI ouvre l'acceptation automatique à J+10 : elle n'est écrite que par l'ETG
+  // détenteur en cours, par le SVI, ou recopiée d'une carcasse sœur (voir `canWriteSviAssignment`).
+  if (
+    await canWriteSviAssignment({
+      body,
+      existingCarcasse,
+      isJustCreated,
+      canWriteTransmission,
+      isSvi,
+      user,
+      entityIds: scope.entityIds,
+    })
+  ) {
+    if (body.hasOwnProperty(Prisma.CarcasseScalarFieldEnum.svi_assigned_at)) {
+      nextCarcasse.svi_assigned_at = await getSviAssignedAt(
+        body[Prisma.CarcasseScalarFieldEnum.svi_assigned_at],
+        existingCarcasse
+      );
+    }
+    if (body.hasOwnProperty(Prisma.CarcasseScalarFieldEnum.svi_entity_id)) {
+      nextCarcasse.svi_entity_id = body[Prisma.CarcasseScalarFieldEnum.svi_entity_id];
+    }
   }
   if (canWriteTransmission && body.hasOwnProperty(Prisma.CarcasseScalarFieldEnum.current_owner_user_id)) {
     nextCarcasse.current_owner_user_id = body[Prisma.CarcasseScalarFieldEnum.current_owner_user_id];
@@ -719,7 +735,7 @@ export async function syncCarcasse(
       existingCarcasse.svi_carcasse_status === CarcasseStatus.MANQUANTE_ETG_COLLECTEUR);
   const canWriteStatus =
     isSvi ||
-    (canNonSviWriteStatus(existingCarcasse, nextStatus) &&
+    ((await canNonSviWriteStatus(existingCarcasse, nextStatus)) &&
       (!changesStatus || canWriteTransmission) &&
       (!leavesDecisionIntermediaire || (await canWriteDecisionIntermediaire())));
   if (canWriteStatus && body.hasOwnProperty(Prisma.CarcasseScalarFieldEnum.svi_carcasse_status)) {
@@ -1025,7 +1041,10 @@ const NON_SVI_STATUSES: Array<CarcasseStatus> = [
 ];
 
 // Statuts qu'un non-SVI peut écrire, d'après `updateCarcasseStatus` côté client.
-function canNonSviWriteStatus(existing: Carcasse, next: CarcasseStatus | null | undefined): boolean {
+async function canNonSviWriteStatus(
+  existing: Carcasse,
+  next: CarcasseStatus | null | undefined
+): Promise<boolean> {
   if (next === undefined || next === existing.svi_carcasse_status) return true;
   const isSviInspected = !!existing.svi_ipm1_date || !!existing.svi_ipm2_date;
   // Un manque ou un refus de l'intermédiaire passe avant une acceptation automatique : le client
@@ -1040,11 +1059,89 @@ function canNonSviWriteStatus(existing: Carcasse, next: CarcasseStatus | null | 
   // Une décision du SVI ne peut être réécrite que par le SVI.
   if (existing.svi_carcasse_status && !NON_SVI_STATUSES.includes(existing.svi_carcasse_status)) return false;
   if (next && NON_SVI_STATUSES.includes(next)) return true;
-  // Acceptation automatique : 10 jours après l'assignation au SVI, sans inspection.
-  return (
-    next === CarcasseStatus.ACCEPTE &&
-    !isSviInspected &&
-    !!existing.svi_assigned_at &&
-    dayjs().diff(dayjs(existing.svi_assigned_at), 'day') >= 10
-  );
+  // Acceptation automatique : 10 jours après l'assignation au SVI, sans inspection, pour une carcasse
+  // prise en charge par un ETG et assignée à une entité SVI (même règle que le cron).
+  if (
+    next !== CarcasseStatus.ACCEPTE ||
+    isSviInspected ||
+    !existing.svi_assigned_at ||
+    dayjs().diff(dayjs(existing.svi_assigned_at), 'day') < 10
+  ) {
+    return false;
+  }
+  const acceptable = await prisma.carcasse.count({
+    where: { zacharie_carcasse_id: existing.zacharie_carcasse_id, ...carcasseAcceptableAutomatiquementWhere },
+  });
+  return acceptable > 0;
+}
+
+// Qui écrit `svi_assigned_at` / `svi_entity_id` :
+// - le SVI ;
+// - l'ETG détenteur en cours, une fois l'écriture faite : hors ligne, la prise en charge et
+//   l'assignation au SVI arrivent dans le même envoi ;
+// - l'auteur d'une carcasse manquante ajoutée après l'assignation, qui recopie celle d'une carcasse
+//   sœur de la fiche.
+// Une nouvelle entité assignée doit être de type SVI. Hors de ces cas, la valeur du corps est ignorée
+// (le client renvoie toujours la carcasse entière).
+async function canWriteSviAssignment({
+  body,
+  existingCarcasse,
+  isJustCreated,
+  canWriteTransmission,
+  isSvi,
+  user,
+  entityIds,
+}: {
+  body: Prisma.CarcasseUncheckedCreateInput;
+  existingCarcasse: Carcasse;
+  isJustCreated: boolean;
+  canWriteTransmission: boolean;
+  isSvi: boolean;
+  user: User;
+  entityIds: Array<string>;
+}): Promise<boolean> {
+  const hasAssignedAt = body.hasOwnProperty(Prisma.CarcasseScalarFieldEnum.svi_assigned_at);
+  const hasEntityId = body.hasOwnProperty(Prisma.CarcasseScalarFieldEnum.svi_entity_id);
+  if (!hasAssignedAt && !hasEntityId) return false;
+  const nextAssignedAt = hasAssignedAt ? body.svi_assigned_at : existingCarcasse.svi_assigned_at;
+  const nextEntityId = hasEntityId ? body.svi_entity_id : existingCarcasse.svi_entity_id;
+  const changesAssignedAt =
+    (nextAssignedAt ? dayjs(nextAssignedAt).valueOf() : null) !==
+    (existingCarcasse.svi_assigned_at ? dayjs(existingCarcasse.svi_assigned_at).valueOf() : null);
+  const changesEntityId = (nextEntityId ?? null) !== (existingCarcasse.svi_entity_id ?? null);
+  // Renvoyer l'assignation déjà enregistrée ne change rien : on la réécrit telle quelle.
+  if (!changesAssignedAt && !changesEntityId) return true;
+
+  if (changesEntityId && nextEntityId) {
+    const entity = await prisma.entity.findUnique({ where: { id: nextEntityId }, select: { type: true } });
+    if (entity?.type !== EntityTypes.SVI) return false;
+  }
+
+  if (isSvi) return true;
+
+  if (canWriteTransmission && user.roles.includes(UserRoles.ETG)) {
+    const ownerRole = body.hasOwnProperty(Prisma.CarcasseScalarFieldEnum.current_owner_role)
+      ? body.current_owner_role
+      : existingCarcasse.current_owner_role;
+    const ownerEntityId = body.hasOwnProperty(Prisma.CarcasseScalarFieldEnum.current_owner_entity_id)
+      ? body.current_owner_entity_id
+      : existingCarcasse.current_owner_entity_id;
+    if (ownerRole === FeiOwnerRole.ETG && !!ownerEntityId && entityIds.includes(ownerEntityId)) return true;
+  }
+
+  if (isJustCreated && nextAssignedAt && nextEntityId && dayjs(nextAssignedAt).isValid()) {
+    const carcasseSoeur = await prisma.carcasse.findFirst({
+      where: {
+        fei_numero: existingCarcasse.fei_numero,
+        NOT: { zacharie_carcasse_id: existingCarcasse.zacharie_carcasse_id },
+        deleted_at: null,
+        svi_entity_id: nextEntityId,
+        svi_assigned_at: dayjs(nextAssignedAt).toDate(),
+      },
+      select: { zacharie_carcasse_id: true },
+    });
+    return !!carcasseSoeur;
+  }
+
+  return false;
 }
