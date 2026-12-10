@@ -586,6 +586,22 @@ router.post(
   })
 );
 
+// seul l'admin du CCG, nommé par l'équipe Zacharie, le modifie, et tant qu'il est pré-enregistré :
+// les autres chasseurs y déposent seulement leurs carcasses. Sert à PUT /ccg/:entityId et au canEdit du GET.
+function ccgEditableRelationWhere(userId: string, entityId: string): Prisma.EntityAndUserRelationsWhereInput {
+  return {
+    owner_id: userId,
+    entity_id: entityId,
+    relation: EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY,
+    status: EntityRelationStatus.ADMIN,
+    deleted_at: null,
+    EntityRelatedWithUser: {
+      type: EntityTypes.CCG,
+      ccg_status: 'Pré-enregistré dans Zacharie',
+    },
+  };
+}
+
 router.get(
   '/ccg/:entityId',
   passport.authenticate('user', { session: false, failWithError: true }),
@@ -613,9 +629,17 @@ router.get(
       return;
     }
 
+    const editableRelation = await prisma.entityAndUserRelations.findFirst({
+      where: ccgEditableRelationWhere(user.id, entityId),
+      select: { id: true },
+    });
+
     res.status(200).send({
       ok: true,
-      data: { entity: pickEntityFiche(relation.EntityRelatedWithUser) },
+      data: {
+        entity: pickEntityFiche(relation.EntityRelatedWithUser),
+        canEdit: !!editableRelation,
+      },
       error: '',
     });
   })
@@ -629,16 +653,7 @@ router.put(
     const { entityId } = req.params;
 
     const relation = await prisma.entityAndUserRelations.findFirst({
-      where: {
-        owner_id: user.id,
-        entity_id: entityId,
-        relation: EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY,
-        deleted_at: null,
-        EntityRelatedWithUser: {
-          type: EntityTypes.CCG,
-          ccg_status: 'Pré-enregistré dans Zacharie',
-        },
-      },
+      where: ccgEditableRelationWhere(user.id, entityId),
       include: {
         EntityRelatedWithUser: true,
       },
