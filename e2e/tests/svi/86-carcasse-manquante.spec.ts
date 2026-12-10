@@ -41,6 +41,6 @@ test("86 - Option 'Non, carcasse manquante' disponible dans IPM1", async ({ page
   await saveBtn.click();
 
   // No validation error — IPM1 is saved
-  await expect(page.getByText('IPM1 enregistrée', { exact: true })).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText('IPM1 bien enregistrée', { exact: true })).toBeVisible({ timeout: 15000 });
   await expect(page.getByText(/Il manque les pièces|Il manque les lésions/i)).toHaveCount(0);
 });
