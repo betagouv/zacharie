@@ -34,12 +34,15 @@ export type TrichineEchantillonWithCarcasse = TrichineEchantillon &
     TrichinePool: { reference_pool: string } | null;
   };
 
-export type TrichinePoolFTPWithFTP = TrichinePoolFTP & { TrichineFTP: TrichineFTP };
+/** FTP rattachée à un pool, vue depuis les pools, échantillons et carcasses du SVI */
+export type TrichineFTPLiee = Pick<TrichineFTP, 'numero_fiche' | 'statut_logistique' | 'deleted_at'>;
+
+export type TrichinePoolFTPWithFTP = { TrichineFTP: TrichineFTPLiee };
 
 export type TrichinePoolPopulated = TrichinePool &
   AvecAliases & {
     TrichineEchantillons: Array<TrichineEchantillon>;
-    TrichinePoolFTPs: Array<TrichinePoolFTPWithFTP>;
+    TrichinePoolFTPs: Array<{ TrichineFTP: TrichineFTPLiee & { DestinataireEntity: { is_lnr: boolean } } }>;
     PoolsFilles: Array<TrichinePool>;
   };
 
@@ -49,11 +52,14 @@ export type TrichineFTPPopulated = TrichineFTP &
     TrichinePoolFTPs: Array<TrichinePoolFTP & { TrichinePool: TrichinePool }>;
   };
 
-export type TrichineFTPLight = TrichineFTP & {
-  DestinataireEntity: Pick<TrichineLaboratoire, 'id' | 'nom_d_usage' | 'raison_sociale'> & {
-    is_lnr: boolean;
+/** FTP rattachée à un pool, sur les pages de détail du pool et de l'échantillon */
+export type TrichineFTPLieeDetail = TrichineFTPLiee &
+  Pick<TrichineFTP, 'id' | 'date_envoi'> &
+  AvecAliases & {
+    DestinataireEntity: Pick<TrichineLaboratoire, 'nom_d_usage' | 'raison_sociale'> & {
+      is_lnr: boolean;
+    };
   };
-};
 
 export type TrichineEchantillonAvecCarcasse = TrichineEchantillon &
   AvecAliases & {
@@ -92,7 +98,7 @@ export type TrichineEchantillonDetail = TrichineEchantillonAvecCarcasse & {
   TrichinePool:
     | (TrichinePool &
         AvecAliases & {
-          TrichinePoolFTPs: Array<TrichinePoolFTP & { TrichineFTP: TrichineFTPLight & AvecAliases }>;
+          TrichinePoolFTPs: Array<{ TrichineFTP: TrichineFTPLieeDetail }>;
         })
     | null;
 };
@@ -109,7 +115,7 @@ export type TrichinePoolDetail = TrichinePool &
         Carcasse: { numero_bracelet: string };
       }
     >;
-    TrichinePoolFTPs: Array<TrichinePoolFTP & { TrichineFTP: TrichineFTPLight & AvecAliases }>;
+    TrichinePoolFTPs: Array<{ TrichineFTP: TrichineFTPLieeDetail }>;
     PoolParent: { reference_pool: string } | null;
     PoolsFilles: Array<Pick<TrichinePool, 'reference_pool' | 'statut' | 'resultat_analyse'>>;
     Documents: Array<TrichineDocument>;
