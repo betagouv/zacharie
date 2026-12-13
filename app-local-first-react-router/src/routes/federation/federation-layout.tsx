@@ -24,9 +24,9 @@ export default function FederationLayout() {
     ...(ccgEntityIds.length
       ? [
           {
-            text: 'Mes fiches',
-            isActive: location.pathname.startsWith('/app/federation/fiches'),
-            linkProps: { to: '/app/federation/fiches', href: '#' },
+            text: 'Chambres froides',
+            isActive: location.pathname.startsWith('/app/federation/chambres-froides'),
+            linkProps: { to: '/app/federation/chambres-froides', href: '#' },
           },
         ]
       : []),

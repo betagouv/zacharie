@@ -31,6 +31,7 @@ import { loadData, useLoaderEffect } from '@app/utils/load-data';
 import { loadCarcassesRefusees } from '@app/utils/load-carcasses-refusees';
 import { useGetTransmissionFromURLParams } from '@app/utils/get-transmissions-sorted';
 import { CarcasseTransmission } from '@app/types/carcasse';
+import TelechargerFichePdf from '@app/components/TelechargerFichePdf';
 
 export default function SviFeiLoader() {
   const params = useParams();
@@ -55,6 +56,7 @@ function SviFei() {
   const params = useParams();
   const feis = useZustandStore((state) => state.feis);
   const fei = feis[params.fei_numero!];
+  const transmissionMetadata = useGetTransmissionFromURLParams();
 
   return (
     <>
@@ -70,6 +72,14 @@ function SviFei() {
             <SviHeaderFiche />
             <FEI_SVI />
             <div className="m-8 flex flex-col justify-start gap-4">
+              {/* le PDF donne la décision de chaque carcasse : proposé une fois la transmission clôturée */}
+              {transmissionMetadata?.allCarcassesDone && (
+                <TelechargerFichePdf
+                  feiNumero={fei.numero}
+                  premierDetenteurProchainDetenteurId={params.premier_detenteur_prochain_detenteur_id_cache!}
+                  carcasses={transmissionMetadata.carcasses}
+                />
+              )}
               <Button
                 priority="secondary"
                 linkProps={{

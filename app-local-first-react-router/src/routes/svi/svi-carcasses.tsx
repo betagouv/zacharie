@@ -13,7 +13,11 @@ import TableFilterable from '@app/components/TableFilterable';
 import CollapsibleSection from '@app/components/CollapsibleSection';
 import CarcassesEspeceSummary from '@app/components/CarcassesEspeceSummary';
 import { useSaveScroll } from '@app/services/useSaveScroll';
-import { CarcasseStatusLabel, getCarcasseStatusLabel } from '@app/utils/get-carcasse-status';
+import {
+  CarcasseStatusFilterLabel,
+  getCarcasseStatusFilterLabel,
+  getCarcasseStatusLabel,
+} from '@app/utils/get-carcasse-status';
 import Filters from '@app/components/Filters';
 import {
   CarcasseFilter,
@@ -60,10 +64,6 @@ const feiStatusColors: Record<TransmissionSimpleStatus, { bg: string; text: stri
   'À compléter': { bg: 'bg-[#FEE7FC]', text: 'text-[#6E445A]' },
   'En cours': { bg: 'bg-[#FFECBD]', text: 'text-[#73603F]' },
   Clôturée: { bg: 'bg-[#E8EDFF]', text: 'text-[#01008B]' },
-  'Dépôt en chambre froide': {
-    bg: 'bg-[#EEEEEE]',
-    text: 'text-[#3A3A3A]',
-  },
 };
 
 const DEFAULT_VISIBLE_COLUMN_KEYS = [
@@ -165,8 +165,8 @@ export default function SviCarcasses() {
     'svi-carcasses-filter-especes',
     []
   );
-  const [filterStatutsCarcasse, setFilterStatutsCarcasse] = useLocalStorage<Array<CarcasseStatusLabel>>(
-    'svi-carcasses-filter-statuts-carcasse',
+  const [filterStatutsCarcasse, setFilterStatutsCarcasse] = useLocalStorage<Array<CarcasseStatusFilterLabel>>(
+    'svi-carcasses-filter-statuts-carcasse-v2',
     []
   );
 
@@ -277,7 +277,7 @@ export default function SviCarcasses() {
     const _collecteurOptions = new Map<string, string>();
     const _especeOptions = new Set<string>();
     // @ts-expect-error Type '{}' is missing the following properties
-    const _statusOptions: Record<CarcasseStatusLabel, boolean> = {};
+    const _statusOptions: Record<CarcasseStatusFilterLabel, boolean> = {};
     const _saisonYears = new Set<number>();
     const _motifs = new Set<string>();
     const _ccgNames = new Set<string>();
@@ -303,7 +303,7 @@ export default function SviCarcasses() {
       for (const motif of carcasse.svi_ipm2_lesions_ou_motifs) {
         if (motif) _motifs.add(motif);
       }
-      _statusOptions[getCarcasseStatusLabel(carcasse)] = true;
+      _statusOptions[getCarcasseStatusFilterLabel(carcasse)] = true;
       if (carcasse.date_mise_a_mort) _saisonYears.add(getSaisonStartYear(carcasse.date_mise_a_mort));
     }
 
@@ -368,7 +368,8 @@ export default function SviCarcasses() {
       }
       if (withFilters && !isInRegistre(carcasse, feis[carcasse.fei_numero]!)) continue;
       if (withEspeces && carcasse.espece && !filterEspeces.includes(carcasse.espece)) continue;
-      if (withStatutsCarcasse && !filterStatutsCarcasse.includes(getCarcasseStatusLabel(carcasse))) continue;
+      if (withStatutsCarcasse && !filterStatutsCarcasse.includes(getCarcasseStatusFilterLabel(carcasse)))
+        continue;
       _filteredData.push(carcasse);
     }
 
@@ -872,7 +873,7 @@ export default function SviCarcasses() {
       >
         <div className="flex max-h-60 flex-col gap-1 overflow-y-auto">
           {/* @ts-expect-error Type '{}' is missing the following properties */}
-          {Object.keys(statusOptions).map((status: CarcasseStatusLabel) => (
+          {Object.keys(statusOptions).map((status: CarcasseStatusFilterLabel) => (
             <label
               key={status}
               className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 hover:bg-gray-50"

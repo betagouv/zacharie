@@ -28,6 +28,7 @@ function getIcon(text: string): string {
   if (lowerText.startsWith('utilisateurs')) return 'ri-group-line';
   if (lowerText === 'trichine') return 'ri-microscope-line';
   if (lowerText === 'fiches') return 'ri-file-list-line';
+  if (lowerText === 'chambres froides') return 'ri-snowflake-line';
   if (lowerText === 'carcasses') return 'ri-archive-line';
   if (lowerText === 'mon profil') return 'ri-user-line';
   if (lowerText === 'mon activité') return 'ri-user-line';

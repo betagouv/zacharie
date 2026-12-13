@@ -6,6 +6,7 @@ export default function useChasseurNavigationMenu(): MainNavigationProps.Item[] 
   const location = useLocation();
   const apiKeyApprovals = useZustandStore((state) => state.apiKeyApprovals);
   const federation = useZustandStore((state) => state.federation);
+  const ccgEntityIds = useZustandStore((state) => state.ccgEntityIds);
 
   const navigationBase: MainNavigationProps.Item[] = [
     {
@@ -27,6 +28,16 @@ export default function useChasseurNavigationMenu(): MainNavigationProps.Item[] 
       isActive: location.pathname.startsWith('/app/chasseur/fei') || location.pathname === '/app/chasseur',
       linkProps: { to: '/app/chasseur', href: '#' },
     },
+    // fiches déposées dans les CCG dont l'utilisateur est propriétaire
+    ...(ccgEntityIds.length
+      ? [
+          {
+            text: 'Chambres froides',
+            isActive: location.pathname.startsWith('/app/chasseur/chambres-froides'),
+            linkProps: { to: '/app/chasseur/chambres-froides', href: '#' },
+          },
+        ]
+      : []),
     {
       text: 'Paramètres',
       isActive: location.pathname.startsWith('/app/chasseur/profil'),

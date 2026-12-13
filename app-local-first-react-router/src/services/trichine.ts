@@ -90,7 +90,10 @@ export type TrichineEchantillonDetail = TrichineEchantillonAvecCarcasse & {
   /** Pool dont le laboratoire a retiré l'échantillon */
   RetireDuPool: { reference_pool: string } | null;
   TrichinePool:
-    | (TrichinePool & { TrichinePoolFTPs: Array<TrichinePoolFTP & { TrichineFTP: TrichineFTPLight }> })
+    | (TrichinePool &
+        AvecAliases & {
+          TrichinePoolFTPs: Array<TrichinePoolFTP & { TrichineFTP: TrichineFTPLight & AvecAliases }>;
+        })
     | null;
 };
 
@@ -106,7 +109,7 @@ export type TrichinePoolDetail = TrichinePool &
         Carcasse: { numero_bracelet: string };
       }
     >;
-    TrichinePoolFTPs: Array<TrichinePoolFTP & { TrichineFTP: TrichineFTPLight }>;
+    TrichinePoolFTPs: Array<TrichinePoolFTP & { TrichineFTP: TrichineFTPLight & AvecAliases }>;
     PoolParent: { reference_pool: string } | null;
     PoolsFilles: Array<Pick<TrichinePool, 'reference_pool' | 'statut' | 'resultat_analyse'>>;
     Documents: Array<TrichineDocument>;

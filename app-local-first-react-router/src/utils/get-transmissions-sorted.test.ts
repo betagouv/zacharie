@@ -690,7 +690,7 @@ describe('getTransmissionsShared', () => {
 });
 
 describe('computeTransmissions — fiches de CCG', () => {
-  it('une carcasse lue comme propriétaire du CCG a le statut « Dépôt en chambre froide »', () => {
+  it('une carcasse lue seulement comme propriétaire du CCG ne crée pas de transmission', () => {
     const result = computeTransmissions({
       carcasses: { C1: carcasse({ zacharie_carcasse_id: 'C1' }) },
       carcassesIntermediaireById: {},
@@ -699,7 +699,19 @@ describe('computeTransmissions — fiches de CCG', () => {
       entitiesWorkingDirectlyFor: noEntities,
       ccgCarcasseIds: new Set(['C1']),
     });
-    expect(result[TID].labels.simpleStatus).toBe('Dépôt en chambre froide');
+    expect(result[TID]).toBeUndefined();
+  });
+
+  it('la fiche d’une carcasse lue seulement comme propriétaire du CCG n’apparaît pas comme fiche vide « À compléter »', () => {
+    const result = computeTransmissions({
+      carcasses: { C1: carcasse({ zacharie_carcasse_id: 'C1' }) },
+      carcassesIntermediaireById: {},
+      feis: { 'FEI-1': fei() },
+      user: chasseur,
+      entitiesWorkingDirectlyFor: noEntities,
+      ccgCarcasseIds: new Set(['C1']),
+    });
+    expect(Object.keys(result)).toEqual([]);
   });
 });
 

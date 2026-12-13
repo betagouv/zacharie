@@ -34,10 +34,6 @@ const statusColors: Record<TransmissionSimpleStatus, { bg: string; text: string 
     bg: 'bg-[#E8EDFF]',
     text: 'text-[#01008B]',
   },
-  'Dépôt en chambre froide': {
-    bg: 'bg-[#EEEEEE]',
-    text: 'text-[#3A3A3A]',
-  },
 };
 
 const maxDetailedLines = 2;
@@ -321,7 +317,7 @@ export default function CardTransmission({
   );
 }
 
-function CommuneIcon() {
+export function CommuneIcon() {
   return (
     <svg
       width="13"
@@ -338,7 +334,7 @@ function CommuneIcon() {
   );
 }
 
-function CarcassesIcon() {
+export function CarcassesIcon() {
   return (
     <svg
       width="16"

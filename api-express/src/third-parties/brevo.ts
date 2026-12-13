@@ -463,6 +463,11 @@ async function updateBrevoContact(props: User, createdBy: 'ADMIN' | 'USER'): Pro
     try {
       await apiInstance.updateContact(props.brevo_contact_id.toString(), updateContact);
     } catch (error) {
+      // le contact a été supprimé dans Brevo : on oublie son id et on le recrée
+      if (brevoErrorResponse(error).status === 404) {
+        props = await prisma.user.update({ where: { id: props.id }, data: { brevo_contact_id: null } });
+        return createBrevoContact(props, createdBy, { notifyTeam: false });
+      }
       if (!isBrevoDuplicatePhoneError(error)) throw error;
       const { SMS: _sms, WHATSAPP: _whatsapp, ...attributesWithoutUniquePhone } = attributes;
       updateContact.attributes = attributesWithoutUniquePhone;

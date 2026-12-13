@@ -34,6 +34,7 @@ import {
   type TrichinePoolPopulated,
 } from '@app/services/trichine';
 import { useTrichineBasePath } from '@app/utils/trichine-hooks';
+import { monAlias, useMesEntitesAlias } from '@app/services/trichine-alias';
 import {
   etapeFTP,
   poolSansFTP,
@@ -58,6 +59,7 @@ function carcassesDuPool(pool: { TrichineEchantillons: Array<{ zacharie_carcasse
 export default function TrichineFTPDetail() {
   const { reference } = useParams();
   const basePath = useTrichineBasePath();
+  const mesEntites = useMesEntitesAlias();
   const [ftp, setFtp] = useState<TrichineFTPDetailType | null>(null);
   const [historique, setHistorique] = useState<Array<TrichineHistoriqueStatut>>([]);
   const [etgs, setEtgs] = useState<Array<TrichinePartieConcernee>>([]);
@@ -108,6 +110,8 @@ export default function TrichineFTPDetail() {
   const carcasses = new Set(echantillons.map((echantillon) => echantillon.Carcasse.zacharie_carcasse_id));
   const etape = etapeFTP(ftp);
   const isExpediteurSvi = ftp.ExpediteurEntity?.type === EntityTypes.SVI;
+  // La référence interne de mon service passe en titre, celle de Zacharie en sous-titre
+  const maReference = monAlias(ftp.Aliases, mesEntites)?.reference;
 
   const etapes: Array<ChaineEtape> = [
     { label: carcasses.size > 1 ? 'Carcasses' : 'Carcasse', value: `${carcasses.size}` },
@@ -118,17 +122,20 @@ export default function TrichineFTPDetail() {
     },
     {
       label: pools.length > 1 ? 'Pools' : 'Pool',
-      value: pools.length === 1 ? pools[0].reference_pool : `${pools.length} pools`,
+      value:
+        pools.length === 1
+          ? (monAlias(pools[0].Aliases, mesEntites)?.reference ?? pools[0].reference_pool)
+          : `${pools.length} pools`,
       to: pools.length === 1 ? `${basePath}/pools/${pools[0].reference_pool}` : `${basePath}/pools`,
     },
-    { label: 'FTP', value: ftp.numero_fiche, current: true },
+    { label: 'FTP', value: maReference ?? ftp.numero_fiche, current: true },
     { label: 'Laboratoire', value: laboratoire ?? '—' },
   ];
 
   return (
     <TrichineDetailPage
-      surtitre={`Fiche de transmission des prélèvements${ftp.DestinataireEntity.is_lnr ? ' — confirmation LNR' : ''}`}
-      titre={ftp.numero_fiche}
+      surtitre={`Fiche de transmission des prélèvements${ftp.DestinataireEntity.is_lnr ? ' — confirmation LNR' : ''}${maReference ? ` · Réf. Zacharie ${ftp.numero_fiche}` : ''}`}
+      titre={maReference ?? ftp.numero_fiche}
       retour={{ to: `${basePath}/ftp`, label: 'Toutes les transmissions' }}
       badges={
         <>

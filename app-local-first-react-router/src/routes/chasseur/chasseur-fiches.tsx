@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@codegouvfr/react-dsfr/Button';
 import { TransmissionSimpleStatus } from '@app/types/transmission-steps';
 import { CarcasseType, DepotType, UserRoles } from '@prisma/client';
@@ -28,43 +28,13 @@ import type { CarcasseTransmissionWihMetadata } from '@app/types/carcasse';
 import { getSaisonStartYear, getSaisonLabel, isDateInSaison } from '@app/utils/get-saison';
 import { SegmentedControl } from '@codegouvfr/react-dsfr/SegmentedControl';
 import PendingModifRequestsAlertModal from '@app/components/PendingModifRequestsAlertModal';
+import FilterSection from '@app/components/FilterSection';
 import { loadData, useLoaderEffect } from '@app/utils/load-data';
 import Chargement from '@app/components/Chargement';
 import { CompteEnAttenteValidationAlert } from '@app/components/CompteEnAttenteValidation';
 import { ChasseIcon } from '@app/assets/svg/ChasseIcon';
 
-function CollapsibleSection({
-  title,
-  children,
-  defaultOpen = true,
-  badge,
-}: {
-  title: string;
-  children: React.ReactNode;
-  defaultOpen?: boolean;
-  badge?: React.ReactNode;
-}) {
-  const [open, setOpen] = useState(defaultOpen);
-  return (
-    <div className="border-b border-gray-200 py-2">
-      <button
-        type="button"
-        className="flex w-full items-center justify-between py-1 text-left text-sm font-bold text-gray-800"
-        onClick={() => setOpen(!open)}
-      >
-        <span className="flex items-center gap-2">
-          {title}
-          {badge}
-        </span>
-        <span
-          className={`fr-icon--sm transition-transform ${open ? 'fr-icon-arrow-up-s-line' : 'fr-icon-arrow-down-s-line'}`}
-          aria-hidden="true"
-        />
-      </button>
-      {open && <div className="pt-2">{children}</div>}
-    </div>
-  );
-}
+const STATUS_OPTIONS: Array<TransmissionSimpleStatus> = ['À compléter', 'En cours', 'Clôturée'];
 
 type ViewType = 'grid' | 'table';
 type TransmissionIdSelection = Array<string>;
@@ -81,10 +51,6 @@ const statusColors: Record<TransmissionSimpleStatus, { bg: string; text: string 
   Clôturée: {
     bg: 'bg-[#E8EDFF]',
     text: 'text-[#01008B]',
-  },
-  'Dépôt en chambre froide': {
-    bg: 'bg-[#EEEEEE]',
-    text: 'text-[#3A3A3A]',
   },
 };
 
@@ -135,18 +101,10 @@ function OnboardingChasseInfoBanner() {
 // En mode test (Playwright) on baisse la pagination pour pouvoir la tester avec peu de fiches.
 const ITEMS_PER_PAGE = import.meta.env.VITE_TEST_PLAYWRIGHT === 'true' ? 3 : 100;
 
-// chasseur : /app/chasseur ; fédération (fiches de ses CCG) : /app/federation/fiches
-const FicheBasePathContext = createContext('/app/chasseur');
-
-export default function ChasseurFiches({ basePath = '/app/chasseur' }: { basePath?: string }) {
+export default function ChasseurFiches() {
   const navigate = useNavigate();
   const user = useMostFreshUser('chasseur fiches')!;
-  const {
-    transmissionsEnCours,
-    transmissionsACompleter,
-    transmissionsCloturees,
-    transmissionsDeposeesAuCcg,
-  } = useTransmissionsSorted();
+  const { transmissionsEnCours, transmissionsACompleter, transmissionsCloturees } = useTransmissionsSorted();
   const [isLoading, setIsLoading] = useState(true);
 
   const [searchParams] = useSearchParams();
@@ -300,20 +258,8 @@ export default function ChasseurFiches({ basePath = '/app/chasseur' }: { basePat
   const [showMobileFilters, setShowMobileFilters] = useState(false);
 
   const allTransmissions = useMemo(() => {
-    return [
-      ...transmissionsACompleter,
-      ...transmissionsEnCours,
-      ...transmissionsCloturees,
-      ...transmissionsDeposeesAuCcg,
-    ];
-  }, [transmissionsACompleter, transmissionsEnCours, transmissionsCloturees, transmissionsDeposeesAuCcg]);
-
-  // « Dépôt en chambre froide » seulement si l'utilisateur a des fiches de CCG ; sans autre fiche, le filtre est inutile
-  const statusOptions = useMemo((): TransmissionSimpleStatus[] => {
-    if (!transmissionsDeposeesAuCcg.length) return ['À compléter', 'En cours', 'Clôturée'];
-    if (transmissionsDeposeesAuCcg.length === allTransmissions.length) return [];
-    return ['À compléter', 'En cours', 'Clôturée', 'Dépôt en chambre froide'];
-  }, [transmissionsDeposeesAuCcg, allTransmissions]);
+    return [...transmissionsACompleter, ...transmissionsEnCours, ...transmissionsCloturees];
+  }, [transmissionsACompleter, transmissionsEnCours, transmissionsCloturees]);
 
   const premierDetenteurOptions = useMemo(() => {
     const map = new Map<string, string>();
@@ -427,7 +373,7 @@ export default function ChasseurFiches({ basePath = '/app/chasseur' }: { basePat
         }
         if (!isIncluded) continue;
       }
-      if (filterStatuses.length > 0 && statusOptions.length > 0) {
+      if (filterStatuses.length > 0) {
         if (!filterStatuses.includes(transmission.labels.simpleStatus)) continue;
       }
       if (filterPremierDetenteurs.length > 0) {
@@ -464,7 +410,6 @@ export default function ChasseurFiches({ basePath = '/app/chasseur' }: { basePat
     allTransmissions,
     searchQuery,
     filterStatuses,
-    statusOptions,
     filterPremierDetenteurs,
     filterCCGs,
     filterCollecteurs,
@@ -537,50 +482,48 @@ export default function ChasseurFiches({ basePath = '/app/chasseur' }: { basePat
       </div>
 
       {/* Filtre Statut */}
-      {statusOptions.length > 0 && (
-        <CollapsibleSection
-          title="Statut"
-          badge={
-            filterStatuses.length > 0 ? (
-              <span className="rounded-full bg-blue-100 px-1.5 py-0.5 text-xs text-blue-800">
-                {filterStatuses.length}
-              </span>
-            ) : undefined
-          }
-        >
-          <div className="flex flex-col gap-1.5">
-            {statusOptions.map((status) => (
-              <label
-                key={status}
-                className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 hover:bg-gray-50"
+      <FilterSection
+        title="Statut"
+        badge={
+          filterStatuses.length > 0 ? (
+            <span className="rounded-full bg-blue-100 px-1.5 py-0.5 text-xs text-blue-800">
+              {filterStatuses.length}
+            </span>
+          ) : undefined
+        }
+      >
+        <div className="flex flex-col gap-1.5">
+          {STATUS_OPTIONS.map((status) => (
+            <label
+              key={status}
+              className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 hover:bg-gray-50"
+            >
+              <input
+                type="checkbox"
+                checked={filterStatuses.includes(status)}
+                className="checked:accent-action-high-blue-france h-4 w-4"
+                onChange={() => {
+                  trackFeature('fiches-chasseur', 'filtre', 'statut');
+                  if (filterStatuses.includes(status)) {
+                    setFilterStatuses(filterStatuses.filter((s) => s !== status));
+                  } else {
+                    setFilterStatuses([...filterStatuses, status]);
+                  }
+                }}
+              />
+              <span
+                className={`inline-block rounded px-2 py-0.5 text-xs font-semibold uppercase ${statusColors[status].bg} ${statusColors[status].text}`}
               >
-                <input
-                  type="checkbox"
-                  checked={filterStatuses.includes(status)}
-                  className="checked:accent-action-high-blue-france h-4 w-4"
-                  onChange={() => {
-                    trackFeature('fiches-chasseur', 'filtre', 'statut');
-                    if (filterStatuses.includes(status)) {
-                      setFilterStatuses(filterStatuses.filter((s) => s !== status));
-                    } else {
-                      setFilterStatuses([...filterStatuses, status]);
-                    }
-                  }}
-                />
-                <span
-                  className={`inline-block rounded px-2 py-0.5 text-xs font-semibold uppercase ${statusColors[status].bg} ${statusColors[status].text}`}
-                >
-                  {status}
-                </span>
-              </label>
-            ))}
-          </div>
-        </CollapsibleSection>
-      )}
+                {status}
+              </span>
+            </label>
+          ))}
+        </div>
+      </FilterSection>
 
       {/* Filtre Saison */}
       {(saisonOptions.length > 0 || filterSaisons.length > 0) && (
-        <CollapsibleSection
+        <FilterSection
           title="Saison"
           badge={
             filterSaisons.length > 0 ? (
@@ -613,11 +556,11 @@ export default function ChasseurFiches({ basePath = '/app/chasseur' }: { basePat
               </label>
             ))}
           </div>
-        </CollapsibleSection>
+        </FilterSection>
       )}
 
       {/* Filtre Date de mise à mort */}
-      <CollapsibleSection
+      <FilterSection
         title="Date de mise à mort"
         badge={
           filterDateFrom || filterDateTo ? (
@@ -653,11 +596,11 @@ export default function ChasseurFiches({ basePath = '/app/chasseur' }: { basePat
             />
           </label>
         </div>
-      </CollapsibleSection>
+      </FilterSection>
 
       {/* Filtre Premier détenteur */}
       {(premierDetenteurOptions.length > 1 || filterPremierDetenteurs.length > 0) && (
-        <CollapsibleSection
+        <FilterSection
           title="Premier détenteur"
           badge={
             filterPremierDetenteurs.length > 0 ? (
@@ -690,12 +633,12 @@ export default function ChasseurFiches({ basePath = '/app/chasseur' }: { basePat
               </label>
             ))}
           </div>
-        </CollapsibleSection>
+        </FilterSection>
       )}
 
       {/* Filtre CCG */}
       {(ccgOptions.length > 1 || filterCCGs.length > 0) && (
-        <CollapsibleSection
+        <FilterSection
           title="Centre de collecte (CCG)"
           badge={
             filterCCGs.length > 0 ? (
@@ -728,12 +671,12 @@ export default function ChasseurFiches({ basePath = '/app/chasseur' }: { basePat
               </label>
             ))}
           </div>
-        </CollapsibleSection>
+        </FilterSection>
       )}
 
       {/* Filtre Collecteur */}
       {(collecteurOptions.length > 1 || filterCollecteurs.length > 0) && (
-        <CollapsibleSection
+        <FilterSection
           title="Collecteur"
           badge={
             filterCollecteurs.length > 0 ? (
@@ -766,7 +709,7 @@ export default function ChasseurFiches({ basePath = '/app/chasseur' }: { basePat
               </label>
             ))}
           </div>
-        </CollapsibleSection>
+        </FilterSection>
       )}
     </>
   );
@@ -776,7 +719,7 @@ export default function ChasseurFiches({ basePath = '/app/chasseur' }: { basePat
   }
 
   return (
-    <FicheBasePathContext.Provider value={basePath}>
+    <>
       <div className="relative">
         <title>Mes fiches | Zacharie | Ministère de l'Agriculture et de la Souveraineté Alimentaire</title>
 
@@ -949,7 +892,7 @@ export default function ChasseurFiches({ basePath = '/app/chasseur' }: { basePat
                   count={totalPages}
                   defaultPage={page}
                   getPageLinkProps={(pageNumber) => ({
-                    to: `${basePath}?page=${pageNumber}`,
+                    to: `/app/chasseur?page=${pageNumber}`,
                   })}
                 />
               </div>
@@ -965,7 +908,7 @@ export default function ChasseurFiches({ basePath = '/app/chasseur' }: { basePat
           </div>
         </div>
       </div>
-    </FicheBasePathContext.Provider>
+    </>
   );
 }
 
@@ -988,7 +931,6 @@ function FeisWrapper({
   hasActiveFilters: boolean;
   clearAllFilters: () => void;
 }) {
-  const ficheBasePath = useContext(FicheBasePathContext);
   const user = useMostFreshUser('chasseur fiches')!;
   const navigate = useNavigate();
   const nothingToShow = paginatedTransmissions.length === 0;
@@ -1063,7 +1005,7 @@ function FeisWrapper({
             filter={'Toutes les fiches'}
             onPrintSelect={handleCheckboxClick}
             isPrintSelected={selectedTransmissions.includes(getTransmissionIdFromMetadata(transmission))}
-            linkTo={getChasseurFicheLink(transmission, ficheBasePath)}
+            linkTo={`/app/chasseur/fei/${transmission.fei.numero}`}
             detenteurName={transmission.content.premier_detenteur_name_cache ?? null}
             detenteurIcon={<ChasseIcon />}
           />
@@ -1088,7 +1030,6 @@ function FeisTableRow({
   filter?: TransmissionSimpleStatus | 'Toutes les fiches';
   onVisibilityChange?: (feiNumero: string, isVisible: boolean) => void;
 }) {
-  const ficheBasePath = useContext(FicheBasePathContext);
   const simpleStatus = transmission.labels.simpleStatus;
   const carcassesIntermediaireById = useZustandStore((state) => state.carcassesIntermediaireById);
 
@@ -1143,7 +1084,7 @@ function FeisTableRow({
     <tr
       key={transmission.fei.numero!}
       className={`cursor-pointer border-b border-gray-200 hover:bg-gray-50 ${isSelected ? 'bg-blue-50' : ''}`}
-      onClick={() => navigate(getChasseurFicheLink(transmission, ficheBasePath))}
+      onClick={() => navigate(`/app/chasseur/fei/${transmission.fei.numero}`)}
     >
       <td
         className="px-4 py-3"
@@ -1287,12 +1228,4 @@ function FeisTable({
       </table>
     </div>
   );
-}
-
-// fiche lue comme propriétaire du CCG : page en lecture seule, sans le statut des carcasses
-function getChasseurFicheLink(transmission: CarcasseTransmissionWihMetadata, basePath: string) {
-  if (transmission.labels.simpleStatus === 'Dépôt en chambre froide') {
-    return `${basePath}/ccg/${transmission.fei.numero}`;
-  }
-  return `${basePath}/fei/${transmission.fei.numero}`;
 }

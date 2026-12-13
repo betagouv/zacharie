@@ -1,4 +1,5 @@
 import CcgFiche from '@app/routes/ccg/ccg-fiche';
+import CcgFichesList from '@app/routes/ccg/ccg-fiches-list';
 import { Route, Outlet } from 'react-router';
 import Contact from '@app/routes/contact';
 import MesChasses from './tableau-de-bord/chasseur-tableau-de-bord';
@@ -110,8 +111,12 @@ export default function RouterChasseur() {
         element={<ChasseurFiches />}
       />
       <Route
-        path="ccg/:fei_numero"
-        element={<CcgFiche basePath="/app/chasseur" />}
+        path="chambres-froides"
+        element={<CcgFichesList basePath="/app/chasseur/chambres-froides" />}
+      />
+      <Route
+        path="chambres-froides/:fei_numero"
+        element={<CcgFiche basePath="/app/chasseur/chambres-froides" />}
       />
       <Route
         path="fei/:fei_numero"

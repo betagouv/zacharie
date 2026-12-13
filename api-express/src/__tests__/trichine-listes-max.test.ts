@@ -17,6 +17,7 @@ const ids = (count: number) => Array.from({ length: count }, (_, index) => `id-$
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(prisma.entityAndUserRelations.count).mockResolvedValue(1);
 });
 
 describe('listes d’ids trichine bornées à 200', () => {

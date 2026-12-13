@@ -9,7 +9,11 @@ import TableFilterable from '@app/components/TableFilterable';
 import CollapsibleSection from '@app/components/CollapsibleSection';
 import CarcassesEspeceSummary from '@app/components/CarcassesEspeceSummary';
 import { useSaveScroll } from '@app/services/useSaveScroll';
-import { CarcasseStatusLabel, getCarcasseStatusLabel } from '@app/utils/get-carcasse-status';
+import {
+  CarcasseStatusFilterLabel,
+  getCarcasseStatusFilterLabel,
+  getCarcasseStatusLabel,
+} from '@app/utils/get-carcasse-status';
 import Filters from '@app/components/Filters';
 import {
   CarcasseFilter,
@@ -48,10 +52,6 @@ const feiStatusColors: Record<TransmissionSimpleStatus, { bg: string; text: stri
   'À compléter': { bg: 'bg-[#FEE7FC]', text: 'text-[#6E445A]' },
   'En cours': { bg: 'bg-[#FFECBD]', text: 'text-[#73603F]' },
   Clôturée: { bg: 'bg-[#E8EDFF]', text: 'text-[#01008B]' },
-  'Dépôt en chambre froide': {
-    bg: 'bg-[#EEEEEE]',
-    text: 'text-[#3A3A3A]',
-  },
 };
 
 const DEFAULT_VISIBLE_COLUMN_KEYS = [
@@ -120,9 +120,9 @@ export default function CollecteurCarcasses() {
     Record<NonNullable<Carcasse['espece']>, boolean | undefined>
   >('collecteur-carcasses-quick-filter-especes-obj', {});
   const [quickFilterStatuses, setQuickFilterStatuses] = useLocalStorage<
-    Record<CarcasseStatusLabel, boolean | undefined>
+    Record<CarcasseStatusFilterLabel, boolean | undefined>
     // @ts-expect-error Type '{}' is missing the following properties
-  >('collecteur-carcasses-quick-filter-statuses-object', {});
+  >('collecteur-carcasses-quick-filter-statuses-object-v2', {});
   const quickFilterStatusesArray = Object.keys(quickFilterStatuses);
 
   const [quickFilterPremierDetenteurs, setQuickFilterPremierDetenteurs] = useLocalStorage<
@@ -172,7 +172,7 @@ export default function CollecteurCarcasses() {
       > = {};
       const _especeOptions: Record<NonNullable<Carcasse['espece']>, true> = {};
       // @ts-expect-error Type '{}' is missing the following properties
-      const _statusOptions: Record<CarcasseStatusLabel, boolean> = {};
+      const _statusOptions: Record<CarcasseStatusFilterLabel, boolean> = {};
       const _premierDetenteurOptions: Record<
         NonNullable<Carcasse['premier_detenteur_name_cache']>,
         true
@@ -196,7 +196,7 @@ export default function CollecteurCarcasses() {
         for (const motif of carcasse.svi_ipm2_lesions_ou_motifs) {
           if (motif && !_motifs[motif]) _motifs[motif] = true;
         }
-        _statusOptions[getCarcasseStatusLabel(carcasse)] = true;
+        _statusOptions[getCarcasseStatusFilterLabel(carcasse)] = true;
       }
       const sortedMotifs = Object.keys(_motifs).sort();
       const sortedCcgNames = Object.keys(_ccgNames).sort();
@@ -235,7 +235,7 @@ export default function CollecteurCarcasses() {
         continue;
       }
       if (withQuickFilterEspece && carcasse.espece && !quickFilterEspeces[carcasse.espece]) continue;
-      if (withQuickFilterStatuses && !quickFilterStatuses[getCarcasseStatusLabel(carcasse)]) continue;
+      if (withQuickFilterStatuses && !quickFilterStatuses[getCarcasseStatusFilterLabel(carcasse)]) continue;
       _filteredData.push(carcasse);
     }
     return _filteredData.sort((a, b) => {
@@ -673,7 +673,7 @@ export default function CollecteurCarcasses() {
       >
         <div className="flex max-h-60 flex-col gap-1 overflow-y-auto">
           {/* @ts-expect-error Type '{}' is missing the following properties */}
-          {Object.keys(statusOptions).map((status: CarcasseStatusLabel) => {
+          {Object.keys(statusOptions).map((status: CarcasseStatusFilterLabel) => {
             return (
               <label
                 key={status}

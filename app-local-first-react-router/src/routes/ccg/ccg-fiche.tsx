@@ -40,10 +40,17 @@ export default function CcgFiche({ basePath }: { basePath: string }) {
 
   return (
     <>
-      <title>{`${fei.numero} | Mes fiches | Zacharie | Ministère de l'Agriculture et de la Souveraineté Alimentaire`}</title>
+      <title>{`${fei.numero} | Chambres froides | Zacharie | Ministère de l'Agriculture et de la Souveraineté Alimentaire`}</title>
       <div className="fr-container fr-container--fluid fr-my-md-14v">
         <div className="m-4 md:m-0">
           <h1 className="fr-h3 fr-mb-2w">Fiche {fei.numero}</h1>
+          <p className="fr-mb-2w">
+            <span
+              className={`rounded px-2 py-0.5 text-sm font-bold ${fiche.status === 'En cours' ? 'bg-[#FFECBD] text-[#73603F]' : 'bg-[#E8EDFF] text-[#01008B]'}`}
+            >
+              {fiche.status}
+            </span>
+          </p>
           <Section title="Données de chasse">
             <dl className="flex flex-col gap-2">
               <div>
@@ -68,7 +75,7 @@ export default function CcgFiche({ basePath }: { basePath: string }) {
             title={`${carcasses.length > 1 ? 'Carcasses déposées' : 'Carcasse déposée'} dans mes chambres froides (${carcasses.length})`}
           >
             <ul className="flex flex-col gap-4 p-0">
-              {carcasses.map(({ carcasse, ccgId, deposeAt, deposant, sortie }) => {
+              {carcasses.map(({ carcasse, ccgId, deposeAt, deposant, sortie, collectee }) => {
                 const anomalies = [
                   ...carcasse.examinateur_anomalies_carcasse,
                   ...carcasse.examinateur_anomalies_abats,
@@ -78,11 +85,18 @@ export default function CcgFiche({ basePath }: { basePath: string }) {
                     key={carcasse.zacharie_carcasse_id}
                     className="flex list-none flex-col gap-1 bg-white p-4"
                   >
-                    <span className="font-bold">
-                      {carcasse.espece} – {carcasse.numero_bracelet}
-                      {carcasse.nombre_d_animaux && carcasse.nombre_d_animaux > 1
-                        ? ` (${carcasse.nombre_d_animaux} animaux)`
-                        : ''}
+                    <span className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold">
+                        {carcasse.espece} – {carcasse.numero_bracelet}
+                        {carcasse.nombre_d_animaux && carcasse.nombre_d_animaux > 1
+                          ? ` (${carcasse.nombre_d_animaux} animaux)`
+                          : ''}
+                      </span>
+                      <span
+                        className={`rounded px-2 py-0.5 text-sm font-bold ${collectee ? 'bg-[#E8EDFF] text-[#01008B]' : 'bg-[#FFECBD] text-[#73603F]'}`}
+                      >
+                        {collectee ? 'Collectée' : 'En cours'}
+                      </span>
                     </span>
                     {anomalies.length > 0 && <span>Examen initial : {anomalies.join(', ')}</span>}
                     <span>Chambre froide : {entities[ccgId]?.nom_d_usage ?? ''}</span>
@@ -100,7 +114,7 @@ export default function CcgFiche({ basePath }: { basePath: string }) {
                         <span>Sortie par : {intermediaireName(sortie)}</span>
                       </>
                     ) : (
-                      <span>Sortie : pas encore sortie de la chambre froide</span>
+                      !collectee && <span>Sortie : pas encore sortie de la chambre froide</span>
                     )}
                   </li>
                 );
@@ -112,7 +126,7 @@ export default function CcgFiche({ basePath }: { basePath: string }) {
               priority="secondary"
               linkProps={{ to: basePath }}
             >
-              Retour aux fiches
+              Retour aux chambres froides
             </Button>
           </div>
         </div>
