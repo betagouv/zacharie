@@ -34,12 +34,11 @@ test('74 - SVI inspection : carcasse acceptée (IPM1 ACCEPTE)', async ({ page })
   await ipm1Decision.scrollIntoViewIfNeeded();
   await ipm1Decision.getByLabel(/Acceptée/).check({ force: true });
 
-  // Enregistrer : la confirmation reflète l'état réel (enregistrée localement puis envoyée au serveur)
+  // Enregistrer : la confirmation reflète l'état réel (bien enregistrée une fois envoyée)
   const saveBtn = page.getByRole('button', { name: 'Enregistrer' }).first();
   await saveBtn.scrollIntoViewIfNeeded();
   await saveBtn.click();
-  await expect(page.getByText('IPM1 enregistrée', { exact: true })).toBeVisible({ timeout: 15000 });
-  await expect(page.getByText('Elle a été envoyée au serveur.')).toBeVisible();
+  await expect(page.getByText('IPM1 bien enregistrée', { exact: true })).toBeVisible({ timeout: 15000 });
 
   // Navigate back to fiche.
   await page.getByText('Fiches').first().click();
