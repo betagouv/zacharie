@@ -167,10 +167,10 @@ export async function remplirDateMaintenant(page: Page) {
 }
 
 // Étapes possibles de la modale, dans l'ordre.
-const ETAPES = ['Destinataire', 'Carcasses', 'Stockage', 'Transport'] as const;
+const ETAPES = ['Destinataire', 'Chasseurs', 'Carcasses', 'Stockage', 'Transport'] as const;
 export type EtapeVenteDon = (typeof ETAPES)[number];
 
-// Avance jusqu'à l'étape voulue. Les étapes « Carcasses » et « Transport » n'existent pas
+// Avance jusqu'à l'étape voulue. Les étapes « Chasseurs », « Carcasses » et « Transport » n'existent pas
 // toujours : on se cale sur le titre du Stepper plutôt que sur un nombre de clics.
 export async function allerAEtape(page: Page, etape: EtapeVenteDon) {
   for (let i = 0; i < ETAPES.length; i++) {

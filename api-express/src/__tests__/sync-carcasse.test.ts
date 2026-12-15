@@ -565,6 +565,47 @@ describe('syncCarcasse — champs réservés à un rôle', () => {
     expect(data.premier_detenteur_offline).toBe(true);
   });
 
+  test('le premier détenteur enregistre un partage entre chasseurs, emails tirés de la liste nettoyée', async () => {
+    vi.mocked(prisma.carcasse.update).mockResolvedValueOnce(carcasseDuChasseur);
+    const partageAt = new Date();
+    await syncCarcasse(
+      'FEI-1',
+      'ZC-1',
+      {
+        fei_numero: 'FEI-1',
+        partage_entre_chasseurs_at: partageAt,
+        partage_entre_chasseurs_destinataires: [
+          { prenom: 'Paul', nom_de_famille: 'Martin', email: ' Ami@Example.fr' },
+          { prenom: 'Paul', nom_de_famille: 'Martin', email: 'ami@example.fr' },
+          { prenom: 'Sans', nom_de_famille: 'Email', email: 'pas-un-email' },
+        ],
+        // ignoré : les emails viennent de la liste des chasseurs
+        partage_entre_chasseurs_emails: ['intrus@example.fr'],
+      } as any,
+      etgUser,
+      fakeSyncScope({ isFeiOwner: () => false, isPremierDetenteur: () => true }),
+      { existingFei: baseFei, existingCarcasse: carcasseDuChasseur }
+    );
+    const data = vi.mocked(prisma.carcasse.update).mock.calls[0][0].data;
+    expect(data.partage_entre_chasseurs_at).toBe(partageAt);
+    expect(data.partage_entre_chasseurs_destinataires).toEqual([
+      { prenom: 'Paul', nom_de_famille: 'Martin', email: 'ami@example.fr' },
+    ]);
+    expect(data.partage_entre_chasseurs_emails).toEqual(['ami@example.fr']);
+  });
+
+  test('un détenteur aval ne peut pas écrire de partage entre chasseurs', async () => {
+    const data = await syncAsEtg({
+      partage_entre_chasseurs_at: new Date(),
+      partage_entre_chasseurs_destinataires: [
+        { prenom: 'Paul', nom_de_famille: 'Martin', email: 'ami@example.fr' },
+      ],
+    });
+    expect(data).not.toHaveProperty('partage_entre_chasseurs_at');
+    expect(data).not.toHaveProperty('partage_entre_chasseurs_destinataires');
+    expect(data).not.toHaveProperty('partage_entre_chasseurs_emails');
+  });
+
   test("l'examen et l'identité de la carcasse sont ignorés pour un détenteur aval", async () => {
     const data = await syncAsEtg({
       numero_bracelet: 'BR-AUTRE',

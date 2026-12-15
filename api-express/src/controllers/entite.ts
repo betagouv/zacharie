@@ -54,6 +54,7 @@ import {
   hasReachedMaxAssociationsDeChasse,
   MAX_ASSOCIATIONS_DE_CHASSE_ERROR,
 } from '~/utils/associations-de-chasse-limit';
+import { getEntityMembersVisibleToUserWhere } from '~/utils/entity-members-where';
 
 // les types circuit court dont le nom est aussi un rôle utilisateur
 const CIRCUIT_COURT_ENTITY_TYPES = [
@@ -131,7 +132,7 @@ router.get(
             where: {
               relation: EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY,
               deleted_at: null,
-              OR: [{ owner_id: user.id }, { UserRelatedWithEntity: { isZacharieAdmin: false } }],
+              ...getEntityMembersVisibleToUserWhere(user.id),
             },
           },
         },

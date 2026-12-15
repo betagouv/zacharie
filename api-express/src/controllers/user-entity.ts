@@ -25,6 +25,7 @@ import {
   hasReachedMaxAssociationsDeChasse,
   MAX_ASSOCIATIONS_DE_CHASSE_ERROR,
 } from '~/utils/associations-de-chasse-limit';
+import { getEntityMembersWhere } from '~/utils/entity-members-where';
 
 export const userEntitySchema = z.object({
   owner_id: z.string(),
@@ -124,8 +125,7 @@ async function getLastAdminSituation(relation: {
       relation: EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY,
       deleted_at: null,
       id: { not: relation.id },
-      // les admins Zacharie rattachés à une entité (support, tests) n'en sont pas membres
-      UserRelatedWithEntity: { isZacharieAdmin: false },
+      ...getEntityMembersWhere(),
     },
     select: { status: true },
   });

@@ -3,6 +3,7 @@ import type useZustandStore from '@app/zustand/store';
 import type { useCarcassesIntermediairesForCarcasse } from '@app/utils/get-carcasses-intermediaires';
 import { isRoleCircuitCourt } from '@app/utils/circuit-court';
 import { USAGE_DOMESTIQUE_LABEL } from '@app/utils/usage-domestique';
+import { PARTAGE_ENTRE_CHASSEURS_LABEL } from '@app/utils/partage-entre-chasseurs';
 
 export type CardViewRole = 'chasseur' | 'etg-coll' | 'svi';
 export type CardUiState =
@@ -10,6 +11,7 @@ export type CardUiState =
   | 'transmise'
   | 'transmise-circuit-court'
   | 'usage-domestique'
+  | 'partage-entre-chasseurs'
   | 'manquante-etg'
   | 'refusee-etg'
   | 'acceptee-etg'
@@ -72,6 +74,8 @@ export function deriveCarcasseUiState(
       // Gardée par le premier détenteur pour son usage domestique privé : elle ne part chez personne
       // et n'ira pas plus loin. À vérifier avant « création », qui a la même signature de possession.
       if (carcasse.consommateur_final_usage_domestique) return 'usage-domestique';
+      // Partagée par le premier détenteur entre chasseurs : elle n'ira pas plus loin non plus.
+      if (carcasse.partage_entre_chasseurs_at) return 'partage-entre-chasseurs';
       // On lit l'état de possession de la carcasse elle-même (source de vérité),
       // pas le snapshot FEI qui peut être périmé après un « Retour à l'envoyeur ».
       // Tant que l'examen initial n'est pas validé, la carcasse reste en création, même si le
@@ -128,6 +132,16 @@ export function getCarcasseCardDisplay(params: CardDisplayParams): CardDisplay {
       iconId: 'fr-icon-home-4-line',
       accentColor: 'blue',
       statusLabel: USAGE_DOMESTIQUE_LABEL,
+      showStatusLine: true,
+    };
+  }
+
+  if (uiState === 'partage-entre-chasseurs') {
+    return {
+      uiState,
+      iconId: 'fr-icon-team-line',
+      accentColor: 'blue',
+      statusLabel: PARTAGE_ENTRE_CHASSEURS_LABEL,
       showStatusLine: true,
     };
   }

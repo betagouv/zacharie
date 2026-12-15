@@ -115,6 +115,9 @@ export default function RequestNewCarcasseButton({
       heure_mise_a_mort_premiere_carcasse_fei: null,
       heure_evisceration_derniere_carcasse_fei: null,
       consommateur_final_usage_domestique: null,
+      partage_entre_chasseurs_at: null,
+      partage_entre_chasseurs_emails: [],
+      partage_entre_chasseurs_destinataires: [],
       date_mise_a_mort: fei.date_mise_a_mort,
       // EXAMINATEUR fields intentionally left null — filled on approval
       examinateur_carcasse_sans_anomalie: null,
