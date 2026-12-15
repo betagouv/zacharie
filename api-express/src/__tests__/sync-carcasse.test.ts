@@ -865,6 +865,22 @@ describe('syncCarcasse — champs réservés à un rôle', () => {
     expect(data).not.toHaveProperty('svi_entity_id');
   });
 
+  test("un utilisateur qui n'a pas le rôle ETG n'assigne pas au SVI une carcasse détenue par un ETG", async () => {
+    const collecteur = { id: 'user-collecteur', roles: [UserRoles.COLLECTEUR_PRO] } as unknown as User;
+    vi.mocked(prisma.carcasse.update).mockResolvedValueOnce(carcasseDuChasseur);
+    await syncCarcasse(
+      'FEI-1',
+      'ZC-1',
+      { fei_numero: 'FEI-1', svi_assigned_at: new Date(), svi_entity_id: 'entity-svi' } as any,
+      collecteur,
+      etgScope,
+      { existingFei: baseFei, existingCarcasse: carcasseDuChasseur }
+    );
+    const data = vi.mocked(prisma.carcasse.update).mock.calls[0][0].data;
+    expect(data).not.toHaveProperty('svi_assigned_at');
+    expect(data).not.toHaveProperty('svi_entity_id');
+  });
+
   test("un ETG prochain détenteur n'assigne pas au SVI une carcasse encore détenue par un autre ETG", async () => {
     const data = await syncAsEtg(
       { svi_assigned_at: new Date(), svi_entity_id: 'entity-svi' },
