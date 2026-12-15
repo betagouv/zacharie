@@ -852,6 +852,56 @@ describe('syncCarcasse — champs réservés à un rôle', () => {
     expect(data).not.toHaveProperty('svi_entity_id');
   });
 
+  test("un ETG qui détient la carcasse comme transporteur pour un collecteur n'assigne pas au SVI", async () => {
+    const data = await syncAsEtg(
+      { svi_assigned_at: new Date(), svi_entity_id: 'entity-svi' },
+      {
+        ...carcasseDuChasseur,
+        current_owner_role: FeiOwnerRole.COLLECTEUR_PRO,
+        current_owner_entity_id: 'entity-collecteur',
+      }
+    );
+    expect(data).not.toHaveProperty('svi_assigned_at');
+    expect(data).not.toHaveProperty('svi_entity_id');
+  });
+
+  test("un ETG prochain détenteur n'assigne pas au SVI une carcasse encore détenue par un autre ETG", async () => {
+    const data = await syncAsEtg(
+      { svi_assigned_at: new Date(), svi_entity_id: 'entity-svi' },
+      {
+        ...carcasseDuChasseur,
+        current_owner_role: FeiOwnerRole.ETG,
+        current_owner_entity_id: 'entity-autre-etg',
+        next_owner_role: FeiOwnerRole.ETG,
+        next_owner_entity_id: 'entity-etg',
+      }
+    );
+    expect(data).not.toHaveProperty('svi_assigned_at');
+    expect(data).not.toHaveProperty('svi_entity_id');
+  });
+
+  test("le SVI complète la date d'assignation d'une carcasse qui lui est assignée sans date", async () => {
+    const existing = {
+      ...carcasseDuChasseur,
+      next_owner_role: FeiOwnerRole.SVI,
+      next_owner_entity_id: 'entity-svi',
+      svi_entity_id: 'entity-svi',
+      svi_assigned_at: null,
+    };
+    const assigneeLe = new Date();
+    vi.mocked(prisma.carcasse.update).mockResolvedValueOnce(existing);
+    await syncCarcasse(
+      'FEI-1',
+      'ZC-1',
+      { fei_numero: 'FEI-1', svi_assigned_at: assigneeLe, svi_entity_id: 'entity-svi' } as any,
+      sviUser,
+      fakeSyncScope({ entityIds: ['entity-svi'], isFeiOwner: () => false, isPremierDetenteur: () => false }),
+      { existingFei: baseFei, existingCarcasse: existing }
+    );
+    const data = vi.mocked(prisma.carcasse.update).mock.calls[0][0].data;
+    expect(data.svi_assigned_at).toBe(assigneeLe);
+  });
+
   test("un collecteur qui ajoute une carcasse manquante recopie l'assignation d'une carcasse sœur", async () => {
     const collecteur = { id: 'user-collecteur', roles: [UserRoles.COLLECTEUR_PRO] } as unknown as User;
     const assigneeLe = new Date(Date.now() - 5 * 24 * 3600 * 1000);
