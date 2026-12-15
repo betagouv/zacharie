@@ -858,7 +858,10 @@ function CollecteurProFeiContent({
                         autoComplete: 'off',
                         value: formattedPriseEnChargeAt,
                         onChange: (e) => {
-                          setPriseEnChargeAt(dayjs(e.target.value).toDate());
+                          // un champ vidé ou incomplet garde la date précédente
+                          const date = dayjs(e.target.value);
+                          if (!date.isValid()) return;
+                          setPriseEnChargeAt(date.toDate());
                         },
                       }}
                     />

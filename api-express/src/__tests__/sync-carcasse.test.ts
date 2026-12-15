@@ -902,6 +902,25 @@ describe('syncCarcasse — champs réservés à un rôle', () => {
     expect(data.svi_assigned_at).toBe(assigneeLe);
   });
 
+  test("le SVI n'assigne pas la carcasse à une entité qui n'est pas un SVI", async () => {
+    const existing = {
+      ...carcasseDuChasseur,
+      svi_entity_id: 'entity-svi',
+      svi_assigned_at: new Date(),
+    };
+    vi.mocked(prisma.carcasse.update).mockResolvedValueOnce(existing);
+    await syncCarcasse(
+      'FEI-1',
+      'ZC-1',
+      { fei_numero: 'FEI-1', svi_entity_id: 'entity-collecteur' } as any,
+      sviUser,
+      fakeSyncScope({ entityIds: ['entity-svi'], isFeiOwner: () => false, isPremierDetenteur: () => false }),
+      { existingFei: baseFei, existingCarcasse: existing }
+    );
+    const data = vi.mocked(prisma.carcasse.update).mock.calls[0][0].data;
+    expect(data).not.toHaveProperty('svi_entity_id');
+  });
+
   test("un collecteur qui ajoute une carcasse manquante recopie l'assignation d'une carcasse sœur", async () => {
     const collecteur = { id: 'user-collecteur', roles: [UserRoles.COLLECTEUR_PRO] } as unknown as User;
     const assigneeLe = new Date(Date.now() - 5 * 24 * 3600 * 1000);
