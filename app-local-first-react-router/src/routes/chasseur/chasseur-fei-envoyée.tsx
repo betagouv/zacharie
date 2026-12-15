@@ -45,13 +45,15 @@ export default function ChasseurFeiEnvoyée() {
     return Object.values(grouped);
   }, [transmissions, entities, fei?.premier_detenteur_entity_id]);
 
-  // Carcasses gardées par le premier détenteur (usage domestique, repas de chasse de son association) :
+  // Carcasses gardées par le premier détenteur (usage domestique, partage entre chasseurs, repas de
+  // chasse de son association) :
   // rien n'est transmis, la fiche est clôturée pour elles.
   const carcassesGardees = useMemo(
     () =>
       carcasses.filter(
         (c) =>
           !!c.consommateur_final_usage_domestique ||
+          !!c.partage_entre_chasseurs_at ||
           (!!fei?.premier_detenteur_entity_id && c.next_owner_entity_id === fei.premier_detenteur_entity_id)
       ),
     [carcasses, fei?.premier_detenteur_entity_id]

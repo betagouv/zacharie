@@ -1,5 +1,12 @@
 import { Prisma } from '@prisma/client';
 
+// Un chasseur avec qui le premier détenteur partage le gibier (Carcasse.partage_entre_chasseurs_destinataires).
+export type PartageChasseur = {
+  prenom: string;
+  nom_de_famille: string;
+  email: string;
+};
+
 export const carcasseForApiSelect: Prisma.CarcasseSelect = {
   // zacharie_carcasse_id: false,
   numero_bracelet: true,

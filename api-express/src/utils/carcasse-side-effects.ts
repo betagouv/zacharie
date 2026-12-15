@@ -37,6 +37,7 @@ import { capture } from '~/third-parties/sentry';
 import { getFichePdf } from '~/templates/get-fiche-pdf';
 import { nextVersion } from '~/utils/sync-version';
 import { BrevoTemplateId } from '~/third-parties/brevo-templates';
+import { VITE_APP_URL } from '~/config';
 
 async function notifyExaminateurAndPremierDetenteur({
   fei_numero,
@@ -606,6 +607,93 @@ export async function notifyCircuitCourt(
   return true;
 }
 
+// Partage entre chasseurs : le premier détenteur clôture la fiche en partageant ses carcasses avec des
+// chasseurs. Un chasseur inscrit sur Zacharie reçoit une notification (la fiche apparaît chez lui,
+// clôturée) ; les autres adresses reçoivent le résumé de la fiche en PDF, comme un commerce de détail.
+export async function notifyPartageEntreChasseurs(
+  existingCarcasse: Carcasse,
+  updatedCarcasse: Carcasse,
+  user: User
+) {
+  if (existingCarcasse.partage_entre_chasseurs_at || !updatedCarcasse.partage_entre_chasseurs_at) return;
+  const emails = updatedCarcasse.partage_entre_chasseurs_emails.filter(
+    (email) => email !== user.email?.toLowerCase()
+  );
+  if (!emails.length) return;
+
+  const numero = updatedCarcasse.fei_numero;
+  const sender = `${user.prenom} ${user.nom_de_famille}`;
+  // une seule notification par chasseur et par fiche, même si le partage arrive en plusieurs lots
+  const action = `PARTAGE_ENTRE_CHASSEURS_${numero}`;
+
+  const users = await prisma.user.findMany({
+    where: { email: { in: emails, mode: 'insensitive' }, deleted_at: null },
+  });
+  const chasseurs = users.filter((recipient) => recipient.roles.includes(UserRoles.CHASSEUR));
+  const chasseursEmails = new Set(chasseurs.map((chasseur) => chasseur.email!.toLowerCase()));
+
+  for (const chasseur of chasseurs) {
+    const url = getFeiUrlForRole(UserRoles.CHASSEUR, numero, null);
+    await sendNotificationToUser({
+      user: chasseur,
+      title: `${sender} a partagé avec vous la fiche ${numero}`,
+      email: [
+        `Bonjour,`,
+        `${sender} a partagé avec vous du gibier de la fiche d'examen initial n° ${numero}.`,
+        `Pour consulter la fiche, rendez-vous sur Zacharie : ${url}`,
+        `Ce message a été généré automatiquement par l'application Zacharie. Si vous avez des questions sur cette fiche, n'hésitez pas à contacter la personne qui vous l'a envoyée.`,
+      ].join('\n\n'),
+      push: {
+        title: 'Gibier partagé',
+        body: `${sender} a partagé avec vous la fiche ${numero}.`,
+        url: `/app/chasseur/fei/${numero}`,
+      },
+      notificationLogAction: action,
+    });
+  }
+
+  const autresEmails = emails.filter((email) => !chasseursEmails.has(email));
+  if (!autresEmails.length) return;
+  const dejaEnvoyes = await prisma.notificationLog.findMany({
+    where: { action, email: { in: autresEmails }, type: UserNotifications.EMAIL },
+    select: { email: true },
+  });
+  const dejaEnvoyesEmails = new Set(dejaEnvoyes.map((log) => log.email));
+  const aEnvoyer = autresEmails.filter((email) => !dejaEnvoyesEmails.has(email));
+  if (!aEnvoyer.length) return;
+
+  // Le PDF récapitule les carcasses partagées de la fiche : un seul rendu pour tous les destinataires.
+  const carcasses = await prisma.carcasse.findMany({
+    where: { fei_numero: numero, partage_entre_chasseurs_at: { not: null }, deleted_at: null },
+  });
+  const fichePdf = await getFichePdf(updatedCarcasse, carcasses);
+  const subject = `${sender} a partagé avec vous la fiche d'examen initial du gibier sauvage n° ${numero}`;
+  for (const email of aEnvoyer) {
+    const text = [
+      `Bonjour,`,
+      `${sender} a partagé avec vous du gibier de la fiche d'examen initial n° ${numero}. Vous trouverez un résumé en pièce jointe, à conserver.`,
+      `Inscrivez-vous sur Zacharie avec votre email ${email} pour retrouver cette fiche : ${VITE_APP_URL}/app/connexion/creation-de-compte`,
+      `Ce message a été généré automatiquement par l'application Zacharie. Si vous avez des questions sur cette fiche, n'hésitez pas à contacter la personne qui vous l'a envoyée.`,
+    ].join('\n\n');
+    const sent = await sendEmail({
+      emails: [email],
+      subject,
+      text,
+      attachments: [{ content: fichePdf, name: `${numero}.pdf` }],
+    });
+    // Envoi raté : pas de log, sinon la dédup bloquerait le renvoi à la carcasse suivante.
+    if (!sent) continue;
+    await prisma.notificationLog.create({
+      data: {
+        type: UserNotifications.EMAIL,
+        email,
+        action,
+        payload: JSON.stringify({ title: subject, body: text }),
+      },
+    });
+  }
+}
+
 export async function notifyNextOwnerUser(existingCarcasse: Carcasse, updatedCarcasse: Carcasse, user: User) {
   const nextOwnerId = updatedCarcasse.next_owner_user_id;
   if (!nextOwnerId || nextOwnerId === existingCarcasse.next_owner_user_id) {
@@ -785,6 +873,7 @@ export async function runCarcasseUpdateSideEffects(
   await run('notifyRenvoiExpediteur', notifyRenvoiExpediteur);
   await run('closeFeiAndNotifyChasseurOnSviCarcasseClose', closeFeiAndNotifyChasseurOnSviCarcasseClose);
   await run('checkCertificat', checkCertificat);
+  await run('notifyPartageEntreChasseurs', (e, u) => notifyPartageEntreChasseurs(e, u, user));
 
   // en cas d'échec (undefined), on ne sait pas si la transmission était pour le SVI ou le circuit court :
   // on s'arrête pour ne pas envoyer une notification de prochain détenteur à tort.

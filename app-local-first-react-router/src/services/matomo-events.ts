@@ -62,10 +62,10 @@ export const MATOMO_EVENTS = {
     'agrandir-photo': [],
   },
   'vente-don': {
-    enregistrer: ['usage-domestique', 'destinataire'],
+    enregistrer: ['usage-domestique', 'partage-chasseurs', 'destinataire'],
     supprimer: [],
     // name = étape de la modale où l'utilisateur est bloqué
-    bloquer: ['destinataire', 'carcasses', 'stockage', 'transport'],
+    bloquer: ['destinataire', 'chasseurs', 'carcasses', 'stockage', 'transport'],
   },
   ccg: {
     // numero-existant = CCG déjà enregistrée, retrouvée par son numéro ; nouvelle = pré-enregistrement complet

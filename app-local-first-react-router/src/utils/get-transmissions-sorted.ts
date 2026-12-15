@@ -291,7 +291,7 @@ export function computeTransmissions({
     }
     const partialRefusal = getCarcassePartialRefusal(carcasse, dernierAccepteParCarcasse);
     if (partialRefusal) transmissions[transmissionId].partialRefusals.push(partialRefusal);
-    // rejected, svi accepted, gardée par le chasseur pour son usage domestique privé
+    // rejected, svi accepted, gardée par le chasseur pour son usage domestique privé ou partagée entre chasseurs
     const carcasseDone = isCarcasseDone(carcasse);
     if (!carcasseDone) transmissions[transmissionId].allCarcassesDone = false;
     // une fois la transmission marquée non-clôturée, inutile de réévaluer son statut

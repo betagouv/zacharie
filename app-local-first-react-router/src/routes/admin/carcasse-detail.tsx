@@ -9,6 +9,7 @@ import AdminDeletedBanner from '@app/components/AdminDeletedBanner';
 import { adminSoftDeleteCarcasse } from '@app/utils/admin-soft-delete-carcasse';
 import type { AdminCarcasseDetailResponse } from '@api/src/types/responses';
 import type { Carcasse, CarcasseIntermediaire, Fei } from '@prisma/client';
+import { getPartageChasseurDisplay, getPartageChasseurs } from '@app/utils/partage-entre-chasseurs';
 import dayjs from 'dayjs';
 
 type DepotEntityInfo = {
@@ -454,6 +455,14 @@ function AdminCarcasseDetailContent() {
                   {carcasse.consommateur_final_usage_domestique && (
                     <Field label="Consommateur final usage domestique">
                       {formatDate(carcasse.consommateur_final_usage_domestique)}
+                    </Field>
+                  )}
+                  {carcasse.partage_entre_chasseurs_at && (
+                    <Field label="Partage entre chasseurs">
+                      {formatDate(carcasse.partage_entre_chasseurs_at)} —{' '}
+                      {getPartageChasseurs(carcasse)
+                        .map((chasseur) => `${getPartageChasseurDisplay(chasseur)} (${chasseur.email})`)
+                        .join(', ')}
                     </Field>
                   )}
                 </FieldGrid>

@@ -124,7 +124,7 @@ export type CircuitValorisation = 'agree' | 'nonAgree' | 'domestique';
 
 /**
  * Circuit de valorisation d'une carcasse pour le tableau de bord des fédérations :
- *  - domestique : gardée par le premier détenteur pour son usage domestique
+ *  - domestique : gardée par le premier détenteur pour son usage domestique, ou partagée entre chasseurs
  *  - agree      : passée par un ETG
  *  - nonAgree   : transmise à un destinataire du circuit court (commerce de détail, repas associatif…)
  *  - null       : pas encore transmise, ou en route vers un collecteur / un ETG
@@ -133,6 +133,7 @@ export function getCircuitValorisation(
   carcasse: Pick<
     Carcasse,
     | 'consommateur_final_usage_domestique'
+    | 'partage_entre_chasseurs_at'
     | 'premier_detenteur_depot_type'
     | 'current_owner_role'
     | 'prev_owner_role'
@@ -140,6 +141,7 @@ export function getCircuitValorisation(
   > & { CarcasseIntermediaire: Array<{ intermediaire_role: FeiOwnerRole | null }> }
 ): CircuitValorisation | null {
   if (carcasse.consommateur_final_usage_domestique != null) return 'domestique';
+  if (carcasse.partage_entre_chasseurs_at != null) return 'domestique';
   const wasInEtg =
     carcasse.premier_detenteur_depot_type === DepotType.ETG ||
     carcasse.current_owner_role === FeiOwnerRole.ETG ||

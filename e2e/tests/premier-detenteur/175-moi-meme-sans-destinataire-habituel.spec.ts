@@ -22,12 +22,15 @@ test.beforeEach(async ({ page }) => {
   await openVenteDon(page);
 });
 
-test('Sans destinataire habituel, « Moi-même » est proposé directement', async ({ page }) => {
+test('Sans destinataire habituel, « Moi-même » et « Partage entre chasseurs » sont proposés directement', async ({
+  page,
+}) => {
   const modal = venteDonModal(page);
 
   const moiMeme = modal.getByRole('radio', { name: /^Moi-même/ });
   await expect(moiMeme).toBeVisible({ timeout: 10000 });
-  await expect(modal.getByRole('radio')).toHaveCount(1);
+  await expect(modal.getByRole('radio', { name: 'Partage entre chasseurs' })).toBeVisible();
+  await expect(modal.getByRole('radio')).toHaveCount(2);
   // la recherche n'est pas affichée tant qu'on ne la demande pas
   await expect(modal.getByPlaceholder('Tapez le nom du destinataire')).toHaveCount(0);
 

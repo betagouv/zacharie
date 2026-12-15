@@ -229,6 +229,7 @@ GitHub Actions (`.github/workflows/`):
 API requires:
 
 - `POSTGRESQL_ADDON_URI`: PostgreSQL connection string
+- `SHOW_ZACHARIE_ADMINS_IN_ENTITIES` (optionnel) : `true` montre les admins Zacharie parmi les membres d'une entité (en local, où presque tous les comptes sont admins). Non posé : ils sont cachés
 
 Trichine (tous optionnels — non posés = fonctionnalité inactive, cf `doc/trichine-todo.md`) :
 

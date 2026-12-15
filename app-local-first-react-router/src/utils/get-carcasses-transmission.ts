@@ -8,6 +8,9 @@ export function getCarcasseTransmission(carcasseRef: Carcasse): CarcasseTransmis
     fei_numero: carcasseRef.fei_numero,
     date_mise_a_mort: carcasseRef.date_mise_a_mort,
     consommateur_final_usage_domestique: carcasseRef.consommateur_final_usage_domestique,
+    partage_entre_chasseurs_at: carcasseRef.partage_entre_chasseurs_at,
+    partage_entre_chasseurs_emails: carcasseRef.partage_entre_chasseurs_emails,
+    partage_entre_chasseurs_destinataires: carcasseRef.partage_entre_chasseurs_destinataires,
     is_synced: carcasseRef.is_synced,
     created_at: carcasseRef.created_at,
     updated_at: carcasseRef.updated_at,
@@ -104,6 +107,9 @@ const PER_CARCASSE_METADATA_FIELDS: Partial<Record<keyof CarcasseTransmission, b
   examinateur_initial_approbation_mise_sur_le_marche: true, // because a carcasse can have been created from RequestNewCarcasseForm
   examinateur_initial_date_approbation_mise_sur_le_marche: true, // a carcasse from RequestNewCarcasseForm is approved later, so its approbation date differs legitimately
   consommateur_final_usage_domestique: true, // le premier détenteur garde une partie seulement de ses carcasses : le champ est propre au lot, pas à la transmission
+  partage_entre_chasseurs_at: true, // même chose pour le partage entre chasseurs
+  partage_entre_chasseurs_emails: true,
+  partage_entre_chasseurs_destinataires: true,
 };
 
 // stockage et transport sont propres à chaque vente / don : le premier détenteur peut envoyer plusieurs

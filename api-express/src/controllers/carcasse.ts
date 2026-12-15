@@ -19,6 +19,8 @@ import {
   getCarcasseAccessWhere,
   getCarcasseScopeBranches,
   getCcgScopeBranches,
+  getPartageEntreChasseursAccessWhere,
+  getPartageEntreChasseursScopeBranches,
 } from '~/utils/carcasse-access';
 import { getUserAdminCcgIds, getUserCarcasseEntityIds } from '~/utils/user-entities';
 import { getCcgIntermediaires, getCcgOnlyCarcasseIds, redactCarcasseForCcg } from '~/utils/ccg-read-only';
@@ -106,7 +108,11 @@ router.get(
     // Page suivante : strictement après la dernière carcasse reçue, dans l'ordre (updated_at, id)
     // décroissant (cf e2e/load/README.md).
     const { carcasses: pageCarcasses, hasMore } = await findScopeCarcassesPage({
-      branches: [...scopeBranches, ...getCcgScopeBranches(ccgIds)],
+      branches: [
+        ...scopeBranches,
+        ...getCcgScopeBranches(ccgIds),
+        ...getPartageEntreChasseursScopeBranches(req.user),
+      ],
       includeDeleted,
       afterDate,
       cursor: cursorDate && cursorId ? { updatedAt: cursorDate, id: cursorId } : undefined,
@@ -320,7 +326,13 @@ router.get(
       return;
     }
 
-    const count = await prisma.carcasse.count({ where: { ...accessWhere, deleted_at: null } });
+    // même définition que GET / : les carcasses partagées avec le chasseur sont servies en plus
+    const partageWhere = getPartageEntreChasseursAccessWhere(req.user);
+    const count = await prisma.carcasse.count({
+      where: partageWhere
+        ? { OR: [accessWhere, partageWhere], deleted_at: null }
+        : { ...accessWhere, deleted_at: null },
+    });
 
     const groupesDuPerimetre = await prisma.carcasse.findMany({
       where: accessWhere,

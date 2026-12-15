@@ -30,6 +30,7 @@ export function isCarcasseDone(carcasse: Carcasse): boolean {
   if (carcasse.intermediaire_carcasse_refus_intermediaire_id) return true;
   if (carcasse.intermediaire_carcasse_manquante) return true;
   if (carcasse.consommateur_final_usage_domestique) return true;
+  if (carcasse.partage_entre_chasseurs_at) return true;
   // Circuit court (commerce de détail, particulier…) : destinataire terminal, sans passage SVI
   // ni prise en charge. La carcasse ne progressera plus dès qu'elle lui est transmise — c'est
   // le même critère que celui qui clôture la fiche côté backend (notifyCircuitCourt).

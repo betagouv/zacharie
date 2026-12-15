@@ -20,6 +20,12 @@ import { isCarcasseDejaEnvoyee, isCarcassePriseEnChargeEnAval } from '@app/utils
 import type { Carcasse } from '@prisma/client';
 import { anomalieSeverity, lookupAnomalie } from '@app/utils/anomalies-referentiel';
 import { USAGE_DOMESTIQUE_ID, USAGE_DOMESTIQUE_LABEL } from '@app/utils/usage-domestique';
+import {
+  PARTAGE_ENTRE_CHASSEURS_ID,
+  PARTAGE_ENTRE_CHASSEURS_LABEL,
+  getPartageChasseurDisplay,
+  getPartageChasseurs,
+} from '@app/utils/partage-entre-chasseurs';
 import { track } from '@app/services/matomo';
 import { syncData } from '@app/utils/sync-data';
 
@@ -65,7 +71,9 @@ export default function CarcassesExaminateur({
       // Le reste de la chaîne aval (ETG suivant, SVI…) ne le concerne pas.
       const destinataireId = c.consommateur_final_usage_domestique
         ? USAGE_DOMESTIQUE_ID
-        : c.premier_detenteur_prochain_detenteur_id_cache!;
+        : c.partage_entre_chasseurs_at
+          ? PARTAGE_ENTRE_CHASSEURS_ID
+          : c.premier_detenteur_prochain_detenteur_id_cache!;
       if (!grouped[destinataireId]) grouped[destinataireId] = [];
       grouped[destinataireId].push(c);
     }
@@ -188,7 +196,9 @@ export default function CarcassesExaminateur({
               <p className="mt-0 mb-2 text-sm text-gray-500">
                 {entityId === USAGE_DOMESTIQUE_ID
                   ? USAGE_DOMESTIQUE_LABEL
-                  : `Envoyée à ${entities[entityId]?.nom_d_usage ?? 'destinataire inconnu'}`}{' '}
+                  : entityId === PARTAGE_ENTRE_CHASSEURS_ID
+                    ? `${PARTAGE_ENTRE_CHASSEURS_LABEL} : ${getPartageChasseurs(group[0]).map(getPartageChasseurDisplay).join(', ')}`
+                    : `Envoyée à ${entities[entityId]?.nom_d_usage ?? 'destinataire inconnu'}`}{' '}
                 ({formatCarcasseLotCount(group)})
               </p>
               <div className="grid grid-cols-1 gap-2 md:grid-cols-2">{group.map(renderCarcasseCard)}</div>

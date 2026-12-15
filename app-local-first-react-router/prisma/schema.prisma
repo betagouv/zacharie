@@ -375,6 +375,9 @@ model CarcasseHistory {
   heure_mise_a_mort_premiere_carcasse_fei                 String?
   heure_evisceration_derniere_carcasse_fei                String?
   consommateur_final_usage_domestique                     DateTime?
+  partage_entre_chasseurs_at                              DateTime?
+  partage_entre_chasseurs_emails                          String[]
+  partage_entre_chasseurs_destinataires                   Json?
   examinateur_carcasse_sans_anomalie                      Boolean?
   examinateur_anomalies_carcasse                          String[]
   examinateur_anomalies_abats                             String[]
@@ -782,6 +785,13 @@ model Carcasse {
   heure_mise_a_mort_premiere_carcasse_fei                 String?
   heure_evisceration_derniere_carcasse_fei                String?
   consommateur_final_usage_domestique                     DateTime?
+  // partagée par le premier détenteur entre chasseurs (membres de l'association, amis chasseurs) :
+  // la carcasse ne part chez aucun destinataire, elle est réglée
+  partage_entre_chasseurs_at                              DateTime?
+  // { prenom, nom_de_famille, email } de chaque chasseur ; les emails sont recopiés dans
+  // partage_entre_chasseurs_emails, qui donne l'accès à la carcasse
+  partage_entre_chasseurs_destinataires                   Json?
+  partage_entre_chasseurs_emails                          String[]
   /**
    * EXAMINATEUR
    */
@@ -965,6 +975,7 @@ model Carcasse {
   @@index([next_owner_user_id, updated_at(sort: Desc)])
   @@index([prev_owner_user_id, updated_at(sort: Desc)])
   @@index([premier_detenteur_depot_entity_id, updated_at(sort: Desc)])
+  @@index([partage_entre_chasseurs_emails], type: Gin)
 }
 
 enum CarcasseCertificatType {

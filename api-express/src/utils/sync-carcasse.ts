@@ -27,6 +27,7 @@ import { isAllowedPremierDetenteurUserId } from '~/utils/premier-detenteur-user-
 import { capture } from '~/third-parties/sentry';
 import { assertCanDesignateBeforeActivation } from '~/utils/designation-compte-non-valide';
 import { isCarcasseFrozenBySvi } from '~/utils/is-carcasse-frozen-by-svi';
+import { normalizePartageDestinataires } from '~/utils/partage-entre-chasseurs';
 
 export interface SaveCarcasseResult {
   savedCarcasse: Carcasse;
@@ -370,6 +371,20 @@ export async function syncCarcasse(
   ) {
     nextCarcasse.consommateur_final_usage_domestique =
       body[Prisma.CarcasseScalarFieldEnum.consommateur_final_usage_domestique];
+  }
+  if (isPremierDetenteur && body.hasOwnProperty(Prisma.CarcasseScalarFieldEnum.partage_entre_chasseurs_at)) {
+    nextCarcasse.partage_entre_chasseurs_at = body[Prisma.CarcasseScalarFieldEnum.partage_entre_chasseurs_at];
+  }
+  // les emails donnent l'accès à la carcasse : ils viennent toujours de la liste des chasseurs
+  if (
+    isPremierDetenteur &&
+    body.hasOwnProperty(Prisma.CarcasseScalarFieldEnum.partage_entre_chasseurs_destinataires)
+  ) {
+    const destinataires = normalizePartageDestinataires(
+      body[Prisma.CarcasseScalarFieldEnum.partage_entre_chasseurs_destinataires]
+    );
+    nextCarcasse.partage_entre_chasseurs_destinataires = destinataires;
+    nextCarcasse.partage_entre_chasseurs_emails = destinataires.map((chasseur) => chasseur.email);
   }
   if (
     canWriteIdentity &&

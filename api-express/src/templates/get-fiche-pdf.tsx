@@ -16,6 +16,8 @@ import 'dayjs/locale/fr';
 dayjs.locale('fr');
 import path from 'path';
 import prisma from '~/prisma';
+import { getPartageChasseurDisplay } from '~/utils/partage-entre-chasseurs';
+import type { PartageChasseur } from '~/types/carcasse';
 import { hasAnomalieGrave } from '~/utils/anomalies-graves';
 
 Font.register({
@@ -279,13 +281,19 @@ export async function getFichePdf(carcasse: Carcasse, carcasses: Array<Carcasse>
       id: carcasse.examinateur_initial_user_id,
     },
   });
-  const destinataireFinalEntity = await prisma.entity.findUnique({
-    where: {
-      id: carcasse.next_owner_entity_id,
-    },
-  });
+  // Partage entre chasseurs : pas de destinataire final, seulement la liste des chasseurs
+  const partageEntreChasseurs = !!carcasse.partage_entre_chasseurs_at;
+  const destinataireFinalEntity = partageEntreChasseurs
+    ? null
+    : await prisma.entity.findUnique({
+        where: {
+          id: carcasse.next_owner_entity_id,
+        },
+      });
   let destinataireFinalUser: User | null = null;
-  if (carcasse.next_owner_user_id) {
+  if (partageEntreChasseurs) {
+    // pas de destinataire final
+  } else if (carcasse.next_owner_user_id) {
     destinataireFinalUser = await prisma.user.findUnique({
       where: {
         id: carcasse.next_owner_user_id,
@@ -369,35 +377,48 @@ export async function getFichePdf(carcasse: Carcasse, carcasses: Array<Carcasse>
           </View>
 
           {/* Right column: Destinataire final */}
-          <View style={styles.column}>
-            <Text style={[styles.columnTitle, styles.borderLess]}>
-              {/* Destinataire final ({getEntityDisplay(destinataireFinalEntity!.type)}) */}
-              {getEntityDisplay(destinataireFinalEntity!.type)}
-            </Text>
-
-            <Text style={styles.fieldValue}>{destinataireFinalEntity!.nom_d_usage}</Text>
-
-            <Text style={styles.fieldValue}>
-              {destinataireFinalUser!.prenom} {destinataireFinalUser!.nom_de_famille}
-            </Text>
-
-            <View style={[styles.fieldValue]}>
-              <Text style={[styles.fieldValue, styles.borderLess, styles.paddingLess]}>Adresse :</Text>
-              <Text style={[styles.fieldValue, styles.borderLess, styles.paddingLess]}>
-                {destinataireFinalEntity!.address_ligne_1}
-              </Text>
-              {!!destinataireFinalEntity!.address_ligne_2 && (
-                <Text style={[styles.fieldValue, styles.borderLess, styles.paddingLess]}>
-                  {destinataireFinalEntity!.address_ligne_2}
-                </Text>
+          {partageEntreChasseurs ? (
+            <View style={styles.column}>
+              <Text style={[styles.columnTitle, styles.borderLess]}>Partage entre chasseurs</Text>
+              {((carcasse.partage_entre_chasseurs_destinataires ?? []) as Array<PartageChasseur>).map(
+                (chasseur) => (
+                  <Text key={chasseur.email} style={styles.fieldValue}>
+                    {getPartageChasseurDisplay(chasseur)} ({chasseur.email})
+                  </Text>
+                )
               )}
-              <Text style={[styles.fieldValue, styles.borderLess, styles.paddingLess]}>
-                {destinataireFinalEntity!.code_postal} {destinataireFinalEntity!.ville}
-              </Text>
             </View>
-            <Text style={styles.fieldValue}>Tel : {destinataireFinalUser!.telephone}</Text>
-            <Text style={styles.fieldValue}>Email : {destinataireFinalUser!.email}</Text>
-          </View>
+          ) : (
+            <View style={styles.column}>
+              <Text style={[styles.columnTitle, styles.borderLess]}>
+                {/* Destinataire final ({getEntityDisplay(destinataireFinalEntity!.type)}) */}
+                {getEntityDisplay(destinataireFinalEntity!.type)}
+              </Text>
+
+              <Text style={styles.fieldValue}>{destinataireFinalEntity!.nom_d_usage}</Text>
+
+              <Text style={styles.fieldValue}>
+                {destinataireFinalUser!.prenom} {destinataireFinalUser!.nom_de_famille}
+              </Text>
+
+              <View style={[styles.fieldValue]}>
+                <Text style={[styles.fieldValue, styles.borderLess, styles.paddingLess]}>Adresse :</Text>
+                <Text style={[styles.fieldValue, styles.borderLess, styles.paddingLess]}>
+                  {destinataireFinalEntity!.address_ligne_1}
+                </Text>
+                {!!destinataireFinalEntity!.address_ligne_2 && (
+                  <Text style={[styles.fieldValue, styles.borderLess, styles.paddingLess]}>
+                    {destinataireFinalEntity!.address_ligne_2}
+                  </Text>
+                )}
+                <Text style={[styles.fieldValue, styles.borderLess, styles.paddingLess]}>
+                  {destinataireFinalEntity!.code_postal} {destinataireFinalEntity!.ville}
+                </Text>
+              </View>
+              <Text style={styles.fieldValue}>Tel : {destinataireFinalUser!.telephone}</Text>
+              <Text style={styles.fieldValue}>Email : {destinataireFinalUser!.email}</Text>
+            </View>
+          )}
         </View>
         <Text style={styles.sectionHeader}>Concernant les carcasses ou lots d’animaux suivant(e)s :</Text>
         {carcasses.map((carcasse) => {

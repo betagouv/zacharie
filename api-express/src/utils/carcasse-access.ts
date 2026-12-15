@@ -140,6 +140,27 @@ export function getCcgScopeBranches(ccgIds: Array<string>): Array<CarcasseScopeB
   ];
 }
 
+// Carcasses que le premier détenteur a partagées avec ce chasseur (par son email). Lecture seule,
+// comme les branches CCG : ce partage ne donne aucun droit d'écriture dans /sync.
+export function getPartageEntreChasseursAccessWhere(
+  user: Pick<User, 'email' | 'roles'>
+): Prisma.CarcasseWhereInput | null {
+  if (!user.email || !user.roles.includes(UserRoles.CHASSEUR)) return null;
+  return { partage_entre_chasseurs_emails: { has: user.email.toLowerCase() } };
+}
+
+// Même condition en SQL brut, servie par l'index GIN sur la colonne.
+export function getPartageEntreChasseursScopeBranches(
+  user: Pick<User, 'email' | 'roles'>
+): Array<CarcasseScopeBranch> {
+  if (!getPartageEntreChasseursAccessWhere(user)) return [];
+  return [
+    {
+      carcasseCondition: Prisma.sql`c.partage_entre_chasseurs_emails @> ARRAY[${user.email!.toLowerCase()}]::text[]`,
+    },
+  ];
+}
+
 // Une page du pull GET /carcasse, dans l'ordre (updated_at, id) décroissant. Un OR sur plusieurs
 // colonnes ne peut être servi par aucun index : Postgres lit tout le périmètre puis le trie, à chaque
 // page. Ici chaque branche est une requête à part, servie par son index (colonne, updated_at desc),
