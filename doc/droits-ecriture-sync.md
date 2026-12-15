@@ -36,3 +36,5 @@ carcasse créée dans la requête est écrite par son créateur.
 - Modification : la ligne **existante** doit appartenir à une entité de l'utilisateur, sinon la
   requête est rejetée (`SyncRejectedError`). Un collègue de la même entité peut la modifier.
 - L'identité (entité, rôle, utilisateur) n'est jamais réécrite après la création.
+- Une date de prise en charge (`prise_en_charge_at`) déjà enregistrée se corrige mais ne s'efface pas :
+  une valeur vide est ignorée.

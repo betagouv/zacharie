@@ -152,6 +152,11 @@ export async function syncCarcasseIntermediaire(
     });
     throw new SyncRejectedError('Version obsolète');
   }
+  // Une date de prise en charge enregistrée se corrige mais ne s'efface pas : l'acceptation
+  // automatique du SVI exige une prise en charge par un ETG.
+  if (existingIntermediaire?.prise_en_charge_at && !update.prise_en_charge_at) {
+    delete update.prise_en_charge_at;
+  }
 
   const carcasseIntermediaire = await prisma.carcasseIntermediaire.upsert({
     where,

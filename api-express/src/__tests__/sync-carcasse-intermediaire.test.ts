@@ -334,3 +334,39 @@ describe("syncCarcasseIntermediaire — ligne d'une autre entité", () => {
     expect(vi.mocked(prisma.carcasseIntermediaire.upsert).mock.calls[0][0].update.refus).toBeNull();
   });
 });
+
+describe('syncCarcasseIntermediaire — date de prise en charge', () => {
+  const ligne = { ...baseCi, version: 1, prise_en_charge_at: new Date('2026-12-01T08:00:00Z') };
+
+  async function syncPriseEnCharge(existing: object | null, prise_en_charge_at: unknown) {
+    vi.mocked(prisma.fei.findUnique).mockResolvedValueOnce(baseFei);
+    vi.mocked(prisma.carcasse.findFirst).mockResolvedValueOnce(baseCarcasse);
+    vi.mocked(prisma.carcasseIntermediaire.findUnique).mockResolvedValueOnce(existing as any);
+    vi.mocked(prisma.carcasseIntermediaire.upsert).mockResolvedValueOnce({} as any);
+    await syncCarcasseIntermediaire(
+      'FEI-1',
+      'INT-1',
+      'ZC-1',
+      { ...baseCi, version: 1, prise_en_charge_at } as any,
+      etgUser,
+      scope
+    );
+    return vi.mocked(prisma.carcasseIntermediaire.upsert).mock.calls[0][0];
+  }
+
+  test("une date de prise en charge enregistrée n'est pas effacée par une date vide", async () => {
+    const upsert = await syncPriseEnCharge(ligne, null);
+    expect(upsert.update).not.toHaveProperty('prise_en_charge_at');
+  });
+
+  test('une date de prise en charge enregistrée peut être corrigée', async () => {
+    const corrigee = new Date('2026-12-02T09:00:00Z');
+    const upsert = await syncPriseEnCharge(ligne, corrigee);
+    expect(upsert.update.prise_en_charge_at).toBe(corrigee);
+  });
+
+  test('une ligne créée sans date de prise en charge reste possible', async () => {
+    const upsert = await syncPriseEnCharge(null, null);
+    expect(upsert.create.prise_en_charge_at).toBeNull();
+  });
+});
