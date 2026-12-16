@@ -2,6 +2,7 @@ import passport from 'passport';
 import { Strategy as JwtStrategy, ExtractJwt, StrategyOptions } from 'passport-jwt';
 import { HeaderAPIKeyStrategy } from 'passport-headerapikey';
 import prisma from '~/prisma';
+import { recordAppVersion } from '~/utils/record-app-version';
 import { ApiKey, User } from '@prisma/client';
 import type { Request } from 'express';
 import { SECRET, PROCONNECT_ADMIN_DISABLED } from '~/config';
@@ -45,8 +46,8 @@ const jwtOptions: StrategyOptions = {
 passport.use(
   'user',
   new JwtStrategy(
-    jwtOptions,
-    async (jwt_payload: JwtPayload, done: (error: Error | null, user: User | null) => void) => {
+    { ...jwtOptions, passReqToCallback: true },
+    async (req: Request, jwt_payload: JwtPayload, done: (error: Error | null, user: User | null) => void) => {
       // console.log('JWT Strategy called');
       // console.log('JWT payload:', jwt_payload);
 
@@ -79,6 +80,7 @@ passport.use(
             return done(null, null);
           }
           // console.log('Authentication successful');
+          recordAppVersion(user, req.headers);
           return done(null, userWithoutPassword);
         } else {
           // console.log('User not found in database');

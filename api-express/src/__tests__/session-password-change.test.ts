@@ -23,16 +23,20 @@ vi.mock('~/third-parties/sentry', () => ({
 
 const nowInSeconds = () => Math.floor(Date.now() / 1000);
 
-type Verify = (payload: object, done: (error: Error | null, user: unknown, info?: unknown) => void) => void;
+type Done = (error: Error | null, user: unknown, info?: unknown) => void;
+type Verify = (...args: unknown[]) => void;
 // lu avant tout vi.clearAllMocks() : passport.use est appelé une seule fois, au chargement de middlewares/passport
 const verifyByStrategy = Object.fromEntries(
   // passport-jwt garde la fonction de vérification dans `_verify`
   vi.mocked(passport.use).mock.calls.map((c) => [c[0], (c[1] as unknown as { _verify: Verify })._verify])
 ) as Record<'user' | 'admin', Verify>;
-function authenticate(name: 'user' | 'admin', payload: object) {
-  return new Promise<unknown>((resolve, reject) =>
-    verifyByStrategy[name](payload, (error, user) => (error ? reject(error) : resolve(user)))
-  );
+function authenticate(name: 'user' | 'admin', payload: object, headers: Record<string, string> = {}) {
+  return new Promise<unknown>((resolve, reject) => {
+    const done: Done = (error, user) => (error ? reject(error) : resolve(user));
+    // la stratégie user reçoit la requête (passReqToCallback) pour lire la version de l'app
+    if (name === 'user') verifyByStrategy[name]({ headers }, payload, done);
+    else verifyByStrategy[name](payload, done);
+  });
 }
 
 describe('isTokenRevokedByPasswordChange', () => {
@@ -94,6 +98,50 @@ describe('stratégies passport user et admin', () => {
       expect(((await authenticate(name, payload)) as { id: string }).id).toBe('USER1');
     });
   }
+});
+
+describe("stratégie user : dernière version de l'app", () => {
+  const user = {
+    id: 'USER1',
+    deleted_at: null as Date | null,
+    last_app_version: 'build-1',
+    last_platform: 'web',
+    Password: { password_changed_at: null as Date | null },
+  };
+  const payload = () => ({ userId: 'USER1', iat: nowInSeconds() });
+
+  beforeEach(() => {
+    vi.mocked(prisma.user.update).mockResolvedValue(user as never);
+  });
+  afterEach(() => vi.clearAllMocks());
+
+  test("nouvelle version → enregistrée sur l'utilisateur", async () => {
+    vi.mocked(prisma.user.findUnique).mockResolvedValueOnce(user as never);
+    await authenticate('user', payload(), { appversion: 'build-2', platform: 'native' });
+    expect(prisma.user.update).toHaveBeenCalledWith({
+      where: { id: 'USER1' },
+      data: { last_app_version: 'build-2', last_platform: 'native', last_app_version_at: expect.any(Date) },
+    });
+  });
+
+  test('même version et même support → aucune écriture', async () => {
+    vi.mocked(prisma.user.findUnique).mockResolvedValueOnce(user as never);
+    await authenticate('user', payload(), { appversion: 'build-1', platform: 'web' });
+    expect(prisma.user.update).not.toHaveBeenCalled();
+  });
+
+  test('sans en-tête de version (API, script) → aucune écriture', async () => {
+    vi.mocked(prisma.user.findUnique).mockResolvedValueOnce(user as never);
+    await authenticate('user', payload());
+    expect(prisma.user.update).not.toHaveBeenCalled();
+  });
+
+  test("l'écriture échoue → la connexion passe quand même", async () => {
+    vi.mocked(prisma.user.findUnique).mockResolvedValueOnce(user as never);
+    vi.mocked(prisma.user.update).mockRejectedValueOnce(new Error('db down'));
+    const authenticated = await authenticate('user', payload(), { appversion: 'build-2', platform: 'web' });
+    expect((authenticated as { id: string }).id).toBe('USER1');
+  });
 });
 
 describe('routes de mot de passe', () => {

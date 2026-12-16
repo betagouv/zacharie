@@ -580,6 +580,9 @@ const useZustandStore = create<State & Actions>()(
             action: newLog.action!,
             history: JSON.stringify(history),
             date: dayjs().toDate(),
+            // posés par le serveur à la synchro, depuis les en-têtes de la requête
+            app_version: null,
+            platform: null,
             is_synced: false,
             created_at: dayjs().toDate(),
             updated_at: dayjs().toDate(),
