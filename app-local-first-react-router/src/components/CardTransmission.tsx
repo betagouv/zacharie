@@ -166,6 +166,14 @@ export default function CardTransmission({
             >
               {simpleStatus}
             </Tag>
+            {carcasses.some((c) => !c.is_synced) && (
+              <Tag
+                small
+                className="items-center rounded-[4px] bg-[#FFE9E6] font-semibold text-[#B34000] uppercase"
+              >
+                Pas encore envoyée
+              </Tag>
+            )}
             {transportOrSoustraiteLabel && (
               <Tag
                 small

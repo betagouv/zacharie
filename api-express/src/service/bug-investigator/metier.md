@@ -353,6 +353,7 @@ SELECT zacharie_carcasse_id, numero_bracelet, premier_detenteur_prochain_detente
 FROM "Carcasse" WHERE fei_numero = $1 ORDER BY numero_bracelet;
 SELECT * FROM "CarcasseIntermediaire" WHERE fei_numero = $1 ORDER BY created_at;
 SELECT date, created_at, user_id, user_role, entity_id, action, history FROM "Log" WHERE fei_numero = $1 ORDER BY date;
+-- history.online = l'appareil avait du réseau au moment de l'action ; created_at = arrivée au serveur
 SELECT owner_id, entity_id, relation, status, deleted_at FROM "EntityAndUserRelations" WHERE owner_id = $user;
 SELECT id, roles, etg_role, activated FROM "User" WHERE id = $user;
 ```
