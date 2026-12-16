@@ -7,7 +7,6 @@ import {
   venteDonModal,
   selectDestinataire,
   allerAEtape,
-  etapeSuivante,
   enregistrerVenteDon,
 } from '../../utils/vente-don';
 
@@ -51,11 +50,20 @@ async function ajouterChasseur(
   ).toBeVisible();
 }
 
-test('Sans chasseur, impossible de passer à l’étape suivante', async ({ page }) => {
-  // les chasseurs se saisissent dans l'étape « Chasseurs », après le choix du destinataire
+test('Sans chasseur, la fiche est clôturée sans être envoyée', async ({ page }) => {
+  // les chasseurs se saisissent dans l'étape « Chasseurs », après le choix du destinataire : elle est facultative
   await allerAEtape(page, 'Chasseurs');
-  await etapeSuivante(page);
-  await expect(venteDonModal(page).getByText('Veuillez ajouter au moins un chasseur')).toBeVisible();
+  await allerAEtape(page, 'Carcasses');
+  await enregistrerVenteDon(page);
+
+  const cloturer = page.getByRole('button', { name: /^Clôturer/ });
+  await expect(cloturer).toBeVisible({ timeout: 10000 });
+  await cloturer.scrollIntoViewIfNeeded();
+  await cloturer.click();
+  await expect(page).toHaveURL(new RegExp(`/app/chasseur/fei/${feiId}/envoy`), { timeout: 10000 });
+  await expect(page.getByRole('heading', { name: 'Votre fiche est clôturée' })).toBeVisible({
+    timeout: 10000,
+  });
 });
 
 test('Un chasseur sans nom ou avec une adresse invalide est refusé', async ({ page }) => {

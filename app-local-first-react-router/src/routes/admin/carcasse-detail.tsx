@@ -459,10 +459,12 @@ function AdminCarcasseDetailContent() {
                   )}
                   {carcasse.partage_entre_chasseurs_at && (
                     <Field label="Partage entre chasseurs">
-                      {formatDate(carcasse.partage_entre_chasseurs_at)} —{' '}
-                      {getPartageChasseurs(carcasse)
-                        .map((chasseur) => `${getPartageChasseurDisplay(chasseur)} (${chasseur.email})`)
-                        .join(', ')}
+                      {[
+                        formatDate(carcasse.partage_entre_chasseurs_at),
+                        ...getPartageChasseurs(carcasse).map(
+                          (chasseur) => `${getPartageChasseurDisplay(chasseur)} (${chasseur.email})`
+                        ),
+                      ].join(' — ')}
                     </Field>
                   )}
                 </FieldGrid>
