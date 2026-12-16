@@ -283,6 +283,9 @@ model Log {
   action                    String // login, logout, password_change, user_update, user_create, user_delete, fei_created, etc
   history                   Json? // before, after, diff
   date                      DateTime?
+  // version de l'app et support (web / native) du /sync qui a envoyé le log, posés par le serveur
+  app_version               String?
+  platform                  String?
   created_at                DateTime  @default(now())
   updated_at                DateTime  @default(now()) @updatedAt
   deleted_at                DateTime?

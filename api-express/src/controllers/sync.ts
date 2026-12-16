@@ -243,6 +243,11 @@ router.post(
       });
     }
     if (logsToSync.length > 0) {
+      // en-têtes posés par l'app (services/api.ts) : on les garde sur chaque log pour savoir quel code a
+      // fait la synchro lors d'une enquête
+      const appVersion =
+        typeof req.headers.appversion === 'string' ? req.headers.appversion.slice(0, 64) : null;
+      const platform = typeof req.headers.platform === 'string' ? req.headers.platform.slice(0, 16) : null;
       try {
         await prisma.log.createMany({
           data: logsToSync.map((logData) => ({
@@ -257,6 +262,8 @@ router.post(
             action: logData.action!,
             history: logData.history ?? Prisma.DbNull,
             date: logData.date ?? new Date(),
+            app_version: appVersion,
+            platform,
             is_synced: true,
           })),
           skipDuplicates: true,

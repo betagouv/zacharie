@@ -371,6 +371,28 @@ SELECT id, roles, etg_role, activated FROM "User" WHERE id = $user;
 - **Chasseur voit « En cours »** : aucune carcasse sous sa responsabilité ni à prendre, et il est examinateur /
   premier détenteur, sans `svi_assigned_at` ni `intermediaire_closed_at`. Le libellé vient de `current_owner_role`
   (§3.2). Il reste « En cours » tant qu'aucune carcasse n'est terminale, quel que soit l'état de `next_owner_*`.
+- **Transmission « faite » mais pas reçue, ou faite plusieurs fois** : 1) le log de l'action
+  (`premier-detenteur-need-select-next-select-destinataire`, etc.) : `created_at - date` = retard de synchro
+  (action faite hors ligne ou réponse perdue) ; `app_version` / `platform` = code qui a synchronisé ; 2) les
+  renvois sans changement. L'historique ignore une écriture qui ne change que `updated_at`, posé par le
+  serveur : une version de l'historique dont `updated_at` est loin après `lower(sys_period)` a été réécrite
+  à l'identique (le device renvoie une écriture qu'il croit non synchronisée). Chaque appui sur
+  « Transmettre » crée un log (id neuf) : un renvoi sans log vient de la file de synchro, pas d'un appui.
+
+  ```sql
+  -- renvois sans changement (approximatif : toute réécriture identique laisse la même trace)
+  SELECT fei_numero, lower(sys_period) AS arrivee_serveur, updated_at AS renvoi, count(*) AS carcasses,
+    current_owner_role, next_owner_role
+  FROM "CarcasseHistory"
+  WHERE lower(sys_period) > now() - interval '60 days' AND updated_at - lower(sys_period) > interval '10 minutes'
+  GROUP BY 1, 2, 3, 5, 6 ORDER BY 2 DESC;
+  -- actions reçues en retard par le serveur
+  SELECT user_id, fei_numero, action, date AS telephone, created_at AS serveur, app_version, platform
+  FROM "Log"
+  WHERE created_at > now() - interval '60 days' AND created_at - date > interval '10 minutes'
+  ORDER BY created_at DESC;
+  ```
+
 - **Notification non reçue** : `"NotificationLog"` par `user_id` + `action` ; les déclencheurs sont dans
   `runCarcasseUpdateSideEffects` (`API/utils/carcasse-side-effects.ts`) ; ils comparent l'ancienne et la nouvelle
   ligne, donc un champ inchangé ne notifie pas. Emails : `doc/emails.md`.
