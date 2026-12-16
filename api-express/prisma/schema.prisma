@@ -299,6 +299,21 @@ model Log {
   @@index([user_id, action])
 }
 
+// Accusé d'envoi : dernière version de chaque carcasse envoyée à chaque utilisateur par le pull
+// GET /carcasse (une ligne par utilisateur et par carcasse, mise à jour à chaque envoi). Pour les enquêtes.
+// Pas de relation, comme Log : la ligne reste si la carcasse ou l'utilisateur est supprimé.
+model CarcasseLecture {
+  user_id              String
+  zacharie_carcasse_id String
+  carcasse_updated_at  DateTime // updated_at de la version envoyée
+  downloaded_at        DateTime @default(now())
+  app_version          String?
+  platform             String?
+
+  @@id([user_id, zacharie_carcasse_id])
+  @@index([zacharie_carcasse_id])
+}
+
 model SecurityLog {
   id         String   @id @default(uuid())
   email      String
