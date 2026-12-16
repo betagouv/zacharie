@@ -18,6 +18,7 @@ import { runCarcasseUpdateSideEffects } from '~/utils/carcasse-side-effects';
 import { SyncRejectedError, SyncRejectedErrorMessage } from '~/utils/sync-errors';
 import { findDeletedEntityIds } from '~/utils/deleted-entities';
 import { capture } from '~/third-parties/sentry';
+import { getAppVersionHeaders } from '~/utils/record-app-version';
 import { redactPersonalData } from '~/utils/redact-personal-data';
 
 const router: express.Router = express.Router();
@@ -243,11 +244,8 @@ router.post(
       });
     }
     if (logsToSync.length > 0) {
-      // en-têtes posés par l'app (services/api.ts) : on les garde sur chaque log pour savoir quel code a
-      // fait la synchro lors d'une enquête
-      const appVersion =
-        typeof req.headers.appversion === 'string' ? req.headers.appversion.slice(0, 64) : null;
-      const platform = typeof req.headers.platform === 'string' ? req.headers.platform.slice(0, 16) : null;
+      // on garde sur chaque log le code qui a fait la synchro, pour les enquêtes
+      const { appVersion, platform } = getAppVersionHeaders(req.headers);
       try {
         await prisma.log.createMany({
           data: logsToSync.map((logData) => ({

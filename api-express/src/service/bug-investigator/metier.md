@@ -373,7 +373,8 @@ SELECT id, roles, etg_role, activated FROM "User" WHERE id = $user;
   (§3.2). Il reste « En cours » tant qu'aucune carcasse n'est terminale, quel que soit l'état de `next_owner_*`.
 - **Transmission « faite » mais pas reçue, ou faite plusieurs fois** : 1) le log de l'action
   (`premier-detenteur-need-select-next-select-destinataire`, etc.) : `created_at - date` = retard de synchro
-  (action faite hors ligne ou réponse perdue) ; `app_version` / `platform` = code qui a synchronisé ; 2) les
+  (action faite hors ligne ou réponse perdue) ; `app_version` / `platform` = code qui a synchronisé ; `User.last_app_version` / `last_platform` /
+  `last_app_version_at` = dernière version vue sur une requête de l'utilisateur, et date de ce changement ; 2) les
   renvois sans changement. L'historique ignore une écriture qui ne change que `updated_at`, posé par le
   serveur : une version de l'historique dont `updated_at` est loin après `lower(sys_period)` a été réécrite
   à l'identique (le device renvoie une écriture qu'il croit non synchronisée). Chaque appui sur

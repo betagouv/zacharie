@@ -57,6 +57,10 @@ model User {
   created_at                            DateTime                       @default(now())
   updated_at                            DateTime                       @default(now()) @updatedAt
   last_login_at                         DateTime?
+  // dernière version de l'app et support (web / native) vus sur une requête authentifiée
+  last_app_version                      String?
+  last_platform                         String?
+  last_app_version_at                   DateTime?
   deleted_at                            DateTime?
   // Incrémenté par requestCarcassesReload() à chaque écriture d'une relation CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY, ou par un superadmin.
   // Un appareil qui envoie une valeur inférieure re-télécharge tout son périmètre au prochain pull.
@@ -557,6 +561,9 @@ model UserHistory {
   created_at                     DateTime?
   updated_at                     DateTime?
   last_login_at                  DateTime?
+  last_app_version               String?
+  last_platform                  String?
+  last_app_version_at            DateTime?
   deleted_at                     DateTime?
   carcasses_reload_version       Int?
   onboarded_at                   DateTime?
