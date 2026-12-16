@@ -21,6 +21,7 @@ import {
 } from '@app/components/CarcasseModificationRequest';
 import type { Carcasse } from '@prisma/client';
 import { useGetTransmissionFromURLParams } from '@app/utils/get-transmissions-sorted';
+import { getInfosComplementairesLines } from '@app/utils/infos-complementaires-carcasse';
 
 interface CarcasseIntermediaireProps {
   carcasse: Carcasse;
@@ -460,6 +461,22 @@ export default function CarcasseIntermediaireComp({
                         key={anomalie}
                       >
                         {anomalie}
+                      </span>
+                    );
+                  })}
+                </p>
+              )}
+              {getInfosComplementairesLines(carcasse).length > 0 && (
+                <p className="mt-2 text-sm">
+                  Infos complémentaires:
+                  <br />
+                  {getInfosComplementairesLines(carcasse).map((line) => {
+                    return (
+                      <span
+                        className="m-0 ml-2 block font-normal opacity-70"
+                        key={line}
+                      >
+                        {line}
                       </span>
                     );
                   })}

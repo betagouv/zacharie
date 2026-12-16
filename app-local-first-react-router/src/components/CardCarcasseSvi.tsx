@@ -7,6 +7,7 @@ import { getSimplifiedCarcasseStatus } from '@app/utils/get-carcasse-status';
 import { useCarcassesIntermediairesForCarcasse } from '@app/utils/get-carcasses-intermediaires';
 import { useApproveCarcasse } from '@app/utils/svi-approve-carcasse';
 import { Button } from '@codegouvfr/react-dsfr/Button';
+import { getInfosComplementairesLines } from '@app/utils/infos-complementaires-carcasse';
 
 interface CarcasseAVerifierProps {
   carcasse: Carcasse;
@@ -244,6 +245,22 @@ export default function CardCarcasseSvi({ carcasse, canClick }: CarcasseAVerifie
                   key={anomalie}
                 >
                   {anomalie}
+                </span>
+              );
+            })}
+          </p>
+        )}
+        {getInfosComplementairesLines(carcasse).length > 0 && (
+          <p className="mt-2 text-sm">
+            Infos complémentaires:
+            <br />
+            {getInfosComplementairesLines(carcasse).map((line) => {
+              return (
+                <span
+                  className="m-0 ml-2 block font-bold"
+                  key={line}
+                >
+                  {line}
                 </span>
               );
             })}

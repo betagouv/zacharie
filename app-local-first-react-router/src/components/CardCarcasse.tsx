@@ -26,6 +26,7 @@ import {
   type CardViewRole,
 } from '@app/utils/get-carcasse-card-display';
 import { anomalieSeverity, lookupAnomalie } from '@app/utils/anomalies-referentiel';
+import { getInfosComplementairesLines } from '@app/utils/infos-complementaires-carcasse';
 
 // Même couleur et même pictogramme que les alertes DSFR de la synthèse des anomalies.
 const anomalieStyle = {
@@ -862,6 +863,8 @@ function CarcasseDetails({
     return imp2Lines;
   }, [carcasse]);
 
+  const infosComplementairesLines = getInfosComplementairesLines(carcasse);
+
   const headerAccent: CardAccent = isEcarteePourInspection ? 'red' : (cardDisplay.accentColor ?? 'gray');
   const headerStatusLabel = isEcarteePourInspection
     ? 'Écarté pour inspection'
@@ -922,6 +925,16 @@ function CarcasseDetails({
       {carcasse.examinateur_commentaire && (
         <ModalCard title="Commentaire de l'examinateur">
           <p className="text-sm whitespace-pre-wrap">{carcasse.examinateur_commentaire}</p>
+        </ModalCard>
+      )}
+
+      {infosComplementairesLines.length > 0 && (
+        <ModalCard title="Informations complémentaires">
+          <ul className="ml-4 list-inside list-disc space-y-0.5 text-sm">
+            {infosComplementairesLines.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
         </ModalCard>
       )}
 

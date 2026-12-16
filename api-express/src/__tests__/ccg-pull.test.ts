@@ -36,6 +36,9 @@ const ccgCarcasse = {
   espece: 'Chevreuil',
   updated_at: at(10),
   examinateur_anomalies_carcasse: ['Abcès'],
+  examinateur_sexe: 'FEMELLE',
+  examinateur_poids: 22.5,
+  examinateur_temperature: 4,
   premier_detenteur_depot_entity_id: 'ccg-1',
   premier_detenteur_depot_ccg_at: at(1),
   svi_carcasse_status: 'SAISIE_TOTALE',
@@ -78,6 +81,9 @@ describe('redactCarcasseForCcg', () => {
     const redacted = redactCarcasseForCcg(ccgCarcasse);
     expect(redacted.espece).toBe('Chevreuil');
     expect(redacted.examinateur_anomalies_carcasse).toEqual(['Abcès']);
+    expect(redacted.examinateur_sexe).toBe('FEMELLE');
+    expect(redacted.examinateur_poids).toBe(22.5);
+    expect(redacted.examinateur_temperature).toBe(4);
     expect(redacted.premier_detenteur_depot_entity_id).toBe('ccg-1');
     expect(redacted.svi_carcasse_status).toBeNull();
     expect(redacted.svi_ipm2_lesions_ou_motifs).toEqual([]);

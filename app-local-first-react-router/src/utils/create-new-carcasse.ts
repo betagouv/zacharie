@@ -64,6 +64,9 @@ export async function createNewCarcasse({
     partage_entre_chasseurs_destinataires: [],
     heure_mise_a_mort: null,
     heure_evisceration: null,
+    examinateur_sexe: null,
+    examinateur_poids: null,
+    examinateur_temperature: null,
     espece: espece,
     examinateur_carcasse_sans_anomalie:
       examinateurAnomaliesCarcasse.length > 0 || examinateurAnomaliesAbats.length > 0 ? false : null,
