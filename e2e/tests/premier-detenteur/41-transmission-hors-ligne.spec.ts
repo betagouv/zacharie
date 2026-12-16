@@ -15,7 +15,10 @@ test.beforeEach(async () => {
   await resetDb('PREMIER_DETENTEUR');
 });
 
-test('Transmission hors-ligne — sync auto au retour en ligne', async ({ page, context }) => {
+test('Transmission hors-ligne — message explicite, badge, puis sync auto au retour en ligne', async ({
+  page,
+  context,
+}) => {
   const feiId = 'ZACH-20250707-QZ6E0-155242';
   await connectWith(page, 'premier-detenteur@example.fr');
   await page.getByRole('link', { name: feiId }).click();
@@ -29,13 +32,21 @@ test('Transmission hors-ligne — sync auto au retour en ligne', async ({ page, 
   await transmettre.scrollIntoViewIfNeeded();
   await transmettre.click();
 
-  // UI locale affiche le succès local (pas de beacon serveur)
-  await expect(page.getByText(/transmise|synchronisation|hors.?ligne/i).first()).toBeVisible({
+  // Hors ligne : la page dit clairement que rien n'est parti
+  await expect(page.getByRole('heading', { name: /Fiche pas encore transmise à ETG 1/ })).toBeVisible({
     timeout: 10000,
   });
+  await expect(page.getByText(/Votre appareil n'a pas de réseau/)).toBeVisible();
+  await expect(page.getByText(/a été notifié de la transmission/)).toHaveCount(0);
 
-  // Retour online
+  // La liste signale la fiche pas encore envoyée
+  await page.getByRole('link', { name: 'Voir toutes les fiches' }).click();
+  const carte = page.getByRole('link', { name: feiId });
+  await expect(carte.getByText('Pas encore envoyée')).toBeVisible({ timeout: 10000 });
+
+  // Retour en ligne : l'envoi part, le badge disparaît
   await context.setOffline(false);
+  await expect(carte.getByText('Pas encore envoyée')).toHaveCount(0, { timeout: 15000 });
 
   // Sync attendue — reconnect ETG 1
   await logoutAndConnect(page, 'etg-1@example.fr');
