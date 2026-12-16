@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { WebView, type WebViewMessageEvent } from '@dr.pogodin/react-native-webview';
 import { registerForPushNotificationsAsync } from './services/expo-push-notifs';
+import { updateUnsentReminders } from './services/unsent-reminders';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as SplashScreen from 'expo-splash-screen';
@@ -86,6 +87,12 @@ function App() {
       }, 500);
     }
   }, [fontsLoaded]);
+
+  // Au lancement, aucun rappel « Fiche pas encore envoyée » ne survit : la SPA les reprogramme si des
+  // données attendent encore, une fois chargée.
+  useEffect(() => {
+    updateUnsentReminders(false);
+  }, []);
 
   useEffect(() => {
     Promise.all([
@@ -212,6 +219,11 @@ function App() {
       if (event.nativeEvent.data.includes('open-external-link')) {
         const { url } = JSON.parse(event.nativeEvent.data);
         setExternalLink(url);
+        return;
+      }
+      if (event.nativeEvent.data.includes('unsent-reminder')) {
+        const { pending } = JSON.parse(event.nativeEvent.data);
+        updateUnsentReminders(pending === true);
         return;
       }
       if (event.nativeEvent.data.includes('save-initial-path')) {
