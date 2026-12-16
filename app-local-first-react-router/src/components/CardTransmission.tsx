@@ -21,7 +21,7 @@ interface CardProps {
   detenteurIcon?: ReactNode;
 }
 
-const statusColors: Record<TransmissionSimpleStatus, { bg: string; text: string }> = {
+const statusColors: Record<TransmissionSimpleStatus | 'Pas encore envoyée', { bg: string; text: string }> = {
   'À compléter': {
     bg: 'bg-[#FEE7FC]',
     text: 'text-[#6E445A]',
@@ -29,6 +29,10 @@ const statusColors: Record<TransmissionSimpleStatus, { bg: string; text: string 
   'En cours': {
     bg: 'bg-[#FFECBD]',
     text: 'text-[#73603F]',
+  },
+  'Pas encore envoyée': {
+    bg: 'bg-[#FFE9E6]',
+    text: 'text-[#B34000]',
   },
   Clôturée: {
     bg: 'bg-[#E8EDFF]',
@@ -55,6 +59,12 @@ export default function CardTransmission({
   const menuRef = useRef<HTMLDivElement>(null);
   const dataIsSynced = useZustandStore((state) => state.dataIsSynced);
   const carcasses = transmission.carcasses;
+  // une fiche transmise ou clôturée sur l'appareil mais pas encore partie au serveur (pas de réseau) : on le
+  // montre à la place du statut. Le filtre par statut garde le statut de la fiche.
+  const displayedStatus =
+    simpleStatus !== 'À compléter' && carcasses.some((c) => !c.is_synced)
+      ? 'Pas encore envoyée'
+      : simpleStatus;
   const partialRefusals = transmission.partialRefusals;
 
   // Close menu when clicking outside
@@ -160,20 +170,12 @@ export default function CardTransmission({
               small
               className={[
                 'items-center rounded-[4px] font-semibold uppercase',
-                statusColors[simpleStatus].bg,
-                statusColors[simpleStatus].text,
+                statusColors[displayedStatus].bg,
+                statusColors[displayedStatus].text,
               ].join(' ')}
             >
-              {simpleStatus}
+              {displayedStatus}
             </Tag>
-            {carcasses.some((c) => !c.is_synced) && (
-              <Tag
-                small
-                className="items-center rounded-[4px] bg-[#FFE9E6] font-semibold text-[#B34000] uppercase"
-              >
-                Pas encore envoyée
-              </Tag>
-            )}
             {transportOrSoustraiteLabel && (
               <Tag
                 small
