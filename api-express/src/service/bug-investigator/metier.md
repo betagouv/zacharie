@@ -394,6 +394,19 @@ SELECT id, roles, etg_role, activated FROM "User" WHERE id = $user;
   ORDER BY created_at DESC;
   ```
 
+- **« Je n'ai jamais reçu la fiche »** (ETG, collecteur, SVI) : `"CarcasseLecture"` garde, par utilisateur et
+  par carcasse, la dernière version envoyée par le pull `GET /carcasse` (`carcasse_updated_at`) et l'heure
+  (`downloaded_at`). Comparer `carcasse_updated_at` avec l'historique de la carcasse (`CarcasseHistory`) : une
+  version postérieure à la transmission prouve que le serveur la lui a envoyée. Pas de ligne : jamais envoyée
+  (hors périmètre, ou aucun pull depuis). La ligne prouve l'envoi, pas l'enregistrement sur l'appareil.
+
+  ```sql
+  SELECT l.user_id, u.email, l.zacharie_carcasse_id, l.carcasse_updated_at, l.downloaded_at, l.app_version
+  FROM "CarcasseLecture" l JOIN "User" u ON u.id = l.user_id
+  WHERE l.zacharie_carcasse_id IN (SELECT zacharie_carcasse_id FROM "Carcasse" WHERE fei_numero = $1)
+  ORDER BY l.downloaded_at DESC;
+  ```
+
 - **Notification non reçue** : `"NotificationLog"` par `user_id` + `action` ; les déclencheurs sont dans
   `runCarcasseUpdateSideEffects` (`API/utils/carcasse-side-effects.ts`) ; ils comparent l'ancienne et la nouvelle
   ligne, donc un champ inchangé ne notifie pas. Emails : `doc/emails.md`.

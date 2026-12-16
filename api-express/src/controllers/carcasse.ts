@@ -13,6 +13,7 @@ import { RequestWithUser } from '~/types/request';
 import { entityFicheSelect, type EntityWithUserRelation } from '~/types/entity';
 import z from 'zod';
 import { capture } from '~/third-parties/sentry';
+import { recordCarcasseLecture } from '~/utils/record-carcasse-lecture';
 import { userFeiSelect } from '~/types/user';
 import {
   findScopeCarcassesPage,
@@ -276,6 +277,7 @@ router.get(
       },
       error: '',
     });
+    await recordCarcasseLecture(req.user.id, pageCarcasses, req.headers);
   })
 );
 
