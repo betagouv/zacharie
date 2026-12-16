@@ -195,7 +195,6 @@ function getTransportLabel(
 
 interface GroupFieldErrors {
   recipientEntityId?: string;
-  partageChasseurs?: string;
   carcasseIds?: string;
   depotType?: string;
   depotEntityId?: string;
@@ -219,9 +218,6 @@ function getGroupFieldErrors(
   const errors: GroupFieldErrors = {};
   if (!group.recipientEntityId) {
     errors.recipientEntityId = 'Veuillez sélectionner le prochain détenteur des carcasses';
-  }
-  if (isPartageEntreChasseurs(group) && group.partageChasseurs.length === 0) {
-    errors.partageChasseurs = 'Veuillez ajouter au moins un chasseur';
   }
   if (group.carcasseIds.length === 0) {
     errors.carcasseIds = 'Veuillez sélectionner au moins une carcasse pour ce destinataire';
@@ -257,7 +253,7 @@ function getGroupFieldErrors(
 // Champs validés à chaque étape de la modale, avant de pouvoir passer à la suivante.
 const STEP_FIELDS: Record<string, Array<keyof GroupFieldErrors>> = {
   Destinataire: ['recipientEntityId'],
-  Chasseurs: ['partageChasseurs'],
+  Chasseurs: [],
   Carcasses: ['carcasseIds'],
   Stockage: ['depotType', 'depotEntityId', 'depotDate'],
   Transport: ['transportType', 'transportDate'],
@@ -266,7 +262,6 @@ const STEP_FIELDS: Record<string, Array<keyof GroupFieldErrors>> = {
 // Priority order used to surface a single message for the global validation string.
 const GROUP_FIELD_ERROR_ORDER: Array<keyof GroupFieldErrors> = [
   'recipientEntityId',
-  'partageChasseurs',
   'carcasseIds',
   'depotType',
   'depotEntityId',
@@ -331,9 +326,11 @@ function DispatchGroupCard({
       {isUsageDomestique(group) ? (
         <p className="text-sm/4">Je garde ces carcasses pour moi</p>
       ) : isPartageEntreChasseurs(group) ? (
-        <p className="text-sm/4 break-words">
-          {group.partageChasseurs.map(getPartageChasseurDisplay).join(', ')}
-        </p>
+        group.partageChasseurs.length > 0 && (
+          <p className="text-sm/4 break-words">
+            {group.partageChasseurs.map(getPartageChasseurDisplay).join(', ')}
+          </p>
+        )
       ) : (
         <p className="text-sm/4">{getDepotLabel(group, entities)}</p>
       )}
@@ -702,14 +699,12 @@ function PartageChasseursField({
   chasseurs,
   suggestions,
   raccourcisMasques,
-  error,
   onChange,
   onMasquerRaccourci,
 }: {
   chasseurs: PartageChasseur[];
   suggestions: PartageChasseur[];
   raccourcisMasques: string[];
-  error?: string;
   onChange: (chasseurs: PartageChasseur[]) => void;
   onMasquerRaccourci: (email: string) => void;
 }) {
@@ -779,7 +774,7 @@ function PartageChasseursField({
     <div className="space-y-4">
       <p className="mb-0 text-sm text-gray-600">
         Chaque chasseur reçoit la fiche par email. S'il a un compte Zacharie, il la retrouve aussi dans
-        l'application.
+        l'application. Cette liste est facultative. Sans chasseur, la fiche est clôturée sans être envoyée.
       </p>
       {raccourcis.length > 0 && !complet && (
         <ul
@@ -859,7 +854,6 @@ function PartageChasseursField({
           Ajouter
         </Button>
       </fieldset>
-      {error && <p className="fr-error-text mt-0">{error}</p>}
       {chasseurs.length > 0 && (
         <PartageChasseursTable
           chasseurs={chasseurs}
@@ -1088,7 +1082,6 @@ function DispatchGroupForm({
             chasseurs={group.partageChasseurs}
             suggestions={partageSuggestions}
             raccourcisMasques={raccourcisPartageMasques}
-            error={errorFor('partageChasseurs')}
             onChange={(partageChasseurs) => onChange({ partageChasseurs })}
             onMasquerRaccourci={onMasquerRaccourciPartage}
           />
@@ -2280,7 +2273,7 @@ export default function DestinataireSelectPremierDetenteur({
                 canEdit={false}
                 onEdit={() => {}}
                 onShowPartage={
-                  isPartageEntreChasseurs(group)
+                  isPartageEntreChasseurs(group) && group.partageChasseurs.length > 0
                     ? () => {
                         setPartageAfficheChasseurs(group.partageChasseurs);
                         partageChasseursModal.open();
