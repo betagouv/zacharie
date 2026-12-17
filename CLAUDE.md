@@ -94,6 +94,24 @@ Handles offline caching. Changes can break the app for all users until they forc
 - **`fei_intermediaire_id` in Log model**: marked `// TO DELETE` but still present. Don't delete without checking dependencies.
 - **`WORKING_FOR_ENTITY_RELATED_WITH` and `NONE` in `EntityRelationType`**: deduced client-side, not stored in DB. Comments explain this.
 
+## ADR: specs and decisions (`doc/adr/`)
+
+The reason of a product or technical rule lives in `doc/adr/`, not in a code comment. Comments spread everywhere, go stale and contradict each other. Read `doc/adr/README.md` for the format (one file per domain: spec + dated decision register).
+
+| Domain                                      | File                                       |
+| ------------------------------------------- | ------------------------------------------ |
+| Logout, session swap, WebView navigation    | `doc/adr/deconnexion.md`                   |
+| `/sync` write permissions (who writes what) | `doc/adr/droits-ecriture-sync.md`          |
+| Ventes / dons of the premier détenteur      | `doc/adr/ventes-dons-premier-detenteur.md` |
+
+- Before you change one of these domains, read its file.
+- **Do not write code comments**, except when a line cannot be understood without one. Never write the reason of a rule, the history of a change or a security justification in a comment.
+- If a line looks like a bug without its reason, write one short comment with the decision id: `// SYNC-17 : le commerce de détail n'écrit jamais une carcasse`.
+- When you change or add a rule: in the same change, update the spec (section 2) and add a decision (section 3) with its **date** and its PR or commit, its context and its reason.
+- When you touch code that has an old long comment about a rule: move its content to the ADR file, then delete or shorten the comment. Find the date and the PR of the decision with `git log -S`. Do not clean the comments of code you do not touch.
+- **Ask, do not invent.** If you do not know or do not understand the reason of a rule, ask the user in the session, one question at a time, with your hypothesis. Until the answer comes, write "Pourquoi : non consigné" and add the rule to the open questions of the file.
+- A domain with no ADR file yet: propose to create the file when the work on it is not trivial.
+
 ## Cron Jobs
 
 `api-express/src/cronjobs/index.ts` registers 3 crons (disabled in dev/test):
@@ -142,6 +160,7 @@ Once the change is done and verified, before handing back, always propose:
 2. **A commit message** (see Commits).
 3. **A test**: a new or updated e2e spec (or vitest for backend logic) that covers the fix/feat. Name the spec file and the seed state. Write it when the user agrees.
 4. **The PR description**, in the PR #776 format (see Pull Requests).
+5. **The ADR update**, if the change adds or changes a rule: name the file and the decision id.
 
 ## Preferences
 
@@ -149,7 +168,7 @@ Once the change is done and verified, before handing back, always propose:
 - Prettier (config in each package.json): `singleQuote: true, trailingComma: "es5", semi: true, printWidth: 110, tabWidth: 2`. The frontend adds `singleAttributePerLine: true` + the `prettier-plugin-tailwindcss` plugin (class sorting) — don't reformat frontend files with the bare root config.
 - Prefer separate API routes for distinct data sections.
 - Default to the simplest option in first iterations; no conditional UX unless explicitly requested.
-- Comments are simple and describe the app's current behavior — only when the code isn't self-explanatory. Never narrate the change or the decision made during a session ("on change d'avis, finalement on fait X au lieu de Y"). Write `// on fait X car ...`, not the story of how we got there.
+- **No code comments**, except when a line cannot be understood without one (a tricky line, a data format, a workaround). The reason of a rule goes in `doc/adr/`, never in a comment. See "ADR: specs and decisions".
 
 ## Success Criteria
 

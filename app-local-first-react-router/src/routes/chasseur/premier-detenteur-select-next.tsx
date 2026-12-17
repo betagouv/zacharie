@@ -63,6 +63,7 @@ export interface DestinatairePremierDetenteurHandle {
   submit: () => void;
 }
 
+// Spec et décisions : doc/adr/ventes-dons-premier-detenteur.md
 // Une vente / un don = un prochain détenteur + son stockage + son transport + les carcasses concernées.
 interface DispatchGroup {
   id: string;
@@ -80,8 +81,7 @@ interface DispatchGroup {
 // Étape « Carcasses » : soit tout part chez le destinataire, soit le chasseur retire ce qui reste.
 type CarcasseMode = 'all' | 'partial';
 
-// Dans le wizard, l'usage domestique privé est un destinataire comme un autre, sauf que rien
-// ne bouge : pas de prochain détenteur, pas de stockage, pas de transport.
+// VD-05 : garder est un destinataire comme un autre, sans stockage ni transport
 function isUsageDomestique(group: Pick<DispatchGroup, 'recipientEntityId'>): boolean {
   return group.recipientEntityId === USAGE_DOMESTIQUE_ID;
 }
@@ -158,8 +158,7 @@ const confirmDeleteDispatchModal = createModal({
   id: 'confirm-delete-dispatch-modal-pd',
 });
 
-// Le transport est à renseigner par le premier détenteur sauf quand le prochain détenteur
-// vient chercher les carcasses lui-même (collecteur) ou est en bout de chaîne (conso final, circuit court).
+// §2.2 : pas de transport quand le destinataire vient chercher les carcasses ou est en bout de chaîne
 function needTransportForType(type?: EntityTypes | null): boolean {
   if (
     type === EntityTypes.CONSOMMATEUR_FINAL ||
@@ -470,8 +469,7 @@ function CarcasseChip({
 }
 
 // === Étape 2 — Carcasses ===
-// Dans la très grande majorité des cas tout part chez le même destinataire : on propose donc
-// « toutes » par défaut, et le chasseur retire une à une les carcasses qui restent à attribuer.
+// VD-04 : « toutes » par défaut, le chasseur retire ce qui reste
 function CarcassesStep({
   canEdit,
   mode,
@@ -928,10 +926,7 @@ function DispatchGroupForm({
   // le nom tapé dans la recherche préremplit la raison sociale du destinataire à créer
   const [nomPartenaireACreer, setNomPartenaireACreer] = useState('');
 
-  // On propose d'abord les destinataires enregistrés les plus récents et « Moi-même » ou « Repas de
-  // chasse » (seul choix proposé tant que le chasseur n'a enregistré aucun destinataire), la recherche
-  // restant accessible via « Envoyer à un autre destinataire ». Un destinataire déjà choisi hors de ces
-  // boutons (via la recherche) s'affiche dans la recherche.
+  // VD-07 : destinataires enregistrés les plus récents d'abord, recherche derrière « Envoyer à un autre destinataire »
   const [showAllDestinataires, setShowAllDestinataires] = useState(
     () =>
       !!group.recipientEntityId &&
@@ -1383,8 +1378,7 @@ export default function DestinataireSelectPremierDetenteur({
   disabled?: boolean;
   submitRef?: MutableRefObject<DestinatairePremierDetenteurHandle | null>;
   hideSubmitButton?: boolean;
-  // true quand les carcasses restent toutes chez le premier détenteur (usage domestique, repas de
-  // chasse) : la fiche est clôturée, pas transmise.
+  // VD-08 : tout est gardé, la fiche est clôturée, pas transmise
   onClotureChange?: (cloture: boolean) => void;
 }) {
   const params = useParams();
@@ -1401,8 +1395,7 @@ export default function DestinataireSelectPremierDetenteur({
   const circuitCourtIds = useCircuitCourtIds();
 
   const isDispatchModalOpen = useIsModalOpen(dispatchModal);
-  // Création inline (pas de modale imbriquée dans la modale de vente / don) : pendant la saisie,
-  // le pied de la modale ne propose que « Annuler », le formulaire a son propre bouton d'enregistrement
+  // VD-03 : création dans la modale, pas de modale imbriquée ; le pied ne propose alors que « Annuler »
   const [creatingPartenaire, setCreatingPartenaire] = useState(false);
   const [creatingCcg, setCreatingCcg] = useState(false);
   useEffect(() => {
@@ -1417,9 +1410,7 @@ export default function DestinataireSelectPremierDetenteur({
 
   const fei = feis[params.fei_numero!];
 
-  // Quand le premier détenteur est une association, elle peut garder les carcasses pour un repas de
-  // chasse : c'est elle le destinataire, mais avec le rôle « repas de chasse ou associatif ».
-  // On présente donc l'association sous ce type dans tout le wizard (étapes, trichine, transmission).
+  // VD-08 : l'association qui garde ses carcasses est le destinataire, avec le type « repas de chasse ou associatif »
   const repasDeChasseEntityId = fei.premier_detenteur_entity_id;
   const entities = useMemo(() => {
     if (!repasDeChasseEntityId || !storeEntities[repasDeChasseEntityId]) return storeEntities;
@@ -1451,16 +1442,14 @@ export default function DestinataireSelectPremierDetenteur({
     [carcassesRestantes]
   );
 
-  // le store contient aussi les CCG vus sur des fiches (relation NONE) : le serveur refuse un dépôt
-  // dans un CCG que le chasseur n'a pas enregistré, sauf s'il est déjà le dépôt d'une carcasse de la fiche
+  // VD-06 : CCG enregistrés par le chasseur, ou déjà dépôt d'une carcasse de la fiche
   const depotsDeLaFiche = new Set(allCarcasses.map((c) => c.premier_detenteur_depot_entity_id));
   const ccgs = ccgsIds
     .map((id) => entities[id])
     .filter((entity) => entity.relation !== EntityRelationType.NONE || depotsDeLaFiche.has(entity.id));
   const etgs = etgsIds.map((id) => entities[id]);
   const collecteursPros = collecteursProIds.map((id) => entities[id]);
-  // le store contient aussi les partenaires circuit court vus sur des fiches (relation NONE) :
-  // on ne propose que ceux que le chasseur a lui-même enregistrés
+  // VD-06 : partenaires circuit court enregistrés par le chasseur seulement
   const circuitCourt = circuitCourtIds
     .map((id) => entities[id])
     .filter((entity) => entity.relation !== EntityRelationType.NONE);
@@ -1473,8 +1462,7 @@ export default function DestinataireSelectPremierDetenteur({
     ];
   }, [etgs, collecteursPros, circuitCourt]);
 
-  // Destinataires enregistrés par le chasseur, du plus récemment utilisé au plus ancien
-  // (d'après les carcasses présentes localement), puis ceux jamais utilisés.
+  // VD-07 : du plus récemment utilisé au plus ancien, puis ceux jamais utilisés
   const destinatairesEnregistres = useMemo(() => {
     const derniereUtilisation: Record<string, number> = {};
     for (const carcasse of Object.values(allStoreCarcasses)) {
@@ -1506,8 +1494,7 @@ export default function DestinataireSelectPremierDetenteur({
     return ccgs.filter((entity) => entity.relation === EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY);
   }, [ccgs]);
 
-  // Toujours proposé : « moi-même » si le premier détenteur est le chasseur, « repas de chasse »
-  // si c'est son association.
+  // VD-08 : « moi-même » pour le chasseur, « repas de chasse » pour son association
   const destinataireDuPremierDetenteur = useMemo(() => {
     if (repasDeChasseEntityId) {
       return {
@@ -1589,14 +1576,11 @@ export default function DestinataireSelectPremierDetenteur({
   // Raccourcis retirés par le chasseur : ils ne sont plus proposés sur cette fiche.
   const [raccourcisPartageMasques, setRaccourcisPartageMasques] = useState<string[]>([]);
 
-  // Ventes / dons déjà transmis. La transmission est portée par les carcasses, pas par un lot en base :
-  // on les regroupe par destinataire + stockage + transport pour reconstituer les cartes en revenant
-  // sur la fiche, sinon une transmission partielle laisse la liste vide.
+  // VD-03 : pas de lot en base, les ventes transmises sont reconstruites depuis les carcasses
   const ventesDonsDejaEnvoyes = useMemo(() => {
     const parSignature = new Map<string, DispatchGroup>();
     for (const carcasse of carcassesDejaEnvoyees) {
-      // Les carcasses gardées pour soi n'ont ni destinataire ni stockage ni transport :
-      // elles forment un lot à part, sinon elles se mélangeraient dans une signature toute vide.
+      // VD-05 : les carcasses gardées forment un groupe à part
       const usageDomestique = !!carcasse.consommateur_final_usage_domestique;
       // Les carcasses partagées entre chasseurs aussi, par liste de chasseurs.
       const partageChasseurs = carcasse.partage_entre_chasseurs_at ? getPartageChasseurs(carcasse) : null;
@@ -1669,9 +1653,7 @@ export default function DestinataireSelectPremierDetenteur({
     [carcassesRestantes, assignedCarcasseIds]
   );
 
-  // Les carcasses qu'un lot peut prendre sans en priver un autre : celles qui ne sont dans aucune
-  // autre vente / aucun autre don. Reprendre une carcasse déjà attribuée reste possible, mais c'est
-  // un geste explicite dans l'étape « Carcasses ».
+  // §2.4 : carcasses libres = dans aucune autre vente ; reprendre une carcasse attribuée est un geste explicite
   const getCarcassesLibresIds = useCallback(
     (groupId: string | null) => {
       const prisesAilleurs = new Set(
@@ -1696,8 +1678,7 @@ export default function DestinataireSelectPremierDetenteur({
         prochainsDetenteurs.some((entity) => entity.id === prefilledRecipientId)
           ? prefilledRecipientId
           : null,
-      // On part de toutes les carcasses encore libres : le chasseur n'a qu'à retirer ce qui ne
-      // part pas chez ce destinataire.
+      // VD-04 : on part de toutes les carcasses libres
       carcasseIds: libresIds,
       depotType:
         isFirst && prefilledInfos?.premier_detenteur_depot_type
@@ -1724,10 +1705,7 @@ export default function DestinataireSelectPremierDetenteur({
     dispatchModal.open();
   }, [dispatchGroups.length, prefilledInfos, prochainsDetenteurs, getCarcassesLibresIds]);
 
-  // L'état initial des lots est figé au montage. Une carcasse créée après coup rejoint donc le lot
-  // par défaut, sinon elle reste en arrière : la fiche part sans elle et elle devient orpheline,
-  // impossible à transmettre comme à clôturer. Symétriquement on retire des lots les carcasses qui
-  // ne sont plus à envoyer (supprimées, ou parties dans un autre lot).
+  // VD-02 : une carcasse créée après coup rejoint le lot par défaut, une carcasse qui n'est plus à envoyer en sort
   const knownCarcasseIdsRef = useRef<Set<string>>(new Set(carcassesRestantesIds));
   useEffect(() => {
     const restantes = new Set(carcassesRestantesIds);
@@ -1815,8 +1793,7 @@ export default function DestinataireSelectPremierDetenteur({
     [dispatchGroups, draft?.id]
   );
 
-  // Étape « Carcasses » seulement s'il y a de quoi répartir : avec une seule carcasse
-  // elle n'apporte rien, la carcasse part avec la vente / le don.
+  // VD-03 : une seule carcasse, pas d'étape « Carcasses »
   const showCarcasseSelector = carcassesRestantes.length > 1;
 
   const draftCarcasseToGroupLabel = useMemo(() => {
@@ -1996,16 +1973,13 @@ export default function DestinataireSelectPremierDetenteur({
     });
   }, []);
 
-  // Une vente / un don peut se retrouver sans carcasse après coup : une autre vente les a reprises,
-  // ou elles ont été supprimées du bloc carcasses. On bloque alors la transmission — sinon la fiche
-  // part avec un destinataire qui ne reçoit rien.
+  // VD-03 : une vente / un don sans carcasse bloque la transmission
   const emptyDispatchGroups = useMemo(
     () => dispatchGroups.filter((group) => group.carcasseIds.length === 0),
     [dispatchGroups]
   );
 
-  // Les carcasses non attribuées, elles, ne bloquent pas : on peut ne transmettre qu'une partie de
-  // la fiche, le reste est simplement signalé par une alerte.
+  // VD-03 : des carcasses non attribuées ne bloquent pas (transmission partielle)
   const globalValidationError = useMemo(() => {
     if (dispatchGroups.length === 0) {
       return 'Veuillez ajouter au moins un destinataire';
@@ -2044,7 +2018,7 @@ export default function DestinataireSelectPremierDetenteur({
   const notActivated = !user.activated;
 
   const handleSubmit = () => {
-    // Compte pas encore activé (CFEI non validé) : préparation autorisée, transmission bloquée.
+    // SYNC-01 : compte non activé, préparation permise, transmission bloquée
     if (notActivated) {
       return;
     }
@@ -2110,8 +2084,7 @@ export default function DestinataireSelectPremierDetenteur({
         // le membre de l'association qui transmet devient le détenteur courant
         current_owner_user_id: user.id,
         current_owner_user_name_cache: `${user.prenom} ${user.nom_de_famille}`,
-        // le destinataire est une entité : on efface le premier détenteur posé comme next_owner_user_id
-        // à la désignation, sinon la fiche reste « À compléter » chez lui
+        // VD-09 : sinon la fiche reste « À compléter » chez le premier détenteur
         next_owner_user_id: null,
         next_owner_user_name_cache: null,
         next_owner_entity_id: group.recipientEntityId,
@@ -2238,8 +2211,7 @@ export default function DestinataireSelectPremierDetenteur({
             iconId: 'fr-icon-delete-bin-line',
             className: 'text-error-main-525',
             doClosesModal: false,
-            // On ferme la modale d'édition avant d'ouvrir la confirmation :
-            // les modales DSFR ne s'empilent pas proprement (verrou de scroll booléen).
+            // VD-03 : les modales DSFR ne s'empilent pas
             onClick: () => {
               dispatchModal.close();
               confirmDeleteDispatchModal.open();

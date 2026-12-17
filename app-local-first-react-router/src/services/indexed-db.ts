@@ -26,8 +26,7 @@ async function deleteDB() {
   return await delMany(ks, customStore);
 }
 
-// Le JWT natif joue le rôle du cookie de session web : clearCache ne le supprime pas, c'est
-// disconnect() qui l'efface. Le connect-as garde ainsi le jeton qu'il vient de recevoir.
+// DECO-05 : clearCache garde le JWT natif, seul disconnect() l'efface
 export const NATIVE_TOKEN_KEY = 'zacharie_native_jwt';
 
 function getClearableLocalStorageKeys() {
@@ -41,7 +40,7 @@ function getClearableLocalStorageKeys() {
   return clearableKeys;
 }
 
-// Résout toujours (false après 10 tentatives) pour ne jamais bloquer une déconnexion.
+// DECO-05 : se termine toujours, pour ne jamais bloquer une déconnexion
 export async function clearCache(calledFrom = 'not defined', iteration = 0): Promise<boolean> {
   console.log(`clearing cache from ${calledFrom}, iteration ${iteration}`);
   if (iteration > 10) {
