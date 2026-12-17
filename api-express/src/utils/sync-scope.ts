@@ -59,12 +59,7 @@ export async function createSyncScope(user: User): Promise<SyncScope> {
     for (const carcasse of accessible) granted.add(carcasse.zacharie_carcasse_id);
   }
 
-  // Le rattachement direct s'arrête aux colonnes de la fiche qui nomment un utilisateur. La
-  // désignation d'une entité comme premier détenteur n'en est pas une : côté lecture elle n'ouvre la
-  // fiche qu'une fois celle-ci sortie de l'examinateur initial (voir `getCarcasseAccessWhere`), une
-  // condition qui se lit sur les carcasses et n'existe pas sur la fiche. On la laisse donc à
-  // `canWriteFei`, qui l'évalue là où elle vit — l'asso désignée obtient l'écriture par le décompte
-  // de ses carcasses, exactement quand elle obtient la lecture.
+  // Le rattachement direct s'arrête aux colonnes de la fiche qui nomment un utilisateur.
   function isFeiOwner(fei: FeiOwnershipFields): boolean {
     if (fei.created_by_user_id === user.id) return true;
     if (fei.examinateur_initial_user_id === user.id) return true;
@@ -101,10 +96,14 @@ export async function createSyncScope(user: User): Promise<SyncScope> {
     },
     isFeiOwner,
     isPremierDetenteur,
-    // Une fiche est modifiable par un rattaché, ou par un détenteur aval tant qu'il en détient au
-    // moins une carcasse — même règle que `/carcasse/refusees/:fei_numero`.
+    // Une fiche est modifiable par son créateur et son examinateur initial. Les autres l'écrivent
+    // quand ils la lisent, donc tant qu'ils en détiennent au moins une carcasse — même règle que
+    // `/carcasse/refusees/:fei_numero`. C'est le cas du premier détenteur désigné (un autre chasseur,
+    // ou les membres de l'asso) : la lecture ne lui ouvre la fiche qu'une fois l'examen certifié, et
+    // si l'examinateur est activé (voir `getCarcasseAccessWhere`), des conditions qui se lisent sur
+    // les carcasses et pas sur la fiche. Il obtient l'écriture exactement quand il obtient la lecture.
     async canWriteFei(fei) {
-      if (isFeiOwner(fei)) return true;
+      if (fei.created_by_user_id === user.id || fei.examinateur_initial_user_id === user.id) return true;
       if (!accessWhere) return false;
       const carcassesInScope = await prisma.carcasse.count({
         where: { fei_numero: fei.numero, ...accessWhere },
