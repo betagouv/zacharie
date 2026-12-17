@@ -37,9 +37,12 @@ export async function getCarcasseAccessWhere(
         {
           ...EXAMINATEUR_INITIAL_ACTIVE,
           OR: [
-            { premier_detenteur_user_id: user.id },
-            // Désignation du premier détenteur (asso) : on n'expose la fiche aux membres de l'entité
-            // qu'une fois la fiche réellement transmise (sortie de l'examinateur initial).
+            // Désignation du premier détenteur (autre chasseur ou asso) : on n'expose la fiche qu'une
+            // fois l'examen certifié (sortie de l'examinateur initial).
+            {
+              premier_detenteur_user_id: user.id,
+              current_owner_role: { not: FeiOwnerRole.EXAMINATEUR_INITIAL },
+            },
             {
               premier_detenteur_entity_id: { in: entityIds },
               current_owner_role: { not: FeiOwnerRole.EXAMINATEUR_INITIAL },
@@ -50,7 +53,10 @@ export async function getCarcasseAccessWhere(
             },
             { prev_owner_entity_id: { in: entityIds } },
             { current_owner_entity_id: { in: entityIds } },
-            { next_owner_user_id: user.id },
+            {
+              next_owner_user_id: user.id,
+              current_owner_role: { not: FeiOwnerRole.EXAMINATEUR_INITIAL },
+            },
             { prev_owner_user_id: user.id },
             { current_owner_user_id: user.id },
           ],
@@ -128,13 +134,13 @@ export function getCarcasseScopeBranches(
     const active = EXAMINATEUR_INITIAL_ACTIVE_SQL;
     const transmise = Prisma.sql`AND c.current_owner_role <> ${FeiOwnerRole.EXAMINATEUR_INITIAL}::"FeiOwnerRole" ${active}`;
     return [
-      isUser('c.premier_detenteur_user_id', active),
+      isUser('c.premier_detenteur_user_id', transmise),
       isUser('c.examinateur_initial_user_id'),
       ...inEntities('c.premier_detenteur_entity_id', transmise),
       ...inEntities('c.next_owner_entity_id', transmise),
       ...inEntities('c.prev_owner_entity_id', active),
       ...inEntities('c.current_owner_entity_id', active),
-      isUser('c.next_owner_user_id', active),
+      isUser('c.next_owner_user_id', transmise),
       isUser('c.prev_owner_user_id', active),
       isUser('c.current_owner_user_id', active),
     ];

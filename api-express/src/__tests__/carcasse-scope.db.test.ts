@@ -72,8 +72,23 @@ const ROWS: Record<string, Row> = {
   'next-e1-examinateur': { ms: 170, next: 'E1', role: FeiOwnerRole.EXAMINATEUR_INITIAL },
   'prev-e2': { ms: 180, prev: 'E2' },
   'user-examinateur': { ms: 190, userField: 'examinateur_initial_user_id' },
-  'user-premier-detenteur': { ms: 200, userField: 'premier_detenteur_user_id' },
-  'user-next': { ms: 210, userField: 'next_owner_user_id' },
+  'user-premier-detenteur': {
+    ms: 200,
+    userField: 'premier_detenteur_user_id',
+    role: FeiOwnerRole.PREMIER_DETENTEUR,
+  },
+  'user-next': { ms: 210, userField: 'next_owner_user_id', role: FeiOwnerRole.PREMIER_DETENTEUR },
+  // désigné premier détenteur, examen pas encore certifié : pas encore visible
+  'user-premier-detenteur-examinateur': {
+    ms: 212,
+    userField: 'premier_detenteur_user_id',
+    role: FeiOwnerRole.EXAMINATEUR_INITIAL,
+  },
+  'user-next-examinateur': {
+    ms: 214,
+    userField: 'next_owner_user_id',
+    role: FeiOwnerRole.EXAMINATEUR_INITIAL,
+  },
   'user-prev': { ms: 220, userField: 'prev_owner_user_id' },
   'user-current': { ms: 230, userField: 'current_owner_user_id' },
   'svi-autre': { ms: 240, svi: 'AUTRE', sviAssigned: true },

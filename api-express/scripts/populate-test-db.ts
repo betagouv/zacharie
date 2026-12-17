@@ -961,8 +961,27 @@ Christine
           prev_owner_role: FeiOwnerRole.EXAMINATEUR_INITIAL,
         }),
       });
+      // examinateur@ (activé) a choisi premier-detenteur@ comme premier détenteur, sans certifier l'examen
+      const feiNonCertifiee = await prisma.fei.create({
+        data: {
+          ...feiValidatedByExaminateur,
+          numero: 'ZACH-20250709-QZ6E0-165247',
+          examinateur_initial_approbation_mise_sur_le_marche: null,
+          examinateur_initial_date_approbation_mise_sur_le_marche: null,
+        },
+      });
+      await prisma.carcasse.createMany({
+        data: getCarcasses(feiNonCertifiee, {
+          current_owner_user_id: 'QZ6E0',
+          current_owner_user_name_cache: 'Marie Martin',
+          current_owner_role: FeiOwnerRole.EXAMINATEUR_INITIAL,
+          next_owner_user_id: '0Y545',
+          next_owner_user_name_cache: 'Pierre Petit',
+          next_owner_role: FeiOwnerRole.PREMIER_DETENTEUR,
+        }),
+      });
       console.log(
-        'ASSOCIATION_COMPTE_NON_ACTIVE seeded: une fiche de l’asso, une fiche du compte non activé'
+        'ASSOCIATION_COMPTE_NON_ACTIVE seeded: une fiche de l’asso, une du compte non activé, une non certifiée'
       );
     }
     if (role === FeiOwnerRole.ETG) {

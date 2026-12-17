@@ -49,6 +49,8 @@ Tout passe par **Brevo** — pas de SMTP / nodemailer / autre.
 
 Toutes via `sendNotificationToUser`. Dédup via `NotificationLog`. Déclenchées depuis les side-effects de sync (`controllers/sync.ts`).
 
+« FEI attribuée à un user » et « FEI attribuée à une entité » partent quand le destinataire peut lire la fiche : au choix du destinataire si l'examen est déjà certifié, sinon à la certification (`current_owner_role` sort de `EXAMINATEUR_INITIAL`). « FEI désattribuée » ne part que si l'ancien destinataire voyait déjà la fiche.
+
 Un compte pas encore activé ne déclenche aucune des notifications « FEI attribuée », « FEI transmise » ni « Partage entre chasseurs » (`runCarcasseUpdateSideEffects` s'arrête avant) : ses fiches ne sont visibles que par lui.
 
 | Déclencheur                                | Destinataire                                                                                                       | Objet                                                                                                                                                       | Fichier                                                                |

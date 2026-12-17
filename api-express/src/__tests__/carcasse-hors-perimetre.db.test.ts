@@ -4,6 +4,7 @@ import {
   EntityRelationStatus,
   EntityRelationType,
   EntityTypes,
+  FeiOwnerRole,
   PrismaClient,
   UserRoles,
 } from '@prisma/client';
@@ -93,9 +94,13 @@ describe.skipIf(!VITEST_DB_URL)('carcasses hors périmètre sur une vraie base',
 
     // chasseur : une carcasse de son périmètre, une déposée dans son CCG ET dans son périmètre, deux
     // seulement déposées dans son CCG (colonnes de détenteur à NULL)
-    await carcasse('FEI-CCG', 'perimetre', { premier_detenteur_user_id: chasseur.id });
+    await carcasse('FEI-CCG', 'perimetre', {
+      premier_detenteur_user_id: chasseur.id,
+      current_owner_role: FeiOwnerRole.PREMIER_DETENTEUR,
+    });
     await carcasse('FEI-CCG', 'ccg-et-perimetre', {
       premier_detenteur_user_id: chasseur.id,
+      current_owner_role: FeiOwnerRole.PREMIER_DETENTEUR,
       premier_detenteur_depot_entity_id: id('CCG'),
     });
     await carcasse('FEI-CCG', 'ccg-depot-premier-detenteur', {
