@@ -209,7 +209,7 @@ fiche :
 - **Décision** : voir « Suppression » en 2.2.
 - **Pourquoi** : l'auteur d'une carcasse ajoutée en aval l'annule avec sa demande, même règle que
   l'annulation côté client. La raison de la limite « pas prise en charge en aval » pour les
-  chasseurs n'est pas consignée (question ouverte 6).
+  chasseurs n'est pas consignée (question ouverte 5).
 - **Détail technique** : les carcasses sont synchronisées avant les demandes de modification, donc
   l'annulation de la demande arrive après la suppression de la carcasse : on regarde la demande
   encore en attente. Une carcasse créée et annulée avant sa première synchro n'a pas encore de
@@ -357,7 +357,8 @@ fiche :
     Même règle en lecture et en écriture. Code : `carcasse-access.ts` (`EXAMINATEUR_INITIAL_ACTIVE`).
   - Un compte non activé n'accède pas aux fiches de ses entités, même s'il en est administrateur.
     Code : `user-entities.ts`.
-  - Il ne déclenche aucune notification d'attribution, de transmission ou de partage. Code :
+  - Un premier détenteur non activé ne peut pas partager une fiche entre chasseurs.
+  - Un compte non activé ne déclenche aucune notification d'attribution, de transmission ou de partage. Code :
     `carcasse-side-effects.ts`.
   - À l'activation, ses fiches arrivent chez les autres chasseurs à leur prochain chargement, sans
     notification. Code : `carcasses-reload.ts` (`onUserActivationChange`).
@@ -370,16 +371,18 @@ fiche :
   chasseurs jusqu'au contrôle d'intégrité, au plus 6 h (`doc/rechargement-complet.md`).
 - **Statut** : active.
 
-### SYNC-22 — Les membres d'une association voient la fiche dès la certification de l'examen (2026-06-22, #469)
+### SYNC-22 — Le premier détenteur voit la fiche dès la certification de l'examen (2026-06-22, #469)
 
-- **Type** : produit. Choix confirmé le 2026-12-17.
-- **Décision** : quand un compte activé nomme une association comme premier détenteur, les autres
-  membres voient la fiche dès que l'examen est certifié (case « J'ai certifié »), sans attendre le clic
-  sur « Transmettre ». Avant la certification, ils ne la voient pas. Code : `carcasse-access.ts`
-  (`current_owner_role` différent de `EXAMINATEUR_INITIAL`).
+- **Type** : produit. Précisé le 2026-12-17.
+- **Décision** : quand un compte activé nomme un premier détenteur, celui-ci voit la fiche dès que
+  l'examen est certifié (case « J'ai certifié »), sans attendre le clic sur « Transmettre ». Avant la
+  certification, il ne la voit pas. La règle est la même pour les membres d'une association et pour une
+  autre personne. Code : `carcasse-access.ts` (`current_owner_role` différent de `EXAMINATEUR_INITIAL`).
 - **Pourquoi** : demande produit. Le détail de la raison n'est pas consigné.
-- **Rejeté** (2026-12-17) : montrer la fiche dès le choix de l'association, avant la certification.
-- **Statut** : active, pour un compte activé (SYNC-21).
+- **Rejeté** (2026-12-17) : montrer la fiche dès le choix du premier détenteur, avant la certification.
+- **Écart connu** : le code n'applique la condition qu'aux associations. Une autre personne voit la
+  fiche dès qu'elle est choisie (`premier_detenteur_user_id`, `next_owner_user_id`).
+- **Statut** : active pour une association, à mettre en œuvre pour une autre personne.
 
 ## 4. Questions ouvertes
 
@@ -392,8 +395,5 @@ fiche :
 4. Le titre de #1001 dit « seul le détenteur actuel peut corriger le numéro de marquage ». Dans
    `syncCarcasse`, c'est l'examinateur ou le créateur qui écrit `numero_bracelet` ; la règle du
    détenteur actuel est dans les demandes de modification. Les deux règles sont-elles voulues ?
-5. SYNC-22 : quand un compte activé nomme une autre **personne** comme premier détenteur, elle voit la
-   fiche dès la synchronisation des carcasses, sans attendre la certification. Est-ce voulu, alors que
-   les membres d'une association attendent la certification ?
-6. SYNC-08 : pourquoi l'examinateur et le premier détenteur ne suppriment-ils plus une carcasse prise
+5. SYNC-08 : pourquoi l'examinateur et le premier détenteur ne suppriment-ils plus une carcasse prise
    en charge en aval ?
