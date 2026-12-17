@@ -1,6 +1,6 @@
 # Droits d'écriture du `/sync` — qui écrit quoi
 
-Dernière vérification avec le code : 2026-12-17 (`2e06eb07`, et #1061 pour SYNC-21).
+Dernière vérification avec le code : 2026-12-17 (`2e06eb07`, et #1061 pour SYNC-21 et SYNC-22).
 
 ## 1. Périmètre
 
@@ -47,6 +47,8 @@ Mots utilisés ici :
   au-delà. Ce refus est **transitoire** (voir SYNC-01).
 - Entre chasseurs, les fiches d'un compte non activé ne sont lues et modifiées que par lui, et il
   n'a pas accès aux fiches de ses entités (voir SYNC-21).
+- Le premier détenteur choisi par l'examinateur ne lit et n'écrit la fiche qu'une fois l'examen
+  certifié (voir SYNC-22).
 
 ### 2.2 Carcasse
 
@@ -357,7 +359,9 @@ fiche :
     Même règle en lecture et en écriture. Code : `carcasse-access.ts` (`EXAMINATEUR_INITIAL_ACTIVE`).
   - Un compte non activé n'accède pas aux fiches de ses entités, même s'il en est administrateur.
     Code : `user-entities.ts`.
-  - Un premier détenteur non activé ne peut pas partager une fiche entre chasseurs.
+  - Un premier détenteur non activé ne peut pas partager une fiche entre chasseurs, même reçue d'un
+    compte activé. Le refus est transitoire, comme pour la transmission (SYNC-01). Un partage fait avant
+    une désactivation reste. Code : `sync-carcasse.ts` (`syncCarcasse`).
   - Un compte non activé ne déclenche aucune notification d'attribution, de transmission ou de partage. Code :
     `carcasse-side-effects.ts`.
   - À l'activation, ses fiches arrivent chez les autres chasseurs à leur prochain chargement, sans
@@ -371,18 +375,23 @@ fiche :
   chasseurs jusqu'au contrôle d'intégrité, au plus 6 h (`doc/rechargement-complet.md`).
 - **Statut** : active.
 
-### SYNC-22 — Le premier détenteur voit la fiche dès la certification de l'examen (2026-06-22, #469)
+### SYNC-22 — Le premier détenteur accède à la fiche dès la certification de l'examen (2026-06-22, #469 ; étendue le 2026-12-17, #1061)
 
-- **Type** : produit. Précisé le 2026-12-17.
-- **Décision** : quand un compte activé nomme un premier détenteur, celui-ci voit la fiche dès que
-  l'examen est certifié (case « J'ai certifié »), sans attendre le clic sur « Transmettre ». Avant la
-  certification, il ne la voit pas. La règle est la même pour les membres d'une association et pour une
-  autre personne. Code : `carcasse-access.ts` (`current_owner_role` différent de `EXAMINATEUR_INITIAL`).
+- **Type** : produit.
+- **Contexte** : #469 posait la condition pour les associations seulement. Une autre personne choisie
+  comme premier détenteur voyait la fiche, et était prévenue, dès le choix.
+- **Décision** : quand un compte activé nomme un premier détenteur, association ou autre personne,
+  celui-ci accède à la fiche dès que l'examen est certifié (case « J'ai certifié »), sans attendre le
+  clic sur « Transmettre ». Avant la certification :
+  - il ne la voit pas. Code : `carcasse-access.ts` (`current_owner_role` différent de
+    `EXAMINATEUR_INITIAL`) ;
+  - il ne peut pas la modifier : l'écriture suit la lecture (SYNC-02). Code : `sync-scope.ts`
+    (`canWriteFei`) ;
+  - il n'est pas prévenu : « … vous a attribué la fiche » part à la certification. S'il est remplacé
+    avant, il ne reçoit rien. Code : `carcasse-side-effects.ts` (`nextOwnerJustReceived`).
 - **Pourquoi** : demande produit. Le détail de la raison n'est pas consigné.
-- **Rejeté** (2026-12-17) : montrer la fiche dès le choix du premier détenteur, avant la certification.
-- **Écart connu** : le code n'applique la condition qu'aux associations. Une autre personne voit la
-  fiche dès qu'elle est choisie (`premier_detenteur_user_id`, `next_owner_user_id`).
-- **Statut** : active pour une association, à mettre en œuvre pour une autre personne.
+- **Rejeté** (2026-12-17) : montrer la fiche dès le choix du premier détenteur.
+- **Statut** : active.
 
 ## 4. Questions ouvertes
 
