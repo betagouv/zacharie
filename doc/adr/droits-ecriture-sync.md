@@ -1,6 +1,6 @@
 # Droits d'écriture du `/sync` — qui écrit quoi
 
-Dernière vérification avec le code : 2026-12-17 (`2e06eb07`).
+Dernière vérification avec le code : 2026-12-17 (`2e06eb07`, et #1061 pour SYNC-21).
 
 ## 1. Périmètre
 
@@ -45,6 +45,8 @@ Mots utilisés ici :
   (`isStaleWrite`).
 - Un compte non activé peut préparer sa fiche et désigner son premier détenteur, pas transmettre
   au-delà. Ce refus est **transitoire** (voir SYNC-01).
+- Entre chasseurs, les fiches d'un compte non activé ne sont lues et modifiées que par lui, et il
+  n'a pas accès aux fiches de ses entités (voir SYNC-21).
 
 ### 2.2 Carcasse
 
@@ -344,29 +346,40 @@ fiche :
   `designation-compte-non-valide.ts` (`assertCanDesignateBeforeActivation`).
 - **Statut** : active.
 
-### SYNC-21 — Tant qu'un compte n'est pas activé, rien ne sort de lui et rien n'entre (2026-12-17)
+### SYNC-21 — Les fiches d'un compte non activé ne sont visibles que par lui (2026-12-17, #1061)
 
-- **Type** : produit.
-- **Contexte** : règle précisée le 2026-12-17. Détail dans le
-  [ticket Notion](https://app.notion.com/p/incubateur-masa/439de24614be808582fcf30b54b5af45).
-- **Décision** : une fiche préparée par un compte non activé n'est visible que par lui, et personne
-  n'est notifié. Un compte non activé ne voit pas les fiches de ses entités. Pour un compte activé :
-  voir SYNC-22.
-- **Pourquoi** : un compte non vérifié peut envoyer du spam, et ne doit pas lire les données des autres.
-- **Statut** : décidée, mise en œuvre suivie dans le ticket.
+- **Type** : produit (sécurité).
+- **Contexte** : SYNC-01 laisse un compte non activé préparer sa fiche et nommer son premier
+  détenteur. Il fallait dire qui voit cette fiche avant l'activation.
+- **Décision** :
+  - Tant que l'examinateur initial n'est pas activé, aucun autre chasseur n'accède à ses fiches :
+    premier détenteur désigné, membres de l'association, partage entre chasseurs, propriétaire du CCG.
+    Même règle en lecture et en écriture. Code : `carcasse-access.ts` (`EXAMINATEUR_INITIAL_ACTIVE`).
+  - Un compte non activé n'accède pas aux fiches de ses entités, même s'il en est administrateur.
+    Code : `user-entities.ts`.
+  - Il ne déclenche aucune notification d'attribution, de transmission ou de partage. Code :
+    `carcasse-side-effects.ts`.
+  - À l'activation, ses fiches arrivent chez les autres chasseurs à leur prochain chargement, sans
+    notification. Code : `carcasses-reload.ts` (`onUserActivationChange`).
+  - La règle vaut aussi pour un compte **désactivé** (par exemple après un changement de numéro CFEI) :
+    les autres chasseurs perdent l'accès à ses fiches jusqu'à la nouvelle validation.
+  - Les collecteurs, ETG et SVI gardent les fiches déjà transmises.
+- **Pourquoi** : un compte non vérifié peut envoyer du spam, et ne doit pas lire les données des
+  autres. La règle stricte sur `activated` est la plus simple.
+- **Conséquence** : après une désactivation, une copie locale peut rester sur l'appareil des autres
+  chasseurs jusqu'au contrôle d'intégrité, au plus 6 h (`doc/rechargement-complet.md`).
+- **Statut** : active.
 
-### SYNC-22 — Les membres d'une association voient la fiche sans attendre « Transmettre » (2026-12-17)
+### SYNC-22 — Les membres d'une association voient la fiche dès la certification de l'examen (2026-06-22, #469)
 
-- **Type** : produit.
-- **Décision** : quand un compte activé nomme comme premier détenteur une association dont il est
-  membre, tous les autres membres voient la fiche immédiatement, sans clic sur « Transmettre ».
-- **Pourquoi** : demande produit.
-- **Rejeté** : attendre la transmission pour tous les comptes. Le contrôle contre le spam porte sur
-  l'activation du compte (SYNC-21), pas sur la transmission.
-- **Écart connu** : depuis #469 (2026-06-22), les membres ne voient la fiche qu'après la certification
-  de l'examen (`current_owner_role` différent de `EXAMINATEUR_INITIAL`), pas dès le choix de
-  l'association.
-- **Statut** : décidée, écart à corriger avec SYNC-21.
+- **Type** : produit. Choix confirmé le 2026-12-17.
+- **Décision** : quand un compte activé nomme une association comme premier détenteur, les autres
+  membres voient la fiche dès que l'examen est certifié (case « J'ai certifié »), sans attendre le clic
+  sur « Transmettre ». Avant la certification, ils ne la voient pas. Code : `carcasse-access.ts`
+  (`current_owner_role` différent de `EXAMINATEUR_INITIAL`).
+- **Pourquoi** : demande produit. Le détail de la raison n'est pas consigné.
+- **Rejeté** (2026-12-17) : montrer la fiche dès le choix de l'association, avant la certification.
+- **Statut** : active, pour un compte activé (SYNC-21).
 
 ## 4. Questions ouvertes
 
@@ -380,6 +393,7 @@ fiche :
    `syncCarcasse`, c'est l'examinateur ou le créateur qui écrit `numero_bracelet` ; la règle du
    détenteur actuel est dans les demandes de modification. Les deux règles sont-elles voulues ?
 5. SYNC-22 : quand un compte activé nomme une autre **personne** comme premier détenteur, elle voit la
-   fiche dès la synchronisation des carcasses. Est-ce voulu, comme pour une association ?
+   fiche dès la synchronisation des carcasses, sans attendre la certification. Est-ce voulu, alors que
+   les membres d'une association attendent la certification ?
 6. SYNC-08 : pourquoi l'examinateur et le premier détenteur ne suppriment-ils plus une carcasse prise
    en charge en aval ?
