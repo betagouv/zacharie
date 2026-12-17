@@ -24,10 +24,12 @@ const id = (suffix: string) => `${PREFIX}${suffix}`;
 const chasseur = { id: id('chasseur'), email: 'Ami@Example.fr', roles: [UserRoles.CHASSEUR] } as User;
 const etg = { id: id('etg'), email: 'ami@example.fr', roles: [UserRoles.ETG] } as User;
 
-const ROWS: Record<string, Array<string>> = {
-  'partagee-avec-ami': ['ami@example.fr', 'autre@example.fr'],
-  'partagee-sans-ami': ['autre@example.fr'],
-  'pas-partagee': [],
+// FEI-NA : fiche d'un examinateur au compte pas encore activé, que personne d'autre ne lit
+const ROWS: Record<string, { emails: Array<string>; fei: 'FEI' | 'FEI-NA' }> = {
+  'partagee-avec-ami': { emails: ['ami@example.fr', 'autre@example.fr'], fei: 'FEI' },
+  'partagee-sans-ami': { emails: ['autre@example.fr'], fei: 'FEI' },
+  'pas-partagee': { emails: [], fei: 'FEI' },
+  'partagee-avec-ami-examinateur-non-active': { emails: ['ami@example.fr'], fei: 'FEI-NA' },
 };
 
 describe.skipIf(!VITEST_DB_URL)('partage entre chasseurs : périmètre en SQL brut sur une vraie base', () => {
@@ -41,14 +43,28 @@ describe.skipIf(!VITEST_DB_URL)('partage entre chasseurs : périmètre en SQL br
 
   beforeAll(async () => {
     await cleanup();
-    await prisma.user.create({ data: { id: id('pd'), email: `${id('pd')}@example.fr` } });
-    await prisma.fei.create({ data: { numero: id('FEI'), created_by_user_id: id('pd') } });
-    for (const [suffix, emails] of Object.entries(ROWS)) {
+    await prisma.user.createMany({
+      data: [
+        { id: id('pd'), email: `${id('pd')}@example.fr`, activated: true },
+        { id: id('pd-non-active'), email: `${id('pd-non-active')}@example.fr` },
+      ],
+    });
+    await prisma.fei.createMany({
+      data: [
+        { numero: id('FEI'), created_by_user_id: id('pd'), examinateur_initial_user_id: id('pd') },
+        {
+          numero: id('FEI-NA'),
+          created_by_user_id: id('pd-non-active'),
+          examinateur_initial_user_id: id('pd-non-active'),
+        },
+      ],
+    });
+    for (const [suffix, { emails, fei }] of Object.entries(ROWS)) {
       await prisma.carcasse.create({
         data: {
           zacharie_carcasse_id: id(suffix),
           numero_bracelet: suffix,
-          fei_numero: id('FEI'),
+          fei_numero: id(fei),
           partage_entre_chasseurs_at: emails.length ? new Date() : null,
           partage_entre_chasseurs_emails: emails,
         },
@@ -73,7 +89,7 @@ describe.skipIf(!VITEST_DB_URL)('partage entre chasseurs : périmètre en SQL br
       .map((carcasse) => carcasse.zacharie_carcasse_id)
       .filter((carcasseId) => carcasseId.startsWith(PREFIX));
     const fromPrisma = await prisma.carcasse.findMany({
-      where: { ...getPartageEntreChasseursAccessWhere(chasseur)!, fei_numero: id('FEI') },
+      where: { ...getPartageEntreChasseursAccessWhere(chasseur)!, fei_numero: { startsWith: PREFIX } },
       select: { zacharie_carcasse_id: true },
     });
     expect(fromRawSql).toEqual([id('partagee-avec-ami')]);

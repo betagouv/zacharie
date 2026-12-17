@@ -58,7 +58,7 @@ import { sendOnboardingEmailOnce } from '~/utils/send-onboarding-email';
 import { z } from 'zod';
 import { normalizeNumeroCfei, sanitize } from '~/utils/sanitize';
 import { inviteUser } from '~/utils/invite-user';
-import { requestCarcassesReload } from '~/utils/carcasses-reload';
+import { onUserActivationChange, requestCarcassesReload } from '~/utils/carcasses-reload';
 import { getEntityMembersVisibleToUserWhere } from '~/utils/entity-members-where';
 // import { refreshMaterializedViews } from '~/utils/refreshMaterializedViews';
 
@@ -1352,6 +1352,8 @@ ${savedUser.roles.includes(UserRoles.CHASSEUR) && savedUser.est_forme_a_l_examen
           action: 'INSCRIPTION_EN_EXAMEN',
         });
       }
+
+      await onUserActivationChange(user, savedUser);
 
       // Mail « compte activé » : dédupliqué une seule fois par compte (sendOnboardingEmailOnce),
       // pour ne pas le renvoyer à chaque transition activated false→true (ex. passage sans CFEI

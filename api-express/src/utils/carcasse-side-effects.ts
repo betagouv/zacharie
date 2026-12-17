@@ -873,6 +873,10 @@ export async function runCarcasseUpdateSideEffects(
   await run('notifyRenvoiExpediteur', notifyRenvoiExpediteur);
   await run('closeFeiAndNotifyChasseurOnSviCarcasseClose', closeFeiAndNotifyChasseurOnSviCarcasseClose);
   await run('checkCertificat', checkCertificat);
+
+  // un compte pas encore activé ne prévient personne : ses fiches ne sont visibles que par lui
+  if (!user.activated) return;
+
   await run('notifyPartageEntreChasseurs', (e, u) => notifyPartageEntreChasseurs(e, u, user));
 
   // en cas d'échec (undefined), on ne sait pas si la transmission était pour le SVI ou le circuit court :

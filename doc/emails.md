@@ -49,6 +49,8 @@ Tout passe par **Brevo** — pas de SMTP / nodemailer / autre.
 
 Toutes via `sendNotificationToUser`. Dédup via `NotificationLog`. Déclenchées depuis les side-effects de sync (`controllers/sync.ts`).
 
+Un compte pas encore activé ne déclenche aucune des notifications « FEI attribuée », « FEI transmise » ni « Partage entre chasseurs » (`runCarcasseUpdateSideEffects` s'arrête avant) : ses fiches ne sont visibles que par lui.
+
 | Déclencheur                                | Destinataire                                                                                                       | Objet                                                                                                                                                       | Fichier                                                                |
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
 | FEI transmise au SVI                       | users SVI de l'entité                                                                                              | **template Brevo `FEI_TRANSMITTED_TO_SVI` (id 78)**                                                                                                         | `carcasse-side-effects.ts:notifySviAssignment`                         |

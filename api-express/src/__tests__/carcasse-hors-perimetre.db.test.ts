@@ -49,7 +49,11 @@ describe.skipIf(!VITEST_DB_URL)('carcasses hors périmètre sur une vraie base',
   beforeAll(async () => {
     await cleanup();
     await prisma.user.createMany({
-      data: [chasseur.id, etg.id].map((userId) => ({ id: userId, email: `${userId}@example.fr` })),
+      data: [chasseur.id, etg.id].map((userId) => ({
+        id: userId,
+        email: `${userId}@example.fr`,
+        activated: true,
+      })),
     });
     await prisma.entity.createMany({
       data: [
@@ -75,7 +79,11 @@ describe.skipIf(!VITEST_DB_URL)('carcasses hors périmètre sur une vraie base',
       ],
     });
     await prisma.fei.createMany({
-      data: [id('FEI-CCG'), id('FEI-REFUS')].map((numero) => ({ numero, created_by_user_id: chasseur.id })),
+      data: [id('FEI-CCG'), id('FEI-REFUS')].map((numero) => ({
+        numero,
+        created_by_user_id: chasseur.id,
+        examinateur_initial_user_id: chasseur.id,
+      })),
     });
 
     const carcasse = (fei: string, suffix: string, data: object) =>

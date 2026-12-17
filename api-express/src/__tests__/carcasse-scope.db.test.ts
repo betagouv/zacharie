@@ -45,6 +45,8 @@ type Row = {
     | 'prev_owner_user_id'
     | 'current_owner_user_id';
   deleted?: boolean;
+  // fiche d'un examinateur initial au compte pas encore activé
+  ficheNonActivee?: boolean;
 };
 
 const ROWS: Record<string, Row> = {
@@ -81,6 +83,28 @@ const ROWS: Record<string, Row> = {
   // de la branche, la page de 2 lignes serait ce doublon, et ci-e2-juste-apres serait sautée.
   'ci-e2-juste-apres': { ms: 265, ci: ['E2'] },
   'ci-e1-deux-fois': { ms: 270, ci: ['E1', 'E1'] },
+  // Examinateur au compte pas encore activé : sa fiche n'est lue que par lui, pas par les autres
+  // chasseurs. Les intermédiaires et le SVI gardent leur périmètre.
+  'na-pd-e1-transmise': {
+    ms: 280,
+    premierDetenteurEntity: 'E1',
+    role: FeiOwnerRole.PREMIER_DETENTEUR,
+    ficheNonActivee: true,
+  },
+  'na-next-e2-transmise': {
+    ms: 290,
+    next: 'E2',
+    role: FeiOwnerRole.PREMIER_DETENTEUR,
+    ficheNonActivee: true,
+  },
+  'na-current-e1': { ms: 300, current: 'E1', ficheNonActivee: true },
+  'na-prev-e2': { ms: 310, prev: 'E2', ficheNonActivee: true },
+  'na-user-premier-detenteur': { ms: 320, userField: 'premier_detenteur_user_id', ficheNonActivee: true },
+  'na-user-next': { ms: 330, userField: 'next_owner_user_id', ficheNonActivee: true },
+  'na-user-current': { ms: 340, userField: 'current_owner_user_id', ficheNonActivee: true },
+  'na-user-examinateur': { ms: 350, userField: 'examinateur_initial_user_id', ficheNonActivee: true },
+  'na-ci-e1': { ms: 360, ci: ['E1'], ficheNonActivee: true },
+  'na-svi-e1': { ms: 370, svi: 'E1', sviAssigned: true, ficheNonActivee: true },
 };
 
 const userId = id('user');
@@ -112,7 +136,13 @@ describe.skipIf(!VITEST_DB_URL)('périmètre des carcasses en SQL brut sur une v
     expect(timezone).toBe('Pacific/Auckland');
 
     await cleanup();
-    await prisma.user.create({ data: { id: userId, email: `${userId}@example.fr` } });
+    await prisma.user.createMany({
+      data: [
+        { id: userId, email: `${userId}@example.fr` },
+        { id: id('examinateur'), email: `${id('examinateur')}@example.fr`, activated: true },
+        { id: id('examinateur-non-active'), email: `${id('examinateur-non-active')}@example.fr` },
+      ],
+    });
     await prisma.entity.createMany({
       data: ['E1', 'E2', 'AUTRE'].map((suffix) => ({
         id: id(suffix),
@@ -120,15 +150,25 @@ describe.skipIf(!VITEST_DB_URL)('périmètre des carcasses en SQL brut sur une v
         raison_sociale: id(suffix),
       })),
     });
-    await prisma.fei.create({ data: { numero: id('FEI'), created_by_user_id: userId } });
+    await prisma.fei.createMany({
+      data: [
+        { numero: id('FEI'), created_by_user_id: userId, examinateur_initial_user_id: id('examinateur') },
+        {
+          numero: id('FEI-NA'),
+          created_by_user_id: userId,
+          examinateur_initial_user_id: id('examinateur-non-active'),
+        },
+      ],
+    });
 
     const entity = (suffix: string | undefined) => (suffix ? id(suffix) : null);
     for (const [suffix, row] of Object.entries(ROWS)) {
+      const feiNumero = id(row.ficheNonActivee ? 'FEI-NA' : 'FEI');
       await prisma.carcasse.create({
         data: {
           zacharie_carcasse_id: id(suffix),
           numero_bracelet: suffix,
-          fei_numero: id('FEI'),
+          fei_numero: feiNumero,
           next_owner_entity_id: entity(row.next),
           current_owner_entity_id: entity(row.current),
           prev_owner_entity_id: entity(row.prev),
@@ -143,7 +183,7 @@ describe.skipIf(!VITEST_DB_URL)('périmètre des carcasses en SQL brut sur une v
       for (const [index, ciEntity] of (row.ci ?? []).entries()) {
         await prisma.carcasseIntermediaire.create({
           data: {
-            fei_numero: id('FEI'),
+            fei_numero: feiNumero,
             numero_bracelet: suffix,
             zacharie_carcasse_id: id(suffix),
             intermediaire_id: id(`${suffix}-${ciEntity}-${index}`),
@@ -188,7 +228,7 @@ describe.skipIf(!VITEST_DB_URL)('périmètre des carcasses en SQL brut sur une v
     const carcasses = await prisma.carcasse.findMany({
       where: {
         ...accessWhere,
-        fei_numero: id('FEI'),
+        fei_numero: { in: [id('FEI'), id('FEI-NA')] },
         ...(options.includeDeleted ? {} : { deleted_at: null }),
         ...(options.afterDate ? { updated_at: { gte: options.afterDate } } : {}),
       },
@@ -218,6 +258,9 @@ describe.skipIf(!VITEST_DB_URL)('périmètre des carcasses en SQL brut sur une v
     [
       'ETG' as const,
       [
+        'na-ci-e1',
+        'na-current-e1',
+        'na-next-e2-transmise',
         'ci-e1-deux-fois',
         'ci-e2-juste-apres',
         'next-e2-transmise',
@@ -235,10 +278,11 @@ describe.skipIf(!VITEST_DB_URL)('périmètre des carcasses en SQL brut sur une v
         'ci-e1',
       ],
     ],
-    ['SVI' as const, ['svi-e2', 'next-e2-svi', 'svi-e1']],
+    ['SVI' as const, ['na-svi-e1', 'svi-e2', 'next-e2-svi', 'svi-e1']],
     [
       'CHASSEUR' as const,
       [
+        'na-user-examinateur',
         'next-e2-transmise',
         'user-current',
         'user-prev',

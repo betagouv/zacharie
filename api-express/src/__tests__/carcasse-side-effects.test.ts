@@ -958,7 +958,14 @@ describe('runCarcasseUpdateSideEffects', () => {
     const error = new Error('boom');
     vi.mocked(prisma.carcasse.findMany).mockRejectedValueOnce(error);
 
-    await runCarcasseUpdateSideEffects(existing as any, updated as any, { id: 'svi-user-1' } as any);
+    await runCarcasseUpdateSideEffects(
+      existing as any,
+      updated as any,
+      {
+        id: 'svi-user-1',
+        activated: true,
+      } as any
+    );
 
     expect(capture).toHaveBeenCalledWith(error, {
       extra: {
@@ -966,12 +973,64 @@ describe('runCarcasseUpdateSideEffects', () => {
         step: 'closeFeiAndNotifyChasseurOnSviCarcasseClose',
         zacharieCarcasseId: updated.zacharie_carcasse_id,
       },
-      user: { id: 'svi-user-1' },
+      user: { id: 'svi-user-1', activated: true },
     });
     // webhookIntermediaireClose, en fin de chaîne, a bien tourné
     expect(sendWebhook).toHaveBeenCalledWith('exam-1', 'CARCASSE_CLOTUREE', {
       carcasseZacharieId: updated.zacharie_carcasse_id,
     });
+  });
+});
+
+describe('runCarcasseUpdateSideEffects — compte pas encore activé', () => {
+  // L'examinateur non activé désigne son asso comme premier détenteur : personne n'est prévenu, ses
+  // fiches ne sont visibles que par lui.
+  const examinateurNonActive = {
+    id: 'exam-1',
+    prenom: 'Eve',
+    nom_de_famille: 'Examinatrice',
+    email: 'exam@example.fr',
+    activated: false,
+  } as any;
+  const existing: Record<string, unknown> = {
+    zacharie_carcasse_id: `${feiNumero}_BR-A`,
+    fei_numero: feiNumero,
+    examinateur_initial_user_id: 'exam-1',
+    premier_detenteur_entity_id: null,
+    next_owner_entity_id: null,
+    next_owner_user_id: null,
+    next_owner_role: null,
+    partage_entre_chasseurs_at: null,
+    partage_entre_chasseurs_emails: [],
+  };
+
+  test("désigner l'asso ou un autre chasseur, ou partager, ne notifie personne", async () => {
+    const updated = {
+      ...existing,
+      premier_detenteur_entity_id: 'asso-1',
+      next_owner_entity_id: 'asso-1',
+      next_owner_user_id: 'autre-chasseur',
+      next_owner_role: FeiOwnerRole.PREMIER_DETENTEUR,
+      partage_entre_chasseurs_at: new Date(),
+      partage_entre_chasseurs_emails: ['ami@example.fr'],
+    };
+    vi.mocked(prisma.entityAndUserRelations.findMany).mockResolvedValueOnce([
+      {
+        UserRelatedWithEntity: { id: 'membre-asso', email: 'membre@example.fr', roles: [UserRoles.CHASSEUR] },
+      },
+    ] as any);
+    vi.mocked(prisma.user.findUnique).mockResolvedValueOnce({
+      id: 'autre-chasseur',
+      roles: [UserRoles.CHASSEUR],
+    } as any);
+    vi.mocked(prisma.user.findMany).mockResolvedValueOnce([
+      { id: 'ami', email: 'ami@example.fr', roles: [UserRoles.CHASSEUR] },
+    ] as any);
+
+    await runCarcasseUpdateSideEffects(existing as any, updated as any, examinateurNonActive);
+
+    expect(sendNotificationToUser).not.toHaveBeenCalled();
+    expect(sendEmail).not.toHaveBeenCalled();
   });
 });
 

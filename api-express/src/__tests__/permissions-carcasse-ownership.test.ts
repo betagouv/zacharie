@@ -135,6 +135,7 @@ describe('Role branching — périmètre en SQL brut', () => {
         status: { in: [EntityRelationStatus.ADMIN, EntityRelationStatus.MEMBER] },
         deleted_at: null,
         EntityRelatedWithUser: { deleted_at: null },
+        UserRelatedWithEntity: { activated: true },
       },
       select: { entity_id: true },
     });

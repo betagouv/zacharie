@@ -152,14 +152,20 @@ describe("syncFei — asso désignée premier détenteur, fiche encore chez l'ex
     );
 
     expect(prisma.fei.update).toHaveBeenCalled();
-    // Le décompte porte bien la condition de sortie de l'examinateur initial.
+    // Le décompte porte bien la condition de sortie de l'examinateur initial, et celle de son
+    // compte activé.
     const countArgs = vi.mocked(prisma.carcasse.count).mock.calls[0][0];
     expect(countArgs?.where).toMatchObject({
       fei_numero: 'FEI-VICTIME',
       OR: expect.arrayContaining([
         expect.objectContaining({
-          premier_detenteur_entity_id: { in: ['entity-asso'] },
-          current_owner_role: { not: FeiOwnerRole.EXAMINATEUR_INITIAL },
+          Fei: { FeiExaminateurInitialUser: { activated: true } },
+          OR: expect.arrayContaining([
+            expect.objectContaining({
+              premier_detenteur_entity_id: { in: ['entity-asso'] },
+              current_owner_role: { not: FeiOwnerRole.EXAMINATEUR_INITIAL },
+            }),
+          ]),
         }),
       ]),
     });
