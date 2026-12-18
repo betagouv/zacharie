@@ -158,6 +158,11 @@ export default function SviCarcasses() {
     []
   );
   const [filterEtgs, setFilterEtgs] = useLocalStorage<Array<string>>('svi-carcasses-filter-etgs', []);
+  const [filterBonsReception, setFilterBonsReception] = useLocalStorage<Array<string>>(
+    'svi-carcasses-filter-bons-reception',
+    []
+  );
+  const [bonReceptionOptionsQuery, setBonReceptionOptionsQuery] = useState('');
   const [filterCCGs, setFilterCCGs] = useLocalStorage<Array<string>>('svi-carcasses-filter-ccgs', []);
   const [filterCollecteurs, setFilterCollecteurs] = useLocalStorage<Array<string>>(
     'svi-carcasses-filter-collecteurs',
@@ -185,6 +190,7 @@ export default function SviCarcasses() {
     filterDateTo,
     filterPremierDetenteurs.join(','),
     filterEtgs.join(','),
+    filterBonsReception.join(','),
     filterCCGs.join(','),
     filterCollecteurs.join(','),
     filterEspeces.join(','),
@@ -351,6 +357,15 @@ export default function SviCarcasses() {
     return result;
   }, [carcassesIntermediaireById]);
 
+  const bonReceptionOptions = useMemo(() => {
+    const numeros = new Set<string>();
+    for (const carcasse of carcassesRegistry) {
+      const numero = numeroBonReceptionByCarcasseId[carcasse.zacharie_carcasse_id];
+      if (numero) numeros.add(numero);
+    }
+    return [...numeros].sort((a, b) => a.localeCompare(b, 'fr', { numeric: true }));
+  }, [carcassesRegistry, numeroBonReceptionByCarcasseId]);
+
   // Séparé des options : taper dans un filtre ne recalcule que le filtrage et le tri.
   const filteredData = useMemo(() => {
     const braceletQuery = quickFilterBracelet.trim().toLowerCase();
@@ -358,6 +373,7 @@ export default function SviCarcasses() {
     const withSaisons = filterSaisons.length > 0;
     const withPremierDetenteurs = filterPremierDetenteurs.length > 0;
     const withEtgs = filterEtgs.length > 0;
+    const withBonsReception = filterBonsReception.length > 0;
     const withCCGs = filterCCGs.length > 0;
     const withCollecteurs = filterCollecteurs.length > 0;
     const withEspeces = filterEspeces.length > 0;
@@ -374,6 +390,9 @@ export default function SviCarcasses() {
         !carcasse.numero_bracelet?.toLowerCase().includes(braceletQuery) &&
         !numeroBonReception?.toLowerCase().includes(braceletQuery)
       ) {
+        continue;
+      }
+      if (withBonsReception && (!numeroBonReception || !filterBonsReception.includes(numeroBonReception))) {
         continue;
       }
       const meta = metaByTransmissionId[getTransmissionId(carcasse)];
@@ -436,6 +455,7 @@ export default function SviCarcasses() {
     filterDateTo,
     filterPremierDetenteurs,
     filterEtgs,
+    filterBonsReception,
     filterCCGs,
     filterCollecteurs,
     filterEspeces,
@@ -727,6 +747,7 @@ export default function SviCarcasses() {
     (filterDateFrom || filterDateTo ? 1 : 0) +
     filterPremierDetenteurs.length +
     filterEtgs.length +
+    filterBonsReception.length +
     filterCCGs.length +
     filterCollecteurs.length +
     filterEspeces.length +
@@ -743,6 +764,7 @@ export default function SviCarcasses() {
     setFilterDateTo('');
     setFilterPremierDetenteurs([]);
     setFilterEtgs([]);
+    setFilterBonsReception([]);
     setFilterCCGs([]);
     setFilterCollecteurs([]);
     setFilterEspeces([]);
@@ -1105,6 +1127,55 @@ export default function SviCarcasses() {
                 <span className="truncate text-sm">{option.name}</span>
               </label>
             ))}
+          </div>
+        </CollapsibleSection>
+      )}
+
+      {/* Filtre N° de bon de réception */}
+      {bonReceptionOptions.length > 0 && (
+        <CollapsibleSection
+          title="N° bon de réception"
+          defaultOpen={false}
+          badge={
+            filterBonsReception.length > 0 ? (
+              <span className="rounded-full bg-blue-100 px-1.5 py-0.5 text-xs text-blue-800">
+                {filterBonsReception.length}
+              </span>
+            ) : undefined
+          }
+        >
+          <input
+            type="search"
+            placeholder="Rechercher un n°..."
+            aria-label="Rechercher un n° de bon de réception"
+            value={bonReceptionOptionsQuery}
+            onChange={(e) => setBonReceptionOptionsQuery(e.target.value)}
+            className="mb-2 w-full rounded border border-gray-300 px-2 py-1 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+          />
+          <div className="flex max-h-60 flex-col gap-1 overflow-y-auto">
+            {bonReceptionOptions
+              .filter(
+                (numero) =>
+                  filterBonsReception.includes(numero) ||
+                  numero.toLowerCase().includes(bonReceptionOptionsQuery.trim().toLowerCase())
+              )
+              .map((numero) => (
+                <label
+                  key={numero}
+                  className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 hover:bg-gray-50"
+                >
+                  <input
+                    type="checkbox"
+                    checked={filterBonsReception.includes(numero)}
+                    className="checked:accent-action-high-blue-france h-4 w-4 shrink-0"
+                    onChange={() => {
+                      trackFeature('registre-svi-carcasses', 'filtre', 'bon-reception');
+                      setFilterBonsReception(toggleInArray(filterBonsReception, numero));
+                    }}
+                  />
+                  <span className="truncate text-sm">{numero}</span>
+                </label>
+              ))}
           </div>
         </CollapsibleSection>
       )}
