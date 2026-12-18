@@ -68,6 +68,7 @@ const feiStatusColors: Record<TransmissionSimpleStatus, { bg: string; text: stri
 
 const DEFAULT_VISIBLE_COLUMN_KEYS = [
   'numero_bracelet',
+  'numero_bon_reception',
   'premier_detenteur_name_cache',
   'svi_assigned_at',
   'svi_carcasse_status',
@@ -106,6 +107,7 @@ export default function SviCarcasses() {
   const transmissions = useTransmissions();
   const feis = useZustandStore((state) => state.feis);
   const entities = useZustandStore((state) => state.entities);
+  const carcassesIntermediaireById = useZustandStore((state) => state.carcassesIntermediaireById);
   const usersById = useZustandStore((state) => state.users);
   const [selectedCarcassesIds, setSelectedCarcassesIds] = useState<Array<string>>([]);
   const [loading, setLoading] = useState(true);
@@ -332,6 +334,23 @@ export default function SviCarcasses() {
     };
   }, [carcassesRegistry, transmissions, entities, usersById]);
 
+  // le n° de bon de réception est saisi par l'ETG au contrôle à réception, sur sa propre
+  // CarcasseIntermediaire : si plusieurs ETG ont réceptionné la carcasse, on garde le dernier.
+  const numeroBonReceptionByCarcasseId = useMemo(() => {
+    const result: Record<Carcasse['zacharie_carcasse_id'], string> = {};
+    const createdAtByCarcasseId: Record<Carcasse['zacharie_carcasse_id'], number> = {};
+    for (const ci of Object.values(carcassesIntermediaireById)) {
+      if (ci.deleted_at) continue;
+      if (!ci.numero_bon_reception) continue;
+      if (ci.intermediaire_role !== FeiOwnerRole.ETG) continue;
+      const createdAt = new Date(ci.created_at).getTime();
+      if (createdAtByCarcasseId[ci.zacharie_carcasse_id] > createdAt) continue;
+      createdAtByCarcasseId[ci.zacharie_carcasse_id] = createdAt;
+      result[ci.zacharie_carcasse_id] = ci.numero_bon_reception;
+    }
+    return result;
+  }, [carcassesIntermediaireById]);
+
   // Séparé des options : taper dans un filtre ne recalcule que le filtrage et le tri.
   const filteredData = useMemo(() => {
     const braceletQuery = quickFilterBracelet.trim().toLowerCase();
@@ -349,7 +368,14 @@ export default function SviCarcasses() {
 
     const _filteredData: Array<Carcasse> = [];
     for (const carcasse of carcassesRegistry) {
-      if (braceletQuery && !carcasse.numero_bracelet?.toLowerCase().includes(braceletQuery)) continue;
+      const numeroBonReception = numeroBonReceptionByCarcasseId[carcasse.zacharie_carcasse_id];
+      if (
+        braceletQuery &&
+        !carcasse.numero_bracelet?.toLowerCase().includes(braceletQuery) &&
+        !numeroBonReception?.toLowerCase().includes(braceletQuery)
+      ) {
+        continue;
+      }
       const meta = metaByTransmissionId[getTransmissionId(carcasse)];
       if (withStatuses && !filterStatuses.includes(meta.simpleStatus)) continue;
       if (withPremierDetenteurs && !filterPremierDetenteurs.includes(meta.premierDetenteurId)) continue;
@@ -403,6 +429,7 @@ export default function SviCarcasses() {
     return _filteredData;
   }, [
     quickFilterBracelet,
+    numeroBonReceptionByCarcasseId,
     filterStatuses,
     filterSaisons,
     filterDateFrom,
@@ -468,6 +495,13 @@ export default function SviCarcasses() {
           <small className="text-xs text-gray-400">{carcasse.espece}</small>
         </div>
       ),
+    },
+    {
+      key: 'numero_bon_reception',
+      label: 'Numéro de bon de réception',
+      dataKey: 'numero_bon_reception',
+      title: 'N° bon de réception',
+      render: (carcasse) => numeroBonReceptionByCarcasseId[carcasse.zacharie_carcasse_id] ?? '-',
     },
     {
       key: 'type',
@@ -802,7 +836,7 @@ export default function SviCarcasses() {
         />
         <input
           type="search"
-          placeholder="Rechercher un marquage..."
+          placeholder="Rechercher un marquage ou un n° de bon de réception..."
           value={quickFilterBracelet}
           onChange={(e) => {
             setQuickFilterBracelet(e.target.value);
@@ -1282,6 +1316,12 @@ export default function SviCarcasses() {
                   {carcasse.fei_numero}
                 </Link>
               </div>
+              {numeroBonReceptionByCarcasseId[carcasse.zacharie_carcasse_id] && (
+                <div>
+                  <span className="font-semibold">N° bon de réception: </span>
+                  <span>{numeroBonReceptionByCarcasseId[carcasse.zacharie_carcasse_id]}</span>
+                </div>
+              )}
               {collecteursNamesByFeiNumero[carcasse.fei_numero] && (
                 <div>
                   <span className="font-semibold">Collecteur: </span>

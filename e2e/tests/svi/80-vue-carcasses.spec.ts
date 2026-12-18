@@ -21,3 +21,22 @@ test('80 - Vue /app/svi/carcasses agrégée', async ({ page }) => {
   await expect(page.getByText(/MM-001-003/).first()).toBeVisible();
   await expect(page.getByText(/MM-001-004/).first()).toBeVisible();
 });
+
+test('80 - Recherche par n° de bon de réception dans /app/svi/carcasses', async ({ page }) => {
+  await connectWith(page, 'svi@example.fr');
+  await expect(page).toHaveURL(/\/app\/svi/);
+
+  await page.goto('http://localhost:3290/app/svi/carcasses');
+  await expect(page.getByText(/MM-001-001/).first()).toBeVisible({ timeout: 10000 });
+
+  // Le n° de bon de réception saisi par l'ETG (seed : MM-001-003) est affiché dans sa colonne
+  await expect(page.getByRole('cell', { name: 'N° bon de réception', exact: true })).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'BR-2026-042', exact: true })).toBeVisible();
+
+  await page.getByPlaceholder('Rechercher un marquage ou un n° de bon de réception...').fill('br-2026-042');
+
+  await expect(page.getByText(/MM-001-003/).first()).toBeVisible();
+  await expect(page.getByText(/MM-001-001/)).toHaveCount(0);
+  await expect(page.getByText(/MM-001-002/)).toHaveCount(0);
+  await expect(page.getByText(/MM-001-004/)).toHaveCount(0);
+});

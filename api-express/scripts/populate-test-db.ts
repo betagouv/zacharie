@@ -962,6 +962,8 @@ Christine
           intermediaire_role: FeiOwnerRole.ETG,
           // commentaire distinctif sur une seule carcasse pour couvrir la recherche locale par commentaire (e2e spec 130)
           commentaire: c.numero_bracelet === 'MM-001-001' ? 'RECHERCHE-COMMENTAIRE-TEST' : null,
+          // n° de bon de réception saisi par l'ETG sur une seule carcasse (recherche SVI, e2e spec 80)
+          numero_bon_reception: c.numero_bracelet === 'MM-001-003' ? 'BR-2026-042' : null,
           prise_en_charge_at: dayjs().subtract(2, 'day').toDate(),
         })),
       });
