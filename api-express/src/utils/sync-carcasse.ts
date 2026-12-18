@@ -128,6 +128,24 @@ export async function syncCarcasse(
     }
   }
 
+  // Le partage entre chasseurs ouvre la carcasse aux chasseurs du partage : tant que le compte n'est pas
+  // activé, il est bloqué comme une transmission. Un partage déjà fait avant une désactivation reste.
+  if (!user.activated) {
+    const emailsDejaPartages = existingCarcasse?.partage_entre_chasseurs_emails ?? [];
+    const nouveauxEmails = body.hasOwnProperty(
+      Prisma.CarcasseScalarFieldEnum.partage_entre_chasseurs_destinataires
+    )
+      ? normalizePartageDestinataires(body.partage_entre_chasseurs_destinataires)
+          .map((chasseur) => chasseur.email)
+          .filter((email) => !emailsDejaPartages.includes(email))
+      : [];
+    const nouveauPartage = !!body.partage_entre_chasseurs_at && !existingCarcasse?.partage_entre_chasseurs_at;
+    if (nouveauxEmails.length || nouveauPartage) {
+      // Erreur transitoire, comme la transmission : la carcasse repart dès que le compte est activé.
+      throw new Error('Votre compte doit être validé avant de pouvoir partager une fiche');
+    }
+  }
+
   // Avant la création : un refus ne doit pas laisser de carcasse nue en base.
   await assertCanDesignateBeforeActivation({
     user,

@@ -141,6 +141,55 @@ describe('syncCarcasse — compte non validé', () => {
   });
 });
 
+describe('syncCarcasse — partage entre chasseurs, compte non validé', () => {
+  const PARTAGE_REJECTION = 'Votre compte doit être validé avant de pouvoir partager une fiche';
+  const ami = { prenom: 'Ami', nom_de_famille: 'Chasseur', email: 'ami@example.fr' };
+
+  test('nouveau partage → refusé, rien écrit', async () => {
+    const promise = syncC({
+      partage_entre_chasseurs_at: new Date(),
+      partage_entre_chasseurs_destinataires: [ami],
+    });
+    await expect(promise).rejects.toThrow(PARTAGE_REJECTION);
+    // erreur transitoire : la carcasse repart dès que le compte est activé
+    await expect(promise).rejects.not.toThrow(SyncRejectedError);
+    expect(prisma.carcasse.update).not.toHaveBeenCalled();
+  });
+
+  test('nouvel email ajouté à un partage existant → refusé', async () => {
+    await expect(
+      syncC(
+        { partage_entre_chasseurs_destinataires: [ami, { ...ami, email: 'autre@example.fr' }] },
+        compteNonValide,
+        { ...carcasse, partage_entre_chasseurs_at: new Date(), partage_entre_chasseurs_emails: [ami.email] }
+      )
+    ).rejects.toThrow(PARTAGE_REJECTION);
+  });
+
+  test('partage déjà fait avant une désactivation, renvoyé tel quel → accepté', async () => {
+    const partageAt = new Date();
+    await syncC(
+      { partage_entre_chasseurs_at: partageAt, partage_entre_chasseurs_destinataires: [ami] },
+      compteNonValide,
+      { ...carcasse, partage_entre_chasseurs_at: partageAt, partage_entre_chasseurs_emails: [ami.email] }
+    );
+    expect(prisma.carcasse.update).toHaveBeenCalled();
+  });
+
+  test('sans partage (liste vide) → accepté', async () => {
+    await syncC({ partage_entre_chasseurs_at: null, partage_entre_chasseurs_destinataires: [] });
+    expect(prisma.carcasse.update).toHaveBeenCalled();
+  });
+
+  test('compte validé : partage accepté', async () => {
+    await syncC(
+      { partage_entre_chasseurs_at: new Date(), partage_entre_chasseurs_destinataires: [ami] },
+      compteValide
+    );
+    expect(prisma.carcasse.update).toHaveBeenCalled();
+  });
+});
+
 describe('syncFei — compte non validé', () => {
   function syncF(body: Record<string, unknown>) {
     vi.mocked(prisma.fei.findUnique).mockResolvedValue(fei);
