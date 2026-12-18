@@ -28,13 +28,7 @@ export default function ConnexionButton({
       size="small"
       onClick={async () => {
         setIsLoading(true);
-        // Session swap (NOT a logout): the POST establishes the
-        // impersonated user's session (cookie on web, JWT injected by
-        // api.ts on native). We wipe local app state via the shared
-        // helper to avoid leaking the admin's cached data into the new
-        // session, but deliberately KEEP `useUser` populated so
-        // refreshUser() can fetch /user/me with the new session and
-        // swap in the impersonated user's profile.
+        // DECO-05 : changement de session, `useUser` reste rempli pour que refreshUser() relise /user/me
         await API.post({
           path: 'admin/user/connect-as',
           body: { email: user.email! },
