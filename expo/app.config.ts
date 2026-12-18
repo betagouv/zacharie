@@ -1,7 +1,7 @@
 import { ExpoConfig, ConfigContext } from 'expo/config';
 
-const version = '1.1.3';
-const buildNumber = '12';
+const version = '1.2.0';
+const buildNumber = '13';
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: 'Zacharie',
