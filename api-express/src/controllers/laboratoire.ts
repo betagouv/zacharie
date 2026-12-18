@@ -57,6 +57,7 @@ import {
   type MappedLimsRow,
 } from '~/utils/lims-parse';
 import { aliasReferenceRefusee, trichineAliasesInclude } from '~/utils/trichine-alias';
+import { COMMENTAIRE_RECEPTION_IMPLICITE, receptionnerFtp } from '~/utils/trichine-reception';
 import type { LaboResultsImportResponse, LaboResultsPreviewResponse, LimsResultRow } from '~/types/responses';
 
 const router: express.Router = express.Router();
@@ -585,22 +586,11 @@ router.post(
     }
 
     const dateReception = bodyResult.data.date_reception ?? new Date();
-    const updatedFtp = await prisma.trichineFTP.update({
-      where: { id: ftp.id },
-      data: { statut_logistique: TrichineStatutLogistiqueFTP.RECUE },
-    });
-    await logTrichineStatutChange({
-      objetType: TrichineObjetType.FTP,
-      objetId: ftp.id,
-      ancienStatut: ftp.statut_logistique,
-      nouveauStatut: updatedFtp.statut_logistique,
-      userId: req.user.id,
-      commentaire: 'statut_logistique',
-    });
-    await prisma.trichinePool.updateMany({
-      where: { id: { in: ftp.TrichinePoolFTPs.map((link) => link.pool_id) }, date_reception: null },
-      data: { date_reception: dateReception },
-    });
+    const receptionnee = await receptionnerFtp({ ftpId: ftp.id, userId: req.user.id, dateReception });
+    if (!receptionnee) {
+      return sendError(res, 400, "Cette FTP n'est pas en attente de réception");
+    }
+    const updatedFtp = await prisma.trichineFTP.findUnique({ where: { id: ftp.id } });
 
     const emitterUsers = await getFtpEmitterUsers(ftp);
     await notifyTrichineUsers({
@@ -695,6 +685,13 @@ router.post(
       return sendError(res, 400, 'Un résultat a déjà été saisi pour ce pool');
     }
 
+    // Refuser le pool, c'est avoir reçu le colis : une FTP pas encore réceptionnée l'est ici, sans
+    // prévenir l'émetteur (il reçoit le refus)
+    await receptionnerFtp({
+      ftpId: ftp.id,
+      userId: req.user.id,
+      commentaire: COMMENTAIRE_RECEPTION_IMPLICITE,
+    });
     const updatedPool = await prisma.trichinePool.update({
       where: { id: pool.id },
       data: {
@@ -1389,7 +1386,7 @@ router.post(
               ...classee,
               ftp: {
                 numero_fiche: found!.ftp.numero_fiche,
-                recue: found!.ftp.statut_logistique === TrichineStatutLogistiqueFTP.RECUE,
+                statut_logistique: found!.ftp.statut_logistique,
                 pools_sans_resultat: poolsSansResultat.get(found!.ftp.id) ?? [],
               },
             }

@@ -1,3 +1,4 @@
+import { TrichineStatutLogistiqueFTP } from '@prisma/client';
 import { describe, expect, it } from 'vitest';
 import type { LimsResultRow } from '@api/src/types/responses';
 import { computeImportRecap } from './trichine-import-recap';
@@ -15,7 +16,11 @@ function row(partial: Partial<LimsResultRow>): LimsResultRow {
 }
 
 describe('computeImportRecap', () => {
-  const ftp = { numero_fiche: 'F-1', recue: true, pools_sans_resultat: ['P-1', 'P-2'] };
+  const ftp = {
+    numero_fiche: 'F-1',
+    statut_logistique: TrichineStatutLogistiqueFTP.RECUE,
+    pools_sans_resultat: ['P-1', 'P-2'],
+  };
 
   it('compte les carcasses par effet et les confirmations LNR', () => {
     const recap = computeImportRecap([
@@ -40,10 +45,18 @@ describe('computeImportRecap', () => {
     expect(computeImportRecap([row({ reference_pool_zacharie: 'P-1', ftp })]).ftpsCloturees).toEqual([]);
   });
 
-  it('ne clôture pas une fiche non réceptionnée', () => {
-    const nonRecue = { ...ftp, recue: false, pools_sans_resultat: ['P-1'] };
-    expect(
-      computeImportRecap([row({ reference_pool_zacharie: 'P-1', ftp: nonRecue })]).ftpsCloturees
-    ).toEqual([]);
+  it('réceptionne puis clôture une fiche encore envoyée', () => {
+    const envoyee = {
+      ...ftp,
+      statut_logistique: TrichineStatutLogistiqueFTP.ENVOYEE,
+      pools_sans_resultat: ['P-1'],
+    };
+    const recap = computeImportRecap([row({ reference_pool_zacharie: 'P-1', ftp: envoyee })]);
+    expect(recap.ftpsReceptionnees).toEqual(['F-1']);
+    expect(recap.ftpsCloturees).toEqual(['F-1']);
+  });
+
+  it('ne réceptionne pas une fiche déjà reçue', () => {
+    expect(computeImportRecap([row({ reference_pool_zacharie: 'P-1', ftp })]).ftpsReceptionnees).toEqual([]);
   });
 });
