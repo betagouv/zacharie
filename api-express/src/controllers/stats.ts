@@ -8,6 +8,7 @@ import prisma from '~/prisma';
 import { CarcasseType, CarcasseStatus, FeiOwnerRole, Prisma } from '@prisma/client';
 import departementsRegions from '~/data/departements-regions.json';
 import {
+  CIRCUIT_VALORISATION_SELECT,
   circuitCourtRoles,
   extractDepartementFromCommune,
   getCircuitValorisation,
@@ -16,6 +17,7 @@ import {
   ALL_DEPARTEMENT_CODES,
   getViewableFederationEntity,
   resolveScope,
+  scopeCommuneWhere,
 } from '~/utils/federation-stats';
 import {
   matchBrucellose,
@@ -260,11 +262,14 @@ router.get(
       where: {
         deleted_at: null,
         date_mise_a_mort: { gte: seasonStart.toDate(), lte: seasonEnd.toDate() },
-        Fei: EXCLUDE_ADMIN_FEI_WHERE,
+        Fei: { ...EXCLUDE_ADMIN_FEI_WHERE, ...scopeCommuneWhere(scopeDepts) },
       },
-      include: {
+      select: {
+        ...CIRCUIT_VALORISATION_SELECT,
+        type: true,
+        nombre_d_animaux: true,
+        svi_carcasse_status: true,
         Fei: { select: { commune_mise_a_mort: true } },
-        CarcasseIntermediaire: { select: { intermediaire_role: true } },
       },
     });
 
