@@ -44,6 +44,14 @@ const carcasse = (overrides: Record<string, unknown>): Record<string, unknown> =
 
 const lastFindManyArgs = () => vi.mocked(prisma.carcasse.findMany).mock.calls.at(-1)![0] as any;
 
+// les fiches des comptes admin Zacharie (tests, tutos) restent exclues, avec ou sans filtre de périmètre :
+// copie de `EXCLUDE_ADMIN_FEI_WHERE` (`controllers/stats.ts`), à garder identique
+const excludeAdminFeiWhere = {
+  FeiCreatedByUser: { isNot: { isZacharieAdmin: true } },
+  FeiExaminateurInitialUser: { isNot: { isZacharieAdmin: true } },
+  FeiPremierDetenteurUser: { isNot: { isZacharieAdmin: true } },
+};
+
 describe('GET /stats/federation/valorisation', () => {
   beforeEach(() => {
     vi.mocked(getViewableFederationEntity).mockResolvedValue({
@@ -174,18 +182,25 @@ describe('GET /stats/federation/valorisation', () => {
     });
   });
 
-  test('une fédération régionale ne charge que les fiches de ses départements, la Corse par « 20 »', async () => {
+  test('une fédération régionale ne charge que les fiches de ses départements (la Corse par « 20 »), hors fiches des comptes admin', async () => {
     vi.mocked(getViewableFederationEntity).mockResolvedValue({
-      id: 'federation-frc-corse',
-      scope_departements_codes: ['2A', '2B'],
+      id: 'federation-frc-plusieurs-regions',
+      scope_departements_codes: ['03', '21', '2A', '2B'],
     } as any);
 
     await request(app).get('/stats/federation/valorisation');
 
-    expect(lastFindManyArgs().where.Fei.OR).toEqual([{ commune_mise_a_mort: { startsWith: '20' } }]);
+    expect(lastFindManyArgs().where.Fei).toEqual({
+      ...excludeAdminFeiWhere,
+      OR: [
+        { commune_mise_a_mort: { startsWith: '03' } },
+        { commune_mise_a_mort: { startsWith: '21' } },
+        { commune_mise_a_mort: { startsWith: '20' } },
+      ],
+    });
   });
 
-  test('la FNC charge toutes les fiches, sans filtre de commune', async () => {
+  test('la FNC charge toutes les fiches, sans filtre de commune, hors fiches des comptes admin', async () => {
     vi.mocked(getViewableFederationEntity).mockResolvedValue({
       id: 'federation-fnc',
       scope_departements_codes: [...ALL_DEPARTEMENT_CODES],
@@ -193,6 +208,6 @@ describe('GET /stats/federation/valorisation', () => {
 
     await request(app).get('/stats/federation/valorisation');
 
-    expect(lastFindManyArgs().where.Fei).not.toHaveProperty('OR');
+    expect(lastFindManyArgs().where.Fei).toEqual(excludeAdminFeiWhere);
   });
 });
