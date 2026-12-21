@@ -62,4 +62,25 @@ test('80 - Filtre par n° de bon de réception dans la sidebar de /app/svi/carca
   await expect(page.getByText(/MM-001-001/)).toHaveCount(0);
   await expect(page.getByText(/MM-001-002/)).toHaveCount(0);
   await expect(page.getByText(/MM-001-004/)).toHaveCount(0);
+
+  // un n° coché reste proposé même quand la recherche ne le trouve plus, et on peut en cocher un second
+  await page.getByRole('searchbox', { name: 'Rechercher un n° de bon de réception' }).fill('007');
+  await expect(page.getByRole('checkbox', { name: 'BR-2026-042' })).toBeChecked();
+  await page.getByRole('checkbox', { name: 'BR-2026-007' }).check();
+
+  await expect(page.getByText(/MM-001-002/).first()).toBeVisible();
+  await expect(page.getByText(/MM-001-003/).first()).toBeVisible();
+  await expect(page.getByText(/MM-001-001/)).toHaveCount(0);
+  await expect(page.getByText(/MM-001-004/)).toHaveCount(0);
+
+  // le filtre est gardé après un rechargement de la page
+  await page.reload();
+  await expect(page.getByText(/MM-001-003/).first()).toBeVisible({ timeout: 10000 });
+  await expect(page.getByText(/MM-001-002/).first()).toBeVisible();
+  await expect(page.getByText(/MM-001-001/)).toHaveCount(0);
+  await expect(page.getByText(/MM-001-004/)).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Réinitialiser', exact: true }).click();
+  await expect(page.getByText(/MM-001-001/).first()).toBeVisible();
+  await expect(page.getByText(/MM-001-004/).first()).toBeVisible();
 });
