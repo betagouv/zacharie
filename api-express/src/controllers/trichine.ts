@@ -5,6 +5,7 @@ import {
   EntityRelationStatus,
   EntityRelationType,
   EntityTypes,
+  Prisma,
   TrichineAliasObjet,
   TrichineSitePrelevement,
   TrichineStatutLogistiqueFTP,
@@ -85,6 +86,35 @@ const carcasseProjectionSelect = {
   trichine_retire_de_fei_at: true,
   Fei: { select: { commune_mise_a_mort: true } },
 } as const;
+
+// FTP rattachées à un pool, telles que le SVI les voit depuis ses pools, échantillons et carcasses.
+// Le pool porte aussi la FTP de confirmation LVD → LNR, qui appartient au laboratoire : on n'envoie
+// que ce que les écrans du SVI lisent, jamais la fiche entière.
+const ftpLieeAuPoolSelect = {
+  numero_fiche: true,
+  statut_logistique: true,
+  deleted_at: true,
+} as const;
+
+// Liste des pools : la FTP de confirmation vers le LNR s'y affiche sans lien
+const ftpLieeAuPoolListeSelect = {
+  ...ftpLieeAuPoolSelect,
+  DestinataireEntity: { select: { is_lnr: true } },
+} as const;
+
+// Pages de détail d'un pool ou d'un échantillon : la chaîne et la liste des transmissions.
+// Des références internes de la FTP, la chaîne n'affiche que celle du service de l'agent.
+const ftpLieeAuPoolDetailSelect = (mesEntites: Array<string>) =>
+  ({
+    ...ftpLieeAuPoolSelect,
+    id: true,
+    date_envoi: true,
+    DestinataireEntity: { select: { nom_d_usage: true, raison_sociale: true, is_lnr: true } },
+    Aliases: { ...trichineAliasesInclude.Aliases, where: { entity_id: { in: mesEntites } } },
+  }) satisfies Prisma.TrichineFTPSelect;
+
+// Dans l'ordre où les FTP ont été rattachées au pool : la dernière est la plus récente
+const poolFtpsOrderBy = { date_ajout: 'asc' } as const;
 
 // Émetteurs trichine : le SVI, en circuit agréé
 function isEmitter(req: RequestWithUser): boolean {
@@ -782,7 +812,10 @@ router.get(
       where: { cree_par_user_id: { in: await trichineEquipeUserIds(req.user) }, deleted_at: null },
       include: {
         TrichineEchantillons: { where: { deleted_at: null } },
-        TrichinePoolFTPs: { include: { TrichineFTP: true } },
+        TrichinePoolFTPs: {
+          select: { TrichineFTP: { select: ftpLieeAuPoolListeSelect } },
+          orderBy: poolFtpsOrderBy,
+        },
         PoolsFilles: { where: { deleted_at: null } },
         Documents: { where: { deleted_at: null } },
         ...trichineAliasesInclude,
@@ -1447,6 +1480,7 @@ router.get(
   passport.authenticate('user', { session: false }),
   catchErrors(async (req: RequestWithUser, res: express.Response) => {
     if (!(await guardEmitter(req, res))) return;
+    const mesEntites = await aliasEntityIdsForUser(req.user);
     const echantillon = await prisma.trichineEchantillon.findUnique({
       where: { reference_echantillon: req.params.reference },
       include: {
@@ -1457,16 +1491,8 @@ router.get(
           include: {
             ...trichineAliasesInclude,
             TrichinePoolFTPs: {
-              include: {
-                TrichineFTP: {
-                  include: {
-                    ...trichineAliasesInclude,
-                    DestinataireEntity: {
-                      select: { id: true, nom_d_usage: true, raison_sociale: true, is_lnr: true },
-                    },
-                  },
-                },
-              },
+              select: { TrichineFTP: { select: ftpLieeAuPoolDetailSelect(mesEntites) } },
+              orderBy: poolFtpsOrderBy,
             },
           },
         },
@@ -1493,6 +1519,7 @@ router.get(
   passport.authenticate('user', { session: false }),
   catchErrors(async (req: RequestWithUser, res: express.Response) => {
     if (!(await guardEmitter(req, res))) return;
+    const mesEntites = await aliasEntityIdsForUser(req.user);
     const pool = await prisma.trichinePool.findUnique({
       where: { reference_pool: req.params.reference },
       include: {
@@ -1514,16 +1541,8 @@ router.get(
           orderBy: { reference_echantillon: 'asc' },
         },
         TrichinePoolFTPs: {
-          include: {
-            TrichineFTP: {
-              include: {
-                ...trichineAliasesInclude,
-                DestinataireEntity: {
-                  select: { id: true, nom_d_usage: true, raison_sociale: true, is_lnr: true },
-                },
-              },
-            },
-          },
+          select: { TrichineFTP: { select: ftpLieeAuPoolDetailSelect(mesEntites) } },
+          orderBy: poolFtpsOrderBy,
         },
         PoolParent: { select: { reference_pool: true } },
         PoolsFilles: {
@@ -1594,7 +1613,12 @@ router.get(
           where: { deleted_at: null },
           include: {
             TrichinePool: {
-              include: { TrichinePoolFTPs: { include: { TrichineFTP: true } } },
+              include: {
+                TrichinePoolFTPs: {
+                  select: { TrichineFTP: { select: ftpLieeAuPoolSelect } },
+                  orderBy: poolFtpsOrderBy,
+                },
+              },
             },
           },
           orderBy: { created_at: 'desc' },

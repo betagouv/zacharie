@@ -16,7 +16,8 @@ export type EtatTrichineCarcasse = {
   etat: EtatPrelevement;
   /** Référence du dernier pool de la carcasse, null si l'échantillon est encore à regrouper */
   pool: string | null;
-  ftps: Array<string>;
+  /** FTP du dernier pool ; celle de confirmation vers le LNR appartient au laboratoire */
+  ftps: Array<{ numero_fiche: string; is_lnr: boolean }>;
   resultat: TrichineResultatAnalyse | null;
   /** Pool douteux à resserrer, renseigné quand `etat` vaut DEUXIEME_INTENTION */
   poolDouteux: { id: string; reference_pool: string } | null;
@@ -30,7 +31,13 @@ type PoolPourEtat = {
   created_at: Date | string;
   deleted_at: Date | string | null;
   TrichineEchantillons: Array<{ zacharie_carcasse_id: string; deleted_at: Date | string | null }>;
-  TrichinePoolFTPs: Array<{ TrichineFTP: { numero_fiche: string; deleted_at: Date | string | null } }>;
+  TrichinePoolFTPs: Array<{
+    TrichineFTP: {
+      numero_fiche: string;
+      deleted_at: Date | string | null;
+      DestinataireEntity: { is_lnr: boolean };
+    };
+  }>;
 };
 
 type EchantillonPourEtat = { zacharie_carcasse_id: string; deleted_at: Date | string | null };
@@ -89,7 +96,10 @@ export function etatsTrichineParCarcasse(
       pool: dernier?.reference_pool ?? null,
       ftps: (dernier?.TrichinePoolFTPs ?? [])
         .filter((lien) => !lien.TrichineFTP.deleted_at)
-        .map((lien) => lien.TrichineFTP.numero_fiche),
+        .map((lien) => ({
+          numero_fiche: lien.TrichineFTP.numero_fiche,
+          is_lnr: lien.TrichineFTP.DestinataireEntity.is_lnr,
+        })),
       resultat: dernier?.resultat_analyse ?? null,
       poolDouteux: douteuxNonCouvert
         ? { id: douteuxNonCouvert.id, reference_pool: douteuxNonCouvert.reference_pool }

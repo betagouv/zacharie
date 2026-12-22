@@ -395,12 +395,8 @@ export default function TrichineFTPDetail() {
                 key={enfant.numero_fiche}
                 className="flex flex-wrap items-center gap-2"
               >
-                <Link
-                  to={`${basePath}/ftp/${enfant.numero_fiche}`}
-                  className="fr-link"
-                >
-                  {enfant.numero_fiche}
-                </Link>
+                {/* FTP du laboratoire vers le LNR : le SVI la voit passer mais ne l'ouvre pas */}
+                <span>Confirmation LNR {enfant.numero_fiche}</span>
                 <Badge
                   small
                   severity="info"

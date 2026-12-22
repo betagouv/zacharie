@@ -21,7 +21,7 @@ const pool = ({
   resultat?: TrichineResultatAnalyse | null;
   parent?: string | null;
   jour?: string;
-  ftp?: string | null;
+  ftp?: string | Array<string> | null;
 }) => ({
   id,
   reference_pool: `P-${id}`,
@@ -30,7 +30,14 @@ const pool = ({
   created_at: new Date(jour),
   deleted_at: null,
   TrichineEchantillons: carcasses.map(echantillon),
-  TrichinePoolFTPs: ftp ? [{ TrichineFTP: { numero_fiche: ftp, deleted_at: null } }] : [],
+  TrichinePoolFTPs: (ftp ? [ftp].flat() : []).map((numero_fiche) => ({
+    // Une FTP numérotée LV… part d'un laboratoire : c'est une confirmation vers le LNR
+    TrichineFTP: {
+      numero_fiche,
+      deleted_at: null,
+      DestinataireEntity: { is_lnr: numero_fiche.includes('-LV') },
+    },
+  })),
 });
 
 describe('etatsTrichineParCarcasse', () => {
@@ -45,8 +52,30 @@ describe('etatsTrichineParCarcasse', () => {
       [echantillon('c-1')],
       [pool({ id: 'p1', carcasses: ['c-1'], ftp: 'F-26-02-0001' })]
     );
-    expect(etats.get('c-1')).toMatchObject({ etat: 'BLOQUEE', pool: 'P-p1', ftps: ['F-26-02-0001'] });
+    expect(etats.get('c-1')).toMatchObject({
+      etat: 'BLOQUEE',
+      pool: 'P-p1',
+      ftps: [{ numero_fiche: 'F-26-02-0001', is_lnr: false }],
+    });
     expect(estPrelevable(etats.get('c-1'), null)).toBe(false);
+  });
+
+  test('pool transmis au LNR : la FTP de confirmation est distinguée de celle du service', () => {
+    const etats = etatsTrichineParCarcasse(
+      [echantillon('c-1')],
+      [
+        pool({
+          id: 'p1',
+          carcasses: ['c-1'],
+          resultat: TrichineResultatAnalyse.DOUTEUX,
+          ftp: ['F-26-SVI01-0001', 'F-26-LV01-0001'],
+        }),
+      ]
+    );
+    expect(etats.get('c-1')?.ftps).toEqual([
+      { numero_fiche: 'F-26-SVI01-0001', is_lnr: false },
+      { numero_fiche: 'F-26-LV01-0001', is_lnr: true },
+    ]);
   });
 
   test('échantillon pas encore regroupé : bloqué, sans pool', () => {

@@ -38,6 +38,7 @@ import {
 } from '@app/utils/trichine-repartition';
 import {
   etapePool,
+  laboratoireDuResultat,
   poolEstFige,
   sitePrelevementLabels,
   statutAnalyseBadgeSeverity,
@@ -93,11 +94,14 @@ export default function TrichinePoolDetailPage() {
   }
 
   const ftpLinks = pool.TrichinePoolFTPs.filter((link) => !link.TrichineFTP.deleted_at);
-  const dernierLien = ftpLinks[ftpLinks.length - 1];
-  const derniereFtp = dernierLien?.TrichineFTP;
+  // La FTP de confirmation vers le LNR est celle du laboratoire : la chaîne mène à la FTP du service
+  const ftpsDuService = ftpLinks.filter((link) => !link.TrichineFTP.DestinataireEntity.is_lnr);
+  const derniereFtp = ftpsDuService[ftpsDuService.length - 1]?.TrichineFTP;
   const laboratoire = derniereFtp
     ? derniereFtp.DestinataireEntity.nom_d_usage || derniereFtp.DestinataireEntity.raison_sociale
     : null;
+  // Après confirmation, le résultat vient du LNR, pas du laboratoire de la chaîne
+  const laboratoireResultat = laboratoireDuResultat(pool);
   const carcasses = pool.TrichineEchantillons.map((echantillon) => echantillon.Carcasse);
   const masseTotale = pool.TrichineEchantillons.reduce(
     (total, echantillon) => total + echantillon.masse_grammes,
@@ -250,7 +254,7 @@ export default function TrichinePoolDetailPage() {
     >
       <TrichineResultatCard
         pool={pool}
-        laboratoire={laboratoire}
+        laboratoire={laboratoireResultat}
       />
 
       <TrichineAliasesCard
@@ -412,12 +416,17 @@ export default function TrichinePoolDetailPage() {
                 key={link.TrichineFTP.id}
                 className="flex flex-wrap items-baseline gap-2"
               >
-                <Link
-                  to={`${basePath}/ftp/${link.TrichineFTP.numero_fiche}`}
-                  className="fr-link"
-                >
-                  {link.TrichineFTP.numero_fiche}
-                </Link>
+                {link.TrichineFTP.DestinataireEntity.is_lnr ? (
+                  // FTP du laboratoire vers le LNR : le SVI la voit passer mais ne l'ouvre pas
+                  <span>Confirmation LNR {link.TrichineFTP.numero_fiche}</span>
+                ) : (
+                  <Link
+                    to={`${basePath}/ftp/${link.TrichineFTP.numero_fiche}`}
+                    className="fr-link"
+                  >
+                    {link.TrichineFTP.numero_fiche}
+                  </Link>
+                )}
                 <span className="fr-text--sm m-0 text-gray-600">
                   {link.TrichineFTP.DestinataireEntity.nom_d_usage ||
                     link.TrichineFTP.DestinataireEntity.raison_sociale}

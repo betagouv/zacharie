@@ -769,7 +769,7 @@ function EtapeCarcasses({
       const etat = etats.get(carcasse.zacharie_carcasse_id);
       if (!etat) continue;
       if (etat.pool) pools.set(etat.pool, (pools.get(etat.pool) ?? 0) + 1);
-      for (const numero of etat.ftps) ftps.set(numero, (ftps.get(numero) ?? 0) + 1);
+      for (const { numero_fiche } of etat.ftps) ftps.set(numero_fiche, (ftps.get(numero_fiche) ?? 0) + 1);
     }
     const enOptions = (compte: Map<string, number>) =>
       [...compte.entries()]
@@ -788,7 +788,14 @@ function EtapeCarcasses({
       if (fiche && carcasse.fei_numero !== fiche) return false;
       if (ipm2 && decisionIpm2De(carcasse) !== ipm2) return false;
       if (pool && (pool === SANS_RATTACHEMENT ? !!etat?.pool : etat?.pool !== pool)) return false;
-      if (ftp && (ftp === SANS_RATTACHEMENT ? !!etat?.ftps.length : !etat?.ftps.includes(ftp))) return false;
+      if (
+        ftp &&
+        (ftp === SANS_RATTACHEMENT
+          ? !!etat?.ftps.length
+          : !etat?.ftps.some(({ numero_fiche }) => numero_fiche === ftp))
+      ) {
+        return false;
+      }
       if (resultat && !correspondAuResultat(etat?.resultat ?? null, resultat)) return false;
       if (
         limiteMiseAMort &&
@@ -1143,10 +1150,17 @@ function EtapeCarcasses({
                         </td>
                         <td className="py-2 whitespace-nowrap text-gray-600">
                           {etat?.ftps.length
-                            ? etat.ftps.map((numero, index) => (
-                                <span key={numero}>
+                            ? etat.ftps.map(({ numero_fiche, is_lnr }, index) => (
+                                <span key={numero_fiche}>
                                   {index > 0 && ', '}
-                                  <LienTrichine to={`${basePath}/ftp/${numero}`}>{numero}</LienTrichine>
+                                  {is_lnr ? (
+                                    // FTP du laboratoire vers le LNR : le SVI ne l'ouvre pas
+                                    `Confirmation LNR ${numero_fiche}`
+                                  ) : (
+                                    <LienTrichine to={`${basePath}/ftp/${numero_fiche}`}>
+                                      {numero_fiche}
+                                    </LienTrichine>
+                                  )}
                                 </span>
                               ))
                             : '—'}
