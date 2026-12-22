@@ -1,6 +1,6 @@
 import type { Carcasse, CarcasseIntermediaire, User } from '@prisma/client';
 import prisma from '~/prisma';
-import { getCarcasseAccessWhere } from '~/utils/carcasse-access';
+import { getCarcasseAccessWhere, getPartageEntreChasseursAccessWhere } from '~/utils/carcasse-access';
 
 // Le propriétaire d'un CCG voit les fiches jusqu'à leur sortie du CCG, jamais le devenir des carcasses.
 
@@ -125,7 +125,10 @@ export async function getCcgOnlyCarcasseIds(
 ): Promise<Set<string>> {
   if (!ccgIds.length || !carcasses.length) return new Set();
   const ids = carcasses.map((carcasse) => carcasse.zacharie_carcasse_id);
-  const accessWhere = await getCarcasseAccessWhere(user, userEntityIds);
+  const roleWhere = await getCarcasseAccessWhere(user, userEntityIds);
+  // une carcasse partagée avec le chasseur est servie entière, même s'il possède un CCG
+  const partageWhere = getPartageEntreChasseursAccessWhere(user);
+  const accessWhere = roleWhere && partageWhere ? { OR: [roleWhere, partageWhere] } : roleWhere;
   const inRoleScope = accessWhere
     ? await prisma.carcasse.findMany({
         where: { AND: [{ zacharie_carcasse_id: { in: ids } }, accessWhere] },

@@ -351,6 +351,55 @@ describe('POST /sync — logs', () => {
     const args = vi.mocked(prisma.log.createMany).mock.calls[0][0] as { skipDuplicates?: boolean };
     expect(args.skipDuplicates).toBe(true);
   });
+
+  test('stores the app version and platform from the request headers, never from the body', async () => {
+    vi.mocked(prisma.log.createMany).mockResolvedValue({ count: 1 } as any);
+
+    const res = await authed(
+      request(app)
+        .post('/sync')
+        .set('appversion', 'build-123')
+        .set('platform', 'native')
+        .send({
+          logs: [
+            {
+              id: 'L-VERSION',
+              user_id: 'user-cfei',
+              user_role: UserRoles.CHASSEUR,
+              action: 'CREATE',
+              app_version: 'forged',
+              platform: 'forged',
+            },
+          ],
+        })
+    );
+
+    expect(res.status).toBe(200);
+    const { data } = vi.mocked(prisma.log.createMany).mock.calls[0][0] as {
+      data: Array<{ app_version: string | null; platform: string | null }>;
+    };
+    expect(data[0]).toMatchObject({ app_version: 'build-123', platform: 'native' });
+  });
+
+  test('stores null app version and platform when the headers are missing', async () => {
+    vi.mocked(prisma.log.createMany).mockResolvedValue({ count: 1 } as any);
+
+    const res = await authed(
+      request(app)
+        .post('/sync')
+        .send({
+          logs: [
+            { id: 'L-NO-HEADER', user_id: 'user-cfei', user_role: UserRoles.CHASSEUR, action: 'CREATE' },
+          ],
+        })
+    );
+
+    expect(res.status).toBe(200);
+    const { data } = vi.mocked(prisma.log.createMany).mock.calls[0][0] as {
+      data: Array<{ app_version: string | null; platform: string | null }>;
+    };
+    expect(data[0]).toMatchObject({ app_version: null, platform: null });
+  });
 });
 
 describe('POST /sync — response shape', () => {

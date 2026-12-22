@@ -173,3 +173,71 @@ test('44c - Onboarding asso : depuis le formulaire de création on peut revenir 
     timeout: 5000,
   });
 });
+
+async function fillNewAssociationWithExistingName(page: Page) {
+  await page.locator('label.fr-label:has-text("Oui")').first().click();
+  const createBtn = page.getByRole('button', {
+    name: /Créer une nouvelle association, société ou domaine de chasse/i,
+  });
+  await createBtn.scrollIntoViewIfNeeded();
+  await createBtn.click();
+
+  // le seed contient « Association de chasseurs » (75000 Paris) : même nom à la casse près, même département
+  await page.locator('#raison_sociale').fill('ASSOCIATION DES CHASSEURS');
+  await page.locator('#raison_sociale').blur();
+  await page.locator('#address_ligne_1').fill('12 rue des Bois');
+  await page.locator('#address_ligne_1').blur();
+  await page.locator('#code_postal').fill('75001');
+  await page.locator('#code_postal').blur();
+  await page.locator('#ville').fill('Paris');
+  await page.locator('#ville').blur();
+
+  const submit = page.getByRole('button', { name: /Créer et me rattacher à cette entité/i });
+  await submit.scrollIntoViewIfNeeded();
+  await submit.click();
+
+  await expect(page.getByText(/Une association au nom proche existe déjà sur Zacharie/i)).toBeVisible({
+    timeout: 5000,
+  });
+}
+
+// Scenario 44d — création d'une association au nom proche d'une existante : alerte, puis rattachement à l'existante
+test('44d - Onboarding asso : alerte doublon puis rattachement à l’association existante', async ({
+  page,
+}) => {
+  await connectWith(page, 'examinateur-onboarding@example.fr');
+  await gotoStep3MesInformationsDeChasse(page);
+  await fillNewAssociationWithExistingName(page);
+
+  const chooseBtn = page.getByRole('button', { name: /Choisir cette entité/i });
+  await chooseBtn.scrollIntoViewIfNeeded();
+  await chooseBtn.click();
+
+  // retour à la carte de l'entité existante
+  const attachBtn = page.getByRole('button', { name: /Me rattacher à cette entité/i });
+  await expect(attachBtn).toBeVisible({ timeout: 5000 });
+  await attachBtn.scrollIntoViewIfNeeded();
+  await attachBtn.click();
+
+  await expect(page.getByRole('button', { name: /Me rattacher à une autre entité/i })).toBeVisible({
+    timeout: 10000,
+  });
+  await expect(page.getByText('Association de chasseurs').first()).toBeVisible({ timeout: 10000 });
+  await expect(page.getByText('ASSOCIATION DES CHASSEURS')).toBeHidden();
+});
+
+// Scenario 44e — création d'une association au nom proche d'une existante : alerte, puis création quand même
+test('44e - Onboarding asso : alerte doublon puis création quand même', async ({ page }) => {
+  await connectWith(page, 'examinateur-onboarding@example.fr');
+  await gotoStep3MesInformationsDeChasse(page);
+  await fillNewAssociationWithExistingName(page);
+
+  const createAnywayBtn = page.getByRole('button', { name: /Non, créer quand même une nouvelle entité/i });
+  await createAnywayBtn.scrollIntoViewIfNeeded();
+  await createAnywayBtn.click();
+
+  await expect(page.getByRole('button', { name: /Me rattacher à une autre entité/i })).toBeVisible({
+    timeout: 10000,
+  });
+  await expect(page.getByText('ASSOCIATION DES CHASSEURS').first()).toBeVisible({ timeout: 10000 });
+});

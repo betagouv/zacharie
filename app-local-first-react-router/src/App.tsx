@@ -40,6 +40,7 @@ import RouterFederation from './routes/federation/federation-router';
 import useUser from './zustand/user';
 import { getUserOnboardingRoute } from './utils/user-onboarded.client';
 import { TRICHINE_FEATURE_ENABLED } from './utils/trichine';
+import { useNativeUnsentReminder } from '@app/utils/use-native-unsent-reminder';
 
 const SentryRoutes = Sentry.withSentryReactRouterV6Routing(Routes);
 
@@ -61,6 +62,7 @@ function App() {
   const landingPageNavigationMenu = useLandingPageNavigationMenu();
   const user = useUser((state) => state.user);
   // const generalNavigation = useLoggedInNavigationMenu();
+  useNativeUnsentReminder();
 
   useEffect(() => {
     if (user) {

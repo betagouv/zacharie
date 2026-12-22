@@ -110,6 +110,7 @@ vi.mock('./src/prisma', () => ({
     },
     notificationLog: {
       findFirst: vi.fn(),
+      findMany: vi.fn().mockResolvedValue([]),
       create: vi.fn(),
     },
     trichineEchantillon: {

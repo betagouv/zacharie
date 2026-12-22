@@ -36,6 +36,10 @@ const API_URL = IS_TEST
   : (process.env.VITE_API_URL ?? 'https://api.zacharie.beta.gouv.fr');
 const APP_URL = IS_TEST ? 'http://localhost:3290' : VITE_APP_URL;
 
+// Les admins Zacharie rattachés à une entité (support, tests) n'apparaissent pas parmi ses membres.
+// En local, où presque tous les comptes sont admins, SHOW_ZACHARIE_ADMINS_IN_ENTITIES=true les montre.
+const SHOW_ZACHARIE_ADMINS_IN_ENTITIES = process.env.SHOW_ZACHARIE_ADMINS_IN_ENTITIES === 'true';
+
 // ProConnect : double authentification exigée pour les admins Zacharie (doc/proconnect-admin.md).
 // En e2e l'API embarque toujours un fournisseur OIDC factice (src/mock-proconnect.ts), même si un
 // PROCONNECT_ISSUER traîne dans l'environnement (le .env local est chargé par cronjobs/index.ts).
@@ -104,6 +108,7 @@ export {
   IS_DEV_OR_TEST,
   IS_DEV,
   IS_TEST,
+  SHOW_ZACHARIE_ADMINS_IN_ENTITIES,
   IS_STAGING,
   IS_REVIEW_APP,
   IS_PRODUCTION,

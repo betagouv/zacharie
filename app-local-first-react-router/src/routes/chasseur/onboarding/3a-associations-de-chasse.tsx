@@ -11,6 +11,8 @@ import SelectCustom from '@app/components/SelectCustom';
 import InputCodePostalEtVille from '@app/components/InputCodePostalEtVille';
 import RelationEntityUser from '@app/components/RelationEntityUser';
 import { MAX_ASSOCIATIONS_DE_CHASSE } from '@app/utils/max-associations-de-chasse';
+import { findSimilarAssociations } from '@app/utils/find-similar-associations';
+import AlerteAssociationExistante from '@app/components/AlerteAssociationExistante';
 
 const empytEntitiesByTypeAndId: EntitiesByTypeAndId = {
   [EntityTypes.PREMIER_DETENTEUR]: {},
@@ -84,6 +86,9 @@ export default function ChasseurOnboardingMesAssociationsDeChasse() {
   const currentEntity = remainingEntities.find((entity) => entity.id === currentEntityId);
   const [newEntityNomDUsage, setNewEntityNomDUsage] = useState('');
   const [isUnregisteredEntity, setIsUnregisteredEntity] = useState(false);
+  const [similarAssociations, setSimilarAssociations] = useState<typeof remainingEntities>([]);
+  // le chasseur a vu les associations au nom proche et crée quand même la sienne
+  const createAnywayRef = useRef(false);
 
   const newEntity = newEntityNomDUsage
     ? ({
@@ -110,12 +115,25 @@ export default function ChasseurOnboardingMesAssociationsDeChasse() {
           const formData = new FormData(event.currentTarget);
           const body: Partial<Entity> = Object.fromEntries(formData.entries());
           body.raison_sociale = newEntityNomDUsage;
+          if (!createAnywayRef.current) {
+            const similar = findSimilarAssociations(
+              remainingEntities,
+              newEntityNomDUsage,
+              String(body.code_postal ?? '')
+            );
+            if (similar.length) {
+              setSimilarAssociations(similar);
+              return;
+            }
+          }
+          createAnywayRef.current = false;
           const response = await API.post({
             path: 'entite/association-de-chasse',
             body,
           }).then((data) => data as UserConnexionResponse);
           if (response.ok) {
             setRefreshKey((prev) => prev + 1);
+            setSimilarAssociations([]);
             setCurrentEntityId(null);
             setShowForm(false);
             document
@@ -147,7 +165,7 @@ export default function ChasseurOnboardingMesAssociationsDeChasse() {
         setIsSubmitting(false);
       }
     },
-    [isUnregisteredEntity, setRefreshKey, user.id, currentEntityId, newEntityNomDUsage]
+    [isUnregisteredEntity, setRefreshKey, user.id, currentEntityId, newEntityNomDUsage, remainingEntities]
   );
 
   return (
@@ -365,7 +383,10 @@ export default function ChasseurOnboardingMesAssociationsDeChasse() {
                               required: true,
                               autoComplete: 'off',
                               value: newEntityNomDUsage,
-                              onChange: (e) => setNewEntityNomDUsage(e.currentTarget.value),
+                              onChange: (e) => {
+                                setNewEntityNomDUsage(e.currentTarget.value);
+                                setSimilarAssociations([]);
+                              },
                             }}
                           />
                           <Input
@@ -399,6 +420,24 @@ export default function ChasseurOnboardingMesAssociationsDeChasse() {
                             }}
                           />
                           <InputCodePostalEtVille required />
+                          {similarAssociations.length > 0 && (
+                            <AlerteAssociationExistante
+                              associations={similarAssociations}
+                              isSubmitting={isSubmitting}
+                              onChoose={(entityId) => {
+                                setSimilarAssociations([]);
+                                setIsUnregisteredEntity(false);
+                                setNewEntityNomDUsage('');
+                                setCurrentEntityId(entityId);
+                              }}
+                              onCreateAnyway={() => {
+                                createAnywayRef.current = true;
+                                (
+                                  document.getElementById('association_data_form') as HTMLFormElement | null
+                                )?.requestSubmit();
+                              }}
+                            />
+                          )}
                           <div className="mt-4 flex items-center gap-4">
                             <Button
                               type="submit"
@@ -414,6 +453,7 @@ export default function ChasseurOnboardingMesAssociationsDeChasse() {
                                 setIsUnregisteredEntity(false);
                                 setNewEntityNomDUsage('');
                                 setCurrentEntityId(null);
+                                setSimilarAssociations([]);
                               }}
                             >
                               Chercher une entité existante

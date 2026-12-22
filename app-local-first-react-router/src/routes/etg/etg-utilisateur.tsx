@@ -18,7 +18,7 @@ import useZustandStore from '@app/zustand/store';
 import { useCarcassesRegistry } from '@app/utils/useCarcassesRegistry';
 import Chargement from '@app/components/Chargement';
 import { getUserRoleLabel } from '@app/utils/get-user-roles-label';
-import { getCarcasseStatusLabel, type CarcasseStatusLabel } from '@app/utils/get-carcasse-status';
+import { getCarcasseStatusFilterLabel, type CarcasseStatusFilterLabel } from '@app/utils/get-carcasse-status';
 import { buildMotifData, hasBphMotif } from '@app/utils/bph-motifs';
 import { ChartCard, MotifBarChart, StatCard, StatsSection } from '@app/components/stats-cards';
 import { loadData, useLoaderEffect } from '@app/utils/load-data';
@@ -189,35 +189,8 @@ export default function EtgUtilisateur() {
   );
 }
 
-// Libellé de statut unifié (masculin/féminin fusionnés pour ne pas dédoubler les parts du donut).
-type StatusDisplayLabel =
-  | 'Saisie totale'
-  | 'Saisie partielle'
-  | 'En traitement assainissant'
-  | 'Consigné(e)'
-  | 'Levée de consigne'
-  | 'Accepté(e)'
-  | 'Manquant(e)'
-  | 'Sans décision';
-
-function normalizeStatusLabel(label: CarcasseStatusLabel): StatusDisplayLabel {
-  switch (label) {
-    case 'Accepté':
-    case 'Acceptée':
-      return 'Accepté(e)';
-    case 'Consigné':
-    case 'Consignée':
-      return 'Consigné(e)';
-    case 'Manquant':
-    case 'Manquante':
-      return 'Manquant(e)';
-    default:
-      return label;
-  }
-}
-
 // Couleur stable par statut SVI (même statut = même couleur d'un utilisateur à l'autre).
-const STATUS_COLORS: Record<StatusDisplayLabel, string> = {
+const STATUS_COLORS: Record<CarcasseStatusFilterLabel, string> = {
   'Saisie totale': '#e1000f', // rouge
   'Saisie partielle': '#fa5252', // rouge clair
   'En traitement assainissant': '#7048e8', // violet
@@ -257,7 +230,7 @@ function computePerimetre(
 function SaisieStats({ carcasses }: { carcasses: Array<Carcasse> }) {
   const stats = useMemo(() => {
     const total = carcasses.length;
-    const statusCounts = new Map<StatusDisplayLabel, number>();
+    const statusCounts = new Map<CarcasseStatusFilterLabel, number>();
     let totalGG = 0;
     let totalPG = 0;
     let saisiesGG = 0;
@@ -270,7 +243,7 @@ function SaisieStats({ carcasses }: { carcasses: Array<Carcasse> }) {
       if (isPetitGibier) totalPG += 1;
       else totalGG += 1;
 
-      const statusLabel = normalizeStatusLabel(getCarcasseStatusLabel(carcasse));
+      const statusLabel = getCarcasseStatusFilterLabel(carcasse);
       statusCounts.set(statusLabel, (statusCounts.get(statusLabel) ?? 0) + 1);
 
       switch (carcasse.svi_carcasse_status) {

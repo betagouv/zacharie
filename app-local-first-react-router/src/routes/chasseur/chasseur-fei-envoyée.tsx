@@ -45,13 +45,15 @@ export default function ChasseurFeiEnvoyée() {
     return Object.values(grouped);
   }, [transmissions, entities, fei?.premier_detenteur_entity_id]);
 
-  // Carcasses gardées par le premier détenteur (usage domestique, repas de chasse de son association) :
+  // Carcasses gardées par le premier détenteur (usage domestique, partage entre chasseurs, repas de
+  // chasse de son association) :
   // rien n'est transmis, la fiche est clôturée pour elles.
   const carcassesGardees = useMemo(
     () =>
       carcasses.filter(
         (c) =>
           !!c.consommateur_final_usage_domestique ||
+          !!c.partage_entre_chasseurs_at ||
           (!!fei?.premier_detenteur_entity_id && c.next_owner_entity_id === fei.premier_detenteur_entity_id)
       ),
     [carcasses, fei?.premier_detenteur_entity_id]
@@ -105,6 +107,13 @@ export default function ChasseurFeiEnvoyée() {
     window.scrollTo({ top: 0, behavior: 'instant' });
   }, []);
 
+  const pasEncoreTransmise = (
+    <p className="fr-mb-0 font-semibold">
+      Votre appareil n'a pas de réseau. La fiche partira quand Zacharie sera ouvert avec du réseau. Rouvrez
+      Zacharie dès que vous captez.
+    </p>
+  );
+
   if (!fei) {
     return null;
   }
@@ -121,11 +130,23 @@ export default function ChasseurFeiEnvoyée() {
           <div className="fr-col-12 fr-col-md-10 bg-alt-blue-france m-4 md:m-0 md:p-0">
             <div className="bg-white p-4 md:p-8">
               <div className="flex flex-col items-center gap-4 p-5 pt-0 text-center">
-                <img
-                  src={SuccessSvg}
-                  alt="Fiche envoyée"
-                  className="h-44 w-44"
-                />
+                {sentByRecipient.length > 0 && !allSentCarcassesSynced ? (
+                  <span
+                    className={[
+                      'flex h-44 w-44 items-center justify-center [&::before]:[--icon-size:7rem]',
+                      isOnline
+                        ? 'fr-icon-time-line text-action-high-blue-france'
+                        : 'fr-icon-warning-line text-warning-main-525',
+                    ].join(' ')}
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <img
+                    src={SuccessSvg}
+                    alt="Fiche envoyée"
+                    className="h-44 w-44"
+                  />
+                )}
                 {sentByRecipient.length === 1 && (
                   <>
                     <h1 className="fr-h4 fr-mb-0">
@@ -136,6 +157,7 @@ export default function ChasseurFeiEnvoyée() {
                       )}
                     </h1>
                     <p className="fr-mb-0">({formatCarcasseLotCount(sentByRecipient[0].carcasses)})</p>
+                    {!isOnline && !allSentCarcassesSynced && pasEncoreTransmise}
                   </>
                 )}
                 {sentByRecipient.length > 1 && (
@@ -150,6 +172,7 @@ export default function ChasseurFeiEnvoyée() {
                         </li>
                       ))}
                     </ul>
+                    {!isOnline && !allSentCarcassesSynced && pasEncoreTransmise}
                   </>
                 )}
                 {sentByRecipient.length === 0 && carcassesGardees.length > 0 && (
@@ -231,9 +254,9 @@ function singleDestinataireCaption(name: string, isOnline: boolean, isSynced: bo
   if (isSynced) {
     return `${name} a été notifié de la transmission de votre fiche.`;
   } else if (!isOnline) {
-    return `${name} sera notifié dès que vous aurez retrouvé du réseau.`;
+    return `Fiche pas encore transmise à ${name}`;
   } else {
-    return `${name} va être notifié de la transmission de votre fiche.`;
+    return `Envoi de la fiche à ${name}…`;
   }
 }
 
@@ -241,8 +264,8 @@ function multiDestinatairesCaption(number: number, isOnline: boolean, isSynced: 
   if (isSynced) {
     return `Votre fiche a été transmise aux ${number} destinataires.`;
   } else if (!isOnline) {
-    return `Votre fiche sera transmise aux ${number} destinataires dès que vous aurez retrouvé du réseau.`;
+    return `Fiche pas encore transmise aux ${number} destinataires`;
   } else {
-    return `Votre fiche est en train d'être transmise aux ${number}`;
+    return `Envoi de la fiche aux ${number} destinataires…`;
   }
 }

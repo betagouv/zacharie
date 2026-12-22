@@ -66,8 +66,8 @@ Le rôle est porté par une dimension, **jamais par le nom de l'événement** : 
 | `anomalie / agrandir-photo`          | —                                                                                                                                                                                                                                                     | —               | photo d'une anomalie ouverte en grand                                                             |
 | `fiche / confirmer-examen`           | `avec-anomalie`, `sans-anomalie`                                                                                                                                                                                                                      | —               | « Continuer » après la liste des carcasses                                                        |
 | `fiche / valider-examen`             | `avec-anomalie`, `sans-anomalie`                                                                                                                                                                                                                      | —               | case de certification cochée                                                                      |
-| `vente-don / enregistrer`            | `usage-domestique`, `destinataire`                                                                                                                                                                                                                    | —               | vente ou don enregistré dans la modale                                                            |
-| `vente-don / bloquer`                | `destinataire`, `carcasses`, `stockage`, `transport`                                                                                                                                                                                                  | —               | étape de la modale incomplète                                                                     |
+| `vente-don / enregistrer`            | `usage-domestique`, `partage-chasseurs`, `destinataire`                                                                                                                                                                                               | —               | vente ou don enregistré dans la modale                                                            |
+| `vente-don / bloquer`                | `destinataire`, `chasseurs`, `carcasses`, `stockage`, `transport`                                                                                                                                                                                     | —               | étape de la modale incomplète                                                                     |
 | `vente-don / supprimer`              | —                                                                                                                                                                                                                                                     | —               | vente ou don retiré avant envoi                                                                   |
 | `fiche / bloquer`                    | `date-mise-a-mort`, `commune`, `premier-detenteur`, `heure-prelevement`, `heure-evisceration`, `aucune-carcasse`, `carcasse-incomplete`, `date-validation-examen`, `date-validation-avant-mise-a-mort`, `certification`, `vente-don`, `lien-invalide` | —               | transmission refusée, nom = premier champ manquant ou incohérent                                  |
 | `fiche / transmettre`                | `premier-detenteur`, `destinataire`                                                                                                                                                                                                                   | nb de carcasses | fiche transmise                                                                                   |
@@ -84,14 +84,16 @@ Le rôle est porté par une dimension, **jamais par le nom de l'événement** : 
 
 ### Clics annotés (`data-matomo`)
 
-| Id                                         | Où                                                                     |
-| ------------------------------------------ | ---------------------------------------------------------------------- |
-| `carcasse-ouvrir-ajout`                    | carte « Ajouter une carcasse »                                         |
-| `fiche-attribuer-carcasses-restantes`      | page de confirmation d'envoi                                           |
-| `fiche-voir-toutes-les-fiches`             | page de confirmation d'envoi                                           |
-| `deconnexion-annuler-donnees-non-envoyees` | modale « Des modifications ne sont pas encore envoyées » (déconnexion) |
-| `deconnexion-forcer-donnees-non-envoyees`  | modale « Des modifications ne sont pas encore envoyées » (déconnexion) |
-| `fiche-telecharger-pdf`                    | page fiche SVI et ETG                                                  |
+| Id                                         | Où                                                                                      |
+| ------------------------------------------ | --------------------------------------------------------------------------------------- |
+| `carcasse-ouvrir-ajout`                    | carte « Ajouter une carcasse »                                                          |
+| `fiche-attribuer-carcasses-restantes`      | page de confirmation d'envoi                                                            |
+| `fiche-voir-toutes-les-fiches`             | page de confirmation d'envoi                                                            |
+| `deconnexion-annuler-donnees-non-envoyees` | modale « Des modifications ne sont pas encore envoyées » (déconnexion)                  |
+| `deconnexion-forcer-donnees-non-envoyees`  | modale « Des modifications ne sont pas encore envoyées » (déconnexion)                  |
+| `association-chasse-choisir-existante`     | alerte « Une association au nom proche existe déjà » (création d'association de chasse) |
+| `association-chasse-creer-quand-meme`      | alerte « Une association au nom proche existe déjà » (création d'association de chasse) |
+| `fiche-telecharger-pdf`                    | page fiche SVI et ETG                                                                   |
 
 ### Événements antérieurs à cette taxonomie
 
@@ -153,3 +155,4 @@ Un événement déclenché hors ligne est perdu : le tracker Matomo n'a pas de f
 - 2026-10 : création de la taxonomie, parcours de création de fiche chasseur, dimension Rôle.
 - 2026-10 : export quotidien des statistiques Matomo vers Postgres pour Metabase.
 - 2026-10 : les jetons et emails en paramètre d'URL sont masqués avant l'envoi à Matomo.
+- 2026-12 : clics de l'alerte « association au nom proche » à la création d'une association de chasse.

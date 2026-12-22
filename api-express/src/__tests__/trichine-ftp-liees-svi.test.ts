@@ -63,6 +63,8 @@ const premierAppel = (mock: unknown) => (vi.mocked(mock as () => unknown).mock.c
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // L'agent travaille pour un service d'inspection actif
+  vi.mocked(prisma.entityAndUserRelations.count).mockResolvedValue(1);
   vi.mocked(prisma.entityAndUserRelations.findMany).mockResolvedValue([] as never);
 });
 

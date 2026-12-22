@@ -6,6 +6,7 @@ type CarcasseInput = Parameters<typeof getCircuitValorisation>[0];
 
 const carcasse = (overrides: Partial<CarcasseInput> = {}): CarcasseInput => ({
   consommateur_final_usage_domestique: null,
+  partage_entre_chasseurs_at: null,
   premier_detenteur_depot_type: null,
   current_owner_role: FeiOwnerRole.PREMIER_DETENTEUR,
   prev_owner_role: FeiOwnerRole.EXAMINATEUR_INITIAL,
@@ -19,6 +20,10 @@ describe('getCircuitValorisation', () => {
     expect(getCircuitValorisation(carcasse({ consommateur_final_usage_domestique: new Date() }))).toBe(
       'domestique'
     );
+  });
+
+  test('une carcasse partagée entre chasseurs est comptée en domestique', () => {
+    expect(getCircuitValorisation(carcasse({ partage_entre_chasseurs_at: new Date() }))).toBe('domestique');
   });
 
   test('une carcasse prise en charge par un ETG est comptée en circuit agréé', () => {

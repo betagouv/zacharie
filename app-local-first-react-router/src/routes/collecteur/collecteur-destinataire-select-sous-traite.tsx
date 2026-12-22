@@ -224,7 +224,7 @@ export default function CollecteurDestinataireSousTraite({
             <Alert
               className="mt-6"
               severity="success"
-              description={`${entities[transmission.next_owner_entity_id]?.nom_d_usage} ${transmission.is_synced ? 'a été notifié' : !isOnline ? 'sera notifié dès que vous aurez retrouvé du réseau' : 'va être notifié'}.`}
+              description={`${entities[transmission.next_owner_entity_id]?.nom_d_usage} ${transmission.is_synced ? 'a été notifié' : !isOnline ? "n'est pas encore notifié. Votre appareil n'a pas de réseau : l'envoi partira quand Zacharie sera ouvert avec du réseau" : 'va être notifié'}.`}
               title="Attribution effectuée"
             />
           </>

@@ -57,6 +57,10 @@ model User {
   created_at                            DateTime                       @default(now())
   updated_at                            DateTime                       @default(now()) @updatedAt
   last_login_at                         DateTime?
+  // dernière version de l'app et support (web / native) vus sur une requête authentifiée
+  last_app_version                      String?
+  last_platform                         String?
+  last_app_version_at                   DateTime?
   deleted_at                            DateTime?
   // Incrémenté par requestCarcassesReload() à chaque écriture d'une relation CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY, ou par un superadmin.
   // Un appareil qui envoie une valeur inférieure re-télécharge tout son périmètre au prochain pull.
@@ -283,6 +287,9 @@ model Log {
   action                    String // login, logout, password_change, user_update, user_create, user_delete, fei_created, etc
   history                   Json? // before, after, diff
   date                      DateTime?
+  // version de l'app et support (web / native) du /sync qui a envoyé le log, posés par le serveur
+  app_version               String?
+  platform                  String?
   created_at                DateTime  @default(now())
   updated_at                DateTime  @default(now()) @updatedAt
   deleted_at                DateTime?
@@ -290,6 +297,21 @@ model Log {
   // CarcasseIntermediaire     CarcasseIntermediaire? @relation(fields: [carcasse_intermediaire_id], references: [id], onDelete: NoAction)
 
   @@index([user_id, action])
+}
+
+// Accusé d'envoi : dernière version de chaque carcasse envoyée à chaque utilisateur par le pull
+// GET /carcasse (une ligne par utilisateur et par carcasse, mise à jour à chaque envoi). Pour les enquêtes.
+// Pas de relation, comme Log : la ligne reste si la carcasse ou l'utilisateur est supprimé.
+model CarcasseLecture {
+  user_id              String
+  zacharie_carcasse_id String
+  carcasse_updated_at  DateTime // updated_at de la version envoyée
+  downloaded_at        DateTime @default(now())
+  app_version          String?
+  platform             String?
+
+  @@id([user_id, zacharie_carcasse_id])
+  @@index([zacharie_carcasse_id])
 }
 
 model SecurityLog {
@@ -375,6 +397,9 @@ model CarcasseHistory {
   heure_mise_a_mort_premiere_carcasse_fei                 String?
   heure_evisceration_derniere_carcasse_fei                String?
   consommateur_final_usage_domestique                     DateTime?
+  partage_entre_chasseurs_at                              DateTime?
+  partage_entre_chasseurs_emails                          String[]
+  partage_entre_chasseurs_destinataires                   Json?
   examinateur_carcasse_sans_anomalie                      Boolean?
   examinateur_anomalies_carcasse                          String[]
   examinateur_anomalies_abats                             String[]
@@ -551,6 +576,9 @@ model UserHistory {
   created_at                     DateTime?
   updated_at                     DateTime?
   last_login_at                  DateTime?
+  last_app_version               String?
+  last_platform                  String?
+  last_app_version_at            DateTime?
   deleted_at                     DateTime?
   carcasses_reload_version       Int?
   onboarded_at                   DateTime?
@@ -782,6 +810,13 @@ model Carcasse {
   heure_mise_a_mort_premiere_carcasse_fei                 String?
   heure_evisceration_derniere_carcasse_fei                String?
   consommateur_final_usage_domestique                     DateTime?
+  // partagée par le premier détenteur entre chasseurs (membres de l'association, amis chasseurs) :
+  // la carcasse ne part chez aucun destinataire, elle est réglée
+  partage_entre_chasseurs_at                              DateTime?
+  // { prenom, nom_de_famille, email } de chaque chasseur ; les emails sont recopiés dans
+  // partage_entre_chasseurs_emails, qui donne l'accès à la carcasse
+  partage_entre_chasseurs_destinataires                   Json?
+  partage_entre_chasseurs_emails                          String[]
   /**
    * EXAMINATEUR
    */
@@ -965,6 +1000,7 @@ model Carcasse {
   @@index([next_owner_user_id, updated_at(sort: Desc)])
   @@index([prev_owner_user_id, updated_at(sort: Desc)])
   @@index([premier_detenteur_depot_entity_id, updated_at(sort: Desc)])
+  @@index([partage_entre_chasseurs_emails], type: Gin)
 }
 
 enum CarcasseCertificatType {

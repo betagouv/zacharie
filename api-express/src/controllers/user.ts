@@ -59,6 +59,7 @@ import { z } from 'zod';
 import { normalizeNumeroCfei, sanitize } from '~/utils/sanitize';
 import { inviteUser } from '~/utils/invite-user';
 import { requestCarcassesReload } from '~/utils/carcasses-reload';
+import { getEntityMembersVisibleToUserWhere } from '~/utils/entity-members-where';
 // import { refreshMaterializedViews } from '~/utils/refreshMaterializedViews';
 
 // Schemas for validation
@@ -1457,7 +1458,7 @@ router.get(
           where: {
             relation: EntityRelationType.CAN_TRANSMIT_CARCASSES_TO_ENTITY,
             deleted_at: null,
-            OR: [{ owner_id: user.id }, { UserRelatedWithEntity: { isZacharieAdmin: false } }],
+            ...getEntityMembersVisibleToUserWhere(user.id),
           },
         },
       },

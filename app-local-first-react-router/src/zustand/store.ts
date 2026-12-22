@@ -557,16 +557,14 @@ const useZustandStore = create<State & Actions>()(
           // serveur, quelle version une écriture refusée comme périmée avait sous les yeux.
           const fei = newLog.fei_numero ? get().feis[newLog.fei_numero] : null;
           const carcasse = newLog.zacharie_carcasse_id ? get().carcasses[newLog.zacharie_carcasse_id] : null;
-          const history =
-            fei || carcasse
-              ? {
-                  ...newLog.history,
-                  ...(fei ? { fei: { version: fei.version, updated_at: fei.updated_at } } : {}),
-                  ...(carcasse
-                    ? { carcasse: { version: carcasse.version, updated_at: carcasse.updated_at } }
-                    : {}),
-                }
-              : newLog.history;
+          // `online` : l'appareil avait-il du réseau au moment de l'action ? L'heure d'arrivée au serveur est
+          // `Log.created_at` : les deux disent si une transmission faite hors ligne est partie plus tard.
+          const history = {
+            ...newLog.history,
+            ...(fei ? { fei: { version: fei.version, updated_at: fei.updated_at } } : {}),
+            ...(carcasse ? { carcasse: { version: carcasse.version, updated_at: carcasse.updated_at } } : {}),
+            online: navigator.onLine,
+          };
           const log = datesToIso({
             id: uuidv4(),
             user_id: newLog.user_id!,
@@ -580,6 +578,9 @@ const useZustandStore = create<State & Actions>()(
             action: newLog.action!,
             history: JSON.stringify(history),
             date: dayjs().toDate(),
+            // posés par le serveur à la synchro, depuis les en-têtes de la requête
+            app_version: null,
+            platform: null,
             is_synced: false,
             created_at: dayjs().toDate(),
             updated_at: dayjs().toDate(),

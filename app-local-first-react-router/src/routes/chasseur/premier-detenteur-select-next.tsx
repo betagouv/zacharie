@@ -7,6 +7,7 @@ import {
   DepotType,
   TransportType,
   EntityRelationType,
+  EntityRelationStatus,
   FeiOwnerRole,
   type Carcasse,
 } from '@prisma/client';
@@ -44,6 +45,16 @@ import type { EntityWithUserRelation } from '~/src/types/entity';
 import { CarcasseTransmission } from '@app/types/carcasse';
 import { isCarcasseDejaEnvoyee } from '@app/utils/carcasse-deja-envoyee';
 import { USAGE_DOMESTIQUE_ID, USAGE_DOMESTIQUE_LABEL } from '@app/utils/usage-domestique';
+import {
+  PARTAGE_ENTRE_CHASSEURS_ID,
+  PARTAGE_ENTRE_CHASSEURS_LABEL,
+  PARTAGE_ENTRE_CHASSEURS_MAX_EMAILS,
+  getPartageChasseurDisplay,
+  getPartageChasseurs,
+  type PartageChasseur,
+} from '@app/utils/partage-entre-chasseurs';
+import API from '@app/services/api';
+import type { EntitiesWorkingForResponse } from '@api/src/types/responses';
 import { track } from '@app/services/matomo';
 import type { MatomoName } from '@app/services/matomo-events';
 
@@ -62,6 +73,8 @@ interface DispatchGroup {
   depotDate: string | undefined;
   transportType: TransportType | null;
   transportDate: string | undefined;
+  // partage entre chasseurs : les chasseurs avec qui le gibier est partagé
+  partageChasseurs: PartageChasseur[];
 }
 
 // Étape « Carcasses » : soit tout part chez le destinataire, soit le chasseur retire ce qui reste.
@@ -72,6 +85,28 @@ type CarcasseMode = 'all' | 'partial';
 function isUsageDomestique(group: Pick<DispatchGroup, 'recipientEntityId'>): boolean {
   return group.recipientEntityId === USAGE_DOMESTIQUE_ID;
 }
+
+// Le partage entre chasseurs non plus : le gibier est réparti entre les chasseurs, sans transport.
+function isPartageEntreChasseurs(group: Pick<DispatchGroup, 'recipientEntityId'>): boolean {
+  return group.recipientEntityId === PARTAGE_ENTRE_CHASSEURS_ID;
+}
+
+// Usage domestique et partage entre chasseurs : ni stockage ni transport à renseigner.
+function isGardeParLesChasseurs(group: Pick<DispatchGroup, 'recipientEntityId'>): boolean {
+  return isUsageDomestique(group) || isPartageEntreChasseurs(group);
+}
+
+function getGroupTitle(
+  group: Pick<DispatchGroup, 'recipientEntityId'>,
+  entities: Record<string, EntityWithUserRelation>,
+  fallback: string
+): string {
+  if (isUsageDomestique(group)) return USAGE_DOMESTIQUE_LABEL;
+  if (isPartageEntreChasseurs(group)) return PARTAGE_ENTRE_CHASSEURS_LABEL;
+  return (group.recipientEntityId ? entities[group.recipientEntityId]?.nom_d_usage : null) ?? fallback;
+}
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // Ordre d'affichage des carcasses : groupées par espèce, dans leur ordre d'apparition.
 function orderCarcassesByEspece(carcasses: Carcasse[]): Carcasse[] {
@@ -113,6 +148,11 @@ const trichineModal = createModal({
   id: 'trichine-modal-pd',
 });
 
+const partageChasseursModal = createModal({
+  isOpenedByDefault: false,
+  id: 'partage-chasseurs-modal-pd',
+});
+
 const confirmDeleteDispatchModal = createModal({
   isOpenedByDefault: false,
   id: 'confirm-delete-dispatch-modal-pd',
@@ -144,7 +184,7 @@ function getTransportLabel(
   group: DispatchGroup,
   entities: Record<string, EntityWithUserRelation>
 ): string | null {
-  if (isUsageDomestique(group)) return null;
+  if (isGardeParLesChasseurs(group)) return null;
   const type = group.recipientEntityId ? entities[group.recipientEntityId]?.type : null;
   if (!needTransportForType(type)) return null;
   if (group.transportType === TransportType.PREMIER_DETENTEUR) return 'Je transporte moi-même';
@@ -165,6 +205,7 @@ interface GroupFieldErrors {
 
 const STEP_TRACKING_NAME: Record<string, MatomoName<'vente-don', 'bloquer'>> = {
   Destinataire: 'destinataire',
+  Chasseurs: 'chasseurs',
   Carcasses: 'carcasses',
   Stockage: 'stockage',
   Transport: 'transport',
@@ -181,7 +222,7 @@ function getGroupFieldErrors(
   if (group.carcasseIds.length === 0) {
     errors.carcasseIds = 'Veuillez sélectionner au moins une carcasse pour ce destinataire';
   }
-  if (isUsageDomestique(group)) {
+  if (isGardeParLesChasseurs(group)) {
     return errors;
   }
   if (!group.depotType) {
@@ -212,6 +253,7 @@ function getGroupFieldErrors(
 // Champs validés à chaque étape de la modale, avant de pouvoir passer à la suivante.
 const STEP_FIELDS: Record<string, Array<keyof GroupFieldErrors>> = {
   Destinataire: ['recipientEntityId'],
+  Chasseurs: [],
   Carcasses: ['carcasseIds'],
   Stockage: ['depotType', 'depotEntityId', 'depotDate'],
   Transport: ['transportType', 'transportDate'],
@@ -250,6 +292,7 @@ function DispatchGroupCard({
   groupCarcasses,
   canEdit,
   onEdit,
+  onShowPartage,
 }: {
   group: DispatchGroup;
   index: number;
@@ -259,12 +302,10 @@ function DispatchGroupCard({
   groupCarcasses: Carcasse[];
   canEdit: boolean;
   onEdit: () => void;
+  // partage entre chasseurs transmis : ouvre la liste détaillée des chasseurs
+  onShowPartage?: () => void;
 }) {
-  const usageDomestique = isUsageDomestique(group);
-  const recipient = group.recipientEntityId ? entities[group.recipientEntityId] : null;
-  const title = usageDomestique
-    ? USAGE_DOMESTIQUE_LABEL
-    : (recipient?.nom_d_usage ?? `Destinataire ${index + 1}`);
+  const title = getGroupTitle(group, entities, `Destinataire ${index + 1}`);
   const transportLabel = getTransportLabel(group, entities);
   const details = (
     <div className="flex flex-1 flex-col">
@@ -282,8 +323,14 @@ function DispatchGroupCard({
       ) : (
         <p className="text-sm/4">{formatCarcasseLotCount(groupCarcasses)}</p>
       )}
-      {usageDomestique ? (
+      {isUsageDomestique(group) ? (
         <p className="text-sm/4">Je garde ces carcasses pour moi</p>
+      ) : isPartageEntreChasseurs(group) ? (
+        group.partageChasseurs.length > 0 && (
+          <p className="text-sm/4 break-words">
+            {group.partageChasseurs.map(getPartageChasseurDisplay).join(', ')}
+          </p>
+        )
       ) : (
         <p className="text-sm/4">{getDepotLabel(group, entities)}</p>
       )}
@@ -303,6 +350,22 @@ function DispatchGroupCard({
   );
 
   if (variant === 'sent') {
+    if (onShowPartage) {
+      return (
+        <button
+          type="button"
+          className="bg-contrast-grey flex basis-full flex-row items-center gap-3 p-4 text-left"
+          title="Voir la liste des chasseurs"
+          onClick={onShowPartage}
+        >
+          {details}
+          <span
+            className="fr-icon-arrow-right-s-line shrink-0"
+            aria-hidden="true"
+          />
+        </button>
+      );
+    }
     return <div className="bg-contrast-grey flex basis-full flex-row p-4 text-left">{details}</div>;
   }
 
@@ -569,6 +632,238 @@ function CarcassesStep({
 
 const NB_DESTINATAIRES_AFFICHES = 3;
 
+// === Partage entre chasseurs : les chasseurs qui reçoivent la fiche ===
+const CHASSEUR_VIDE: PartageChasseur = { prenom: '', nom_de_famille: '', email: '' };
+
+// Raccourcis affichés au-dessus du formulaire : au-delà, la liste complète est dans le champ « Nom ».
+const NB_RACCOURCIS_PARTAGE = 5;
+
+function getChasseurNomPrenom(chasseur: PartageChasseur): string {
+  return `${chasseur.nom_de_famille} ${chasseur.prenom}`.trim() || chasseur.email;
+}
+
+function PartageChasseursTable({
+  chasseurs,
+  onRetirer,
+}: {
+  chasseurs: PartageChasseur[];
+  onRetirer?: (chasseur: PartageChasseur) => void;
+}) {
+  return (
+    <table
+      className="w-full border-collapse text-left text-sm"
+      aria-label="Chasseurs avec qui le gibier est partagé"
+    >
+      <thead>
+        <tr className="border-b border-gray-300">
+          <th className="py-2 pr-2 font-medium">Nom</th>
+          <th className="py-2 pr-2 font-medium">Prénom</th>
+          <th className="py-2 pr-2 font-medium">Email</th>
+          {onRetirer && (
+            <th className="py-2">
+              <span className="fr-sr-only">Retirer</span>
+            </th>
+          )}
+        </tr>
+      </thead>
+      <tbody>
+        {chasseurs.map((chasseur) => (
+          <tr
+            key={chasseur.email}
+            className="border-b border-gray-200"
+          >
+            <td className="py-2 pr-2">{chasseur.nom_de_famille}</td>
+            <td className="py-2 pr-2">{chasseur.prenom}</td>
+            <td className="py-2 pr-2 break-all">{chasseur.email}</td>
+            {onRetirer && (
+              <td className="py-2 text-right">
+                <button
+                  type="button"
+                  className="fr-icon-close-line fr-icon--sm text-[#000091]"
+                  aria-label={`Retirer ${getChasseurNomPrenom(chasseur)}`}
+                  title="Retirer"
+                  onClick={() => onRetirer(chasseur)}
+                />
+              </td>
+            )}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+type NomOption = { label: string; value: string; chasseur?: PartageChasseur };
+
+function PartageChasseursField({
+  chasseurs,
+  suggestions,
+  raccourcisMasques,
+  onChange,
+  onMasquerRaccourci,
+}: {
+  chasseurs: PartageChasseur[];
+  suggestions: PartageChasseur[];
+  raccourcisMasques: string[];
+  onChange: (chasseurs: PartageChasseur[]) => void;
+  onMasquerRaccourci: (email: string) => void;
+}) {
+  const [saisie, setSaisie] = useState<PartageChasseur>(CHASSEUR_VIDE);
+  const [saisieErrors, setSaisieErrors] = useState<Partial<Record<keyof PartageChasseur, string>>>({});
+  const emailsChoisis = new Set(chasseurs.map((chasseur) => chasseur.email));
+  const complet = chasseurs.length >= PARTAGE_ENTRE_CHASSEURS_MAX_EMAILS;
+  const proposes = suggestions.filter((chasseur) => !emailsChoisis.has(chasseur.email));
+  const raccourcis = proposes
+    .filter((chasseur) => !raccourcisMasques.includes(chasseur.email))
+    .slice(0, NB_RACCOURCIS_PARTAGE);
+
+  const ajouterChasseur = (chasseur: PartageChasseur) => {
+    if (emailsChoisis.has(chasseur.email) || complet) return;
+    onChange([...chasseurs, chasseur]);
+  };
+
+  const ajouterSaisie = () => {
+    const chasseur: PartageChasseur = {
+      prenom: saisie.prenom.trim(),
+      nom_de_famille: saisie.nom_de_famille.trim(),
+      email: saisie.email.trim().toLowerCase(),
+    };
+    const errors: Partial<Record<keyof PartageChasseur, string>> = {};
+    if (!chasseur.nom_de_famille) errors.nom_de_famille = 'Veuillez renseigner le nom';
+    if (!chasseur.prenom) errors.prenom = 'Veuillez renseigner le prénom';
+    if (!chasseur.email) errors.email = 'Veuillez renseigner l’email';
+    else if (!EMAIL_REGEX.test(chasseur.email)) errors.email = 'Adresse email invalide';
+    else if (emailsChoisis.has(chasseur.email)) errors.email = 'Ce chasseur est déjà dans la liste';
+    setSaisieErrors(errors);
+    if (Object.keys(errors).length) return;
+    ajouterChasseur(chasseur);
+    setSaisie(CHASSEUR_VIDE);
+  };
+
+  const champ = (field: 'prenom' | 'email', label: string, type: string) => (
+    <Input
+      label={label}
+      className="mb-0! flex-1"
+      state={saisieErrors[field] ? 'error' : 'default'}
+      stateRelatedMessage={saisieErrors[field]}
+      disabled={complet}
+      nativeInputProps={{
+        id: `partage-entre-chasseurs-${field}`,
+        type,
+        autoComplete: 'off',
+        value: saisie[field],
+        onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
+          setSaisie({ ...saisie, [field]: e.target.value }),
+        onKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            ajouterSaisie();
+          }
+        },
+      }}
+    />
+  );
+
+  const nomOptions: NomOption[] = proposes.map((chasseur) => ({
+    label: getChasseurNomPrenom(chasseur),
+    value: chasseur.email,
+    chasseur,
+  }));
+
+  return (
+    <div className="space-y-4">
+      <p className="mb-0 text-sm text-gray-600">
+        Chaque chasseur reçoit la fiche par email. S'il a un compte Zacharie, il la retrouve aussi dans
+        l'application. Cette liste est facultative. Sans chasseur, la fiche est clôturée sans être envoyée.
+      </p>
+      {raccourcis.length > 0 && !complet && (
+        <ul
+          className="m-0 flex list-none flex-wrap gap-2 p-0"
+          aria-label="Chasseurs proposés"
+        >
+          {raccourcis.map((chasseur) => (
+            <li
+              key={chasseur.email}
+              className="flex items-center rounded-full bg-[#E8EDFF] p-0 text-sm text-[#000091]"
+            >
+              <button
+                type="button"
+                className="py-1 pr-1 pl-3"
+                title={chasseur.email}
+                onClick={() => ajouterChasseur(chasseur)}
+              >
+                {getChasseurNomPrenom(chasseur)}
+              </button>
+              <button
+                type="button"
+                className="fr-icon-close-line fr-icon--sm py-1 pr-2 pl-1"
+                aria-label={`Ne plus proposer ${getChasseurNomPrenom(chasseur)}`}
+                title="Ne plus proposer pour cette fiche"
+                onClick={() => onMasquerRaccourci(chasseur.email)}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+      <fieldset className="m-0 border-0 p-0">
+        <legend className="mb-2 font-medium">Ajouter un chasseur</legend>
+        <div className="flex flex-col gap-2 md:flex-row">
+          <div className="flex-1">
+            <SelectCustom<NomOption>
+              label="Nom"
+              inputId="partage-entre-chasseurs-nom"
+              creatable
+              isDisabled={complet}
+              isClearable
+              options={nomOptions}
+              placeholder=""
+              noOptionsMessage={() => 'Tapez le nom du chasseur'}
+              value={
+                saisie.nom_de_famille ? { label: saisie.nom_de_famille, value: saisie.nom_de_famille } : null
+              }
+              onChange={(option) => {
+                if (!option) {
+                  setSaisie({ ...saisie, nom_de_famille: '' });
+                  return;
+                }
+                if (option.chasseur) {
+                  // chasseur connu : il est ajouté directement
+                  ajouterChasseur(option.chasseur);
+                  setSaisie(CHASSEUR_VIDE);
+                  setSaisieErrors({});
+                  return;
+                }
+                // nom saisi (« Ajouter "…" ») : prénom et email restent à remplir
+                setSaisie({ ...saisie, nom_de_famille: option.value.trim() });
+              }}
+            />
+            {saisieErrors.nom_de_famille && (
+              <p className="fr-error-text mt-1">{saisieErrors.nom_de_famille}</p>
+            )}
+          </div>
+          {champ('prenom', 'Prénom', 'text')}
+          {champ('email', 'Email', 'email')}
+        </div>
+        <Button
+          type="button"
+          priority="secondary"
+          className="mt-2"
+          disabled={complet}
+          onClick={ajouterSaisie}
+        >
+          Ajouter
+        </Button>
+      </fieldset>
+      {chasseurs.length > 0 && (
+        <PartageChasseursTable
+          chasseurs={chasseurs}
+          onRetirer={(chasseur) => onChange(chasseurs.filter((other) => other.email !== chasseur.email))}
+        />
+      )}
+    </div>
+  );
+}
+
 // === Formulaire d'une vente / d'un don (contenu de la modale, en étapes) ===
 function DispatchGroupForm({
   group,
@@ -581,6 +876,9 @@ function DispatchGroupForm({
   prochainsDetenteursOptions,
   destinatairesEnregistres,
   destinataireDuPremierDetenteur,
+  partageSuggestions,
+  raccourcisPartageMasques,
+  onMasquerRaccourciPartage,
   ccgsOptions,
   ccgsWorkingWith,
   allCarcassesRestantes,
@@ -605,6 +903,9 @@ function DispatchGroupForm({
   prochainsDetenteursOptions: Array<{ label: string | null; value: string }>;
   destinatairesEnregistres: EntityWithUserRelation[];
   destinataireDuPremierDetenteur: { label: string; value: string };
+  partageSuggestions: PartageChasseur[];
+  raccourcisPartageMasques: string[];
+  onMasquerRaccourciPartage: (email: string) => void;
   ccgsOptions: Array<{ label: string | null; value: string; isLink?: boolean }>;
   ccgsWorkingWith: EntityWithUserRelation[];
   allCarcassesRestantes: Carcasse[];
@@ -620,6 +921,8 @@ function DispatchGroupForm({
   onCreatingCcgChange: (creating: boolean) => void;
 }) {
   const usageDomestique = isUsageDomestique(group);
+  const partageEntreChasseurs = isPartageEntreChasseurs(group);
+  const gardeParLesChasseurs = isGardeParLesChasseurs(group);
   const prochainDetenteur = group.recipientEntityId ? entities[group.recipientEntityId] : null;
   const recipientInputId = `${Prisma.CarcasseScalarFieldEnum.premier_detenteur_prochain_detenteur_id_cache}_${group.id}`;
   // le nom tapé dans la recherche préremplit la raison sociale du destinataire à créer
@@ -639,15 +942,18 @@ function DispatchGroupForm({
     () =>
       !!group.recipientEntityId &&
       group.recipientEntityId !== destinataireDuPremierDetenteur.value &&
+      !partageEntreChasseurs &&
       !destinatairesEnregistres.some((entity) => entity.id === group.recipientEntityId)
   );
-  // « Moi-même » ou « Repas de chasse » est toujours proposé, après les destinataires enregistrés
+  // « Moi-même » ou « Repas de chasse » et « Partage entre chasseurs » sont toujours proposés, après
+  // les destinataires enregistrés
   const destinatairesAffiches = [
     ...(showAllDestinataires
       ? destinatairesEnregistres
       : destinatairesEnregistres.slice(0, NB_DESTINATAIRES_AFFICHES)
     ).map((entity) => ({ id: entity.id, label: getEntityDisplay(entity, { withType: false }) })),
     { id: destinataireDuPremierDetenteur.value, label: destinataireDuPremierDetenteur.label },
+    { id: PARTAGE_ENTRE_CHASSEURS_ID, label: PARTAGE_ENTRE_CHASSEURS_LABEL },
   ];
 
   // Le raccourci de date affiche l'heure qu'il va renseigner, on la garde à jour tant que la modale est ouverte.
@@ -768,6 +1074,29 @@ function DispatchGroupForm({
         </>
       )}
 
+      {/* Étape 1 bis — Chasseurs du partage */}
+      {partageEntreChasseurs &&
+        showStep('Chasseurs') &&
+        (canEdit ? (
+          <PartageChasseursField
+            chasseurs={group.partageChasseurs}
+            suggestions={partageSuggestions}
+            raccourcisMasques={raccourcisPartageMasques}
+            onChange={(partageChasseurs) => onChange({ partageChasseurs })}
+            onMasquerRaccourci={onMasquerRaccourciPartage}
+          />
+        ) : (
+          <InputNotEditable
+            label="Chasseurs du partage"
+            nativeInputProps={{
+              id: `partage-entre-chasseurs-chasseurs_${group.id}`,
+              value: group.partageChasseurs
+                .map((chasseur) => `${getPartageChasseurDisplay(chasseur)} (${chasseur.email})`)
+                .join(', '),
+            }}
+          />
+        ))}
+
       {/* Étape 2 — Carcasses concernées */}
       {showCarcasseSelector && showStep('Carcasses') && (
         <CarcassesStep
@@ -776,7 +1105,9 @@ function DispatchGroupForm({
           recipientName={
             usageDomestique
               ? 'vous (usage domestique privé)'
-              : (prochainDetenteur?.nom_d_usage ?? 'ce destinataire')
+              : partageEntreChasseurs
+                ? 'les chasseurs (partage)'
+                : (prochainDetenteur?.nom_d_usage ?? 'ce destinataire')
           }
           pool={allCarcassesRestantes}
           selectedIds={group.carcasseIds}
@@ -788,7 +1119,7 @@ function DispatchGroupForm({
       )}
 
       {/* Étape 3 — Stockage */}
-      {!usageDomestique && showStep('Stockage') && (
+      {!gardeParLesChasseurs && showStep('Stockage') && (
         <>
           <RadioButtons
             // legend="Lieu de stockage des carcasses"
@@ -948,7 +1279,7 @@ function DispatchGroupForm({
       )}
 
       {/* Étape 4 — Transport */}
-      {!usageDomestique && showStep('Transport') && (
+      {!gardeParLesChasseurs && showStep('Transport') && (
         <>
           <RadioButtons
             legend="Transport des carcasses jusqu'au destinataire"
@@ -1193,12 +1524,70 @@ export default function DestinataireSelectPremierDetenteur({
   const prochainsDetenteursOptions = useMemo(() => {
     return [
       destinataireDuPremierDetenteur,
+      { label: PARTAGE_ENTRE_CHASSEURS_LABEL, value: PARTAGE_ENTRE_CHASSEURS_ID },
       ...prochainsDetenteurs.map((entity) => ({
         label: getEntityDisplay(entity, { withType: false }),
         value: entity.id,
       })),
     ];
   }, [prochainsDetenteurs, destinataireDuPremierDetenteur]);
+
+  // Membres de l'association du premier détenteur, proposés pour un partage entre chasseurs.
+  // Hors ligne, la liste reste vide : le chasseur peut toujours saisir les chasseurs à la main.
+  const [membresAssociation, setMembresAssociation] = useState<PartageChasseur[]>([]);
+  useEffect(() => {
+    if (!repasDeChasseEntityId) return;
+    API.get({ path: 'entite/working-for' })
+      .then((res) => res as EntitiesWorkingForResponse)
+      .then((res) => {
+        if (!res.ok || !res.data) return;
+        const association = Object.values(res.data.userEntitiesByTypeAndId)
+          .flatMap((entitiesById) => Object.values(entitiesById))
+          .find((entity) => entity.id === repasDeChasseEntityId);
+        if (!association) return;
+        const membres: PartageChasseur[] = [];
+        for (const relation of association.EntityRelationsWithUsers ?? []) {
+          if (relation.relation !== EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY) continue;
+          if (relation.status === EntityRelationStatus.REQUESTED) continue;
+          const membre = relation.UserRelatedWithEntity;
+          if (!membre?.email || membre.id === user.id) continue;
+          membres.push({
+            prenom: membre.prenom ?? '',
+            nom_de_famille: membre.nom_de_famille ?? '',
+            email: membre.email.toLowerCase(),
+          });
+        }
+        membres.sort((a, b) => getPartageChasseurDisplay(a).localeCompare(getPartageChasseurDisplay(b)));
+        setMembresAssociation(membres);
+      })
+      .catch(() => {});
+  }, [repasDeChasseEntityId, user.id]);
+
+  // Chasseurs proposés pour un partage : d'abord ceux des partages précédents (du plus récent au plus
+  // ancien, d'après les carcasses présentes localement), puis les membres de l'association.
+  const partageSuggestions = useMemo<PartageChasseur[]>(() => {
+    const derniers: Record<string, { chasseur: PartageChasseur; date: number }> = {};
+    for (const carcasse of Object.values(allStoreCarcasses)) {
+      if (!carcasse.partage_entre_chasseurs_at || carcasse.deleted_at) continue;
+      if (carcasse.premier_detenteur_user_id !== user.id) continue;
+      if (carcasse.fei_numero === fei.numero) continue;
+      const date = dayjs(carcasse.partage_entre_chasseurs_at).valueOf();
+      for (const chasseur of getPartageChasseurs(carcasse)) {
+        if (date > (derniers[chasseur.email]?.date ?? 0)) derniers[chasseur.email] = { chasseur, date };
+      }
+    }
+    const dejaUtilises = Object.values(derniers)
+      .sort((a, b) => b.date - a.date)
+      .map(({ chasseur }) => chasseur);
+    const emailsDejaUtilises = new Set(dejaUtilises.map((chasseur) => chasseur.email));
+    return [...dejaUtilises, ...membresAssociation.filter((membre) => !emailsDejaUtilises.has(membre.email))];
+  }, [allStoreCarcasses, user.id, fei.numero, membresAssociation]);
+
+  // Liste détaillée d'un partage déjà transmis, affichée dans une modale.
+  const [partageAfficheChasseurs, setPartageAfficheChasseurs] = useState<PartageChasseur[]>([]);
+
+  // Raccourcis retirés par le chasseur : ils ne sont plus proposés sur cette fiche.
+  const [raccourcisPartageMasques, setRaccourcisPartageMasques] = useState<string[]>([]);
 
   // Ventes / dons déjà transmis. La transmission est portée par les carcasses, pas par un lot en base :
   // on les regroupe par destinataire + stockage + transport pour reconstituer les cartes en revenant
@@ -1209,6 +1598,8 @@ export default function DestinataireSelectPremierDetenteur({
       // Les carcasses gardées pour soi n'ont ni destinataire ni stockage ni transport :
       // elles forment un lot à part, sinon elles se mélangeraient dans une signature toute vide.
       const usageDomestique = !!carcasse.consommateur_final_usage_domestique;
+      // Les carcasses partagées entre chasseurs aussi, par liste de chasseurs.
+      const partageChasseurs = carcasse.partage_entre_chasseurs_at ? getPartageChasseurs(carcasse) : null;
       const depotDate = carcasse.premier_detenteur_depot_ccg_at
         ? dayjs(carcasse.premier_detenteur_depot_ccg_at).format('YYYY-MM-DDTHH:mm')
         : undefined;
@@ -1217,14 +1608,16 @@ export default function DestinataireSelectPremierDetenteur({
         : undefined;
       const signature = usageDomestique
         ? USAGE_DOMESTIQUE_ID
-        : [
-            carcasse.premier_detenteur_prochain_detenteur_id_cache,
-            carcasse.premier_detenteur_depot_type,
-            carcasse.premier_detenteur_depot_entity_id,
-            depotDate,
-            carcasse.premier_detenteur_transport_type,
-            transportDate,
-          ].join('|');
+        : partageChasseurs
+          ? [PARTAGE_ENTRE_CHASSEURS_ID, ...partageChasseurs.map((chasseur) => chasseur.email)].join('|')
+          : [
+              carcasse.premier_detenteur_prochain_detenteur_id_cache,
+              carcasse.premier_detenteur_depot_type,
+              carcasse.premier_detenteur_depot_entity_id,
+              depotDate,
+              carcasse.premier_detenteur_transport_type,
+              transportDate,
+            ].join('|');
       const existing = parSignature.get(signature);
       if (existing) {
         existing.carcasseIds.push(carcasse.zacharie_carcasse_id);
@@ -1234,13 +1627,16 @@ export default function DestinataireSelectPremierDetenteur({
         id: `sent-${signature}`,
         recipientEntityId: usageDomestique
           ? USAGE_DOMESTIQUE_ID
-          : carcasse.premier_detenteur_prochain_detenteur_id_cache,
+          : partageChasseurs
+            ? PARTAGE_ENTRE_CHASSEURS_ID
+            : carcasse.premier_detenteur_prochain_detenteur_id_cache,
         carcasseIds: [carcasse.zacharie_carcasse_id],
         depotType: carcasse.premier_detenteur_depot_type,
         depotEntityId: carcasse.premier_detenteur_depot_entity_id,
         depotDate,
         transportType: carcasse.premier_detenteur_transport_type,
         transportDate,
+        partageChasseurs: partageChasseurs ?? [],
       });
     }
     return Array.from(parSignature.values());
@@ -1317,6 +1713,7 @@ export default function DestinataireSelectPremierDetenteur({
           ? prefilledInfos.premier_detenteur_transport_type
           : null,
       transportDate: undefined,
+      partageChasseurs: [],
     };
     setDraft(nextDraft);
     setDraftMode('add');
@@ -1425,9 +1822,7 @@ export default function DestinataireSelectPremierDetenteur({
   const draftCarcasseToGroupLabel = useMemo(() => {
     const map: Record<string, string> = {};
     otherGroups.forEach((g, i) => {
-      const label = g.recipientEntityId
-        ? (entities[g.recipientEntityId]?.nom_d_usage ?? `Destinataire ${i + 1}`)
-        : `Destinataire ${i + 1}`;
+      const label = getGroupTitle(g, entities, `Destinataire ${i + 1}`);
       for (const cId of g.carcasseIds) {
         map[cId] = label;
       }
@@ -1440,25 +1835,26 @@ export default function DestinataireSelectPremierDetenteur({
     [draft, entities]
   );
 
-  const draftRecipientName = draft?.recipientEntityId
-    ? (entities[draft.recipientEntityId]?.nom_d_usage ?? null)
-    : null;
+  const draftRecipientName = draft?.recipientEntityId ? getGroupTitle(draft, entities, '') || null : null;
 
   // Étapes de la modale : le transport n'existe que si le premier détenteur doit l'organiser.
-  const draftUsageDomestique = !!draft && isUsageDomestique(draft);
+  const draftGardeParLesChasseurs = !!draft && isGardeParLesChasseurs(draft);
+  const draftPartageEntreChasseurs = !!draft && isPartageEntreChasseurs(draft);
   const draftNeedTransport =
     !!draft &&
-    !draftUsageDomestique &&
+    !draftGardeParLesChasseurs &&
     needTransportForType(draft.recipientEntityId ? entities[draft.recipientEntityId]?.type : null);
   const steps = useMemo(() => {
     const nextSteps = ['Destinataire'];
+    // Partage entre chasseurs : les emails des chasseurs, avant les carcasses.
+    if (draftPartageEntreChasseurs) nextSteps.push('Chasseurs');
     if (showCarcasseSelector) nextSteps.push('Carcasses');
     // Rien ne quitte le chasseur : ni stockage ni transport à renseigner.
-    if (draftUsageDomestique) return nextSteps;
+    if (draftGardeParLesChasseurs) return nextSteps;
     nextSteps.push('Stockage');
     if (draftNeedTransport) nextSteps.push('Transport');
     return nextSteps;
-  }, [showCarcasseSelector, draftNeedTransport, draftUsageDomestique]);
+  }, [showCarcasseSelector, draftNeedTransport, draftGardeParLesChasseurs, draftPartageEntreChasseurs]);
   // Le nombre d'étapes peut diminuer (ex : passage ETG → collecteur) ; on borne l'étape courante.
   const boundedStep = Math.min(currentStep, steps.length);
 
@@ -1495,7 +1891,15 @@ export default function DestinataireSelectPremierDetenteur({
       setShowModalErrors(true);
       return;
     }
-    track('vente-don', 'enregistrer', isUsageDomestique(finalDraft) ? 'usage-domestique' : 'destinataire');
+    track(
+      'vente-don',
+      'enregistrer',
+      isUsageDomestique(finalDraft)
+        ? 'usage-domestique'
+        : isPartageEntreChasseurs(finalDraft)
+          ? 'partage-chasseurs'
+          : 'destinataire'
+    );
     setDispatchGroups((prev) => {
       // Exclusivité : les carcasses de cette vente / ce don quittent les autres.
       const claimed = new Set(finalDraft.carcasseIds);
@@ -1555,7 +1959,7 @@ export default function DestinataireSelectPremierDetenteur({
           ),
         };
       }
-      if (isUsageDomestique(group) || type === EntityTypes.CONSOMMATEUR_FINAL) {
+      if (isGardeParLesChasseurs(group) || type === EntityTypes.CONSOMMATEUR_FINAL) {
         return {
           title: 'Rappel : test trichine recommande',
           content: (
@@ -1622,7 +2026,7 @@ export default function DestinataireSelectPremierDetenteur({
   const cloture =
     dispatchGroups.length > 0 &&
     dispatchGroups.every(
-      (group) => isUsageDomestique(group) || group.recipientEntityId === repasDeChasseEntityId
+      (group) => isGardeParLesChasseurs(group) || group.recipientEntityId === repasDeChasseEntityId
     );
   useEffect(() => {
     onClotureChange?.(cloture);
@@ -1663,6 +2067,27 @@ export default function DestinataireSelectPremierDetenteur({
             carcasseRef ? getCarcasseTransmission(carcasseRef) : null,
             nextUsageDomestique
           ),
+          entity_id: fei.premier_detenteur_entity_id,
+          zacharie_carcasse_id: null,
+          carcasse_intermediaire_id: null,
+          intermediaire_id: null,
+        });
+        continue;
+      }
+      if (isPartageEntreChasseurs(group)) {
+        const nextPartage: CarcasseTransmission = {
+          partage_entre_chasseurs_at: dayjs().toDate(),
+          partage_entre_chasseurs_destinataires: group.partageChasseurs,
+          partage_entre_chasseurs_emails: group.partageChasseurs.map((chasseur) => chasseur.email),
+        };
+        const carcasseRef = allCarcasses.find((c) => c.zacharie_carcasse_id === group.carcasseIds[0]);
+        updateCarcassesTransmission(group.carcasseIds, nextPartage);
+        addLog({
+          user_id: user.id,
+          user_role: UserRoles.CHASSEUR,
+          action: 'premier-detenteur-partage-entre-chasseurs',
+          fei_numero: fei.numero,
+          history: createHistoryInput(carcasseRef ? getCarcasseTransmission(carcasseRef) : null, nextPartage),
           entity_id: fei.premier_detenteur_entity_id,
           zacharie_carcasse_id: null,
           carcasse_intermediaire_id: null,
@@ -1847,6 +2272,14 @@ export default function DestinataireSelectPremierDetenteur({
                 )}
                 canEdit={false}
                 onEdit={() => {}}
+                onShowPartage={
+                  isPartageEntreChasseurs(group) && group.partageChasseurs.length > 0
+                    ? () => {
+                        setPartageAfficheChasseurs(group.partageChasseurs);
+                        partageChasseursModal.open();
+                      }
+                    : undefined
+                }
               />
             ))}
             {carcassesRestantes.length > 0 &&
@@ -1982,6 +2415,11 @@ export default function DestinataireSelectPremierDetenteur({
             prochainsDetenteursOptions={prochainsDetenteursOptions}
             destinatairesEnregistres={destinatairesEnregistres}
             destinataireDuPremierDetenteur={destinataireDuPremierDetenteur}
+            partageSuggestions={partageSuggestions}
+            raccourcisPartageMasques={raccourcisPartageMasques}
+            onMasquerRaccourciPartage={(email) =>
+              setRaccourcisPartageMasques((masques) => [...masques, email])
+            }
             ccgsOptions={ccgsOptions}
             ccgsWorkingWith={ccgsWorkingWith}
             allCarcassesRestantes={carcassesRestantes}
@@ -2058,6 +2496,12 @@ export default function DestinataireSelectPremierDetenteur({
           </div>
         )}
       </trichineModal.Component>
+      <partageChasseursModal.Component
+        title={`${PARTAGE_ENTRE_CHASSEURS_LABEL} (${partageAfficheChasseurs.length} chasseurs)`}
+        size="large"
+      >
+        <PartageChasseursTable chasseurs={partageAfficheChasseurs} />
+      </partageChasseursModal.Component>
     </>
   );
 }
