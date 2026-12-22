@@ -57,6 +57,11 @@ import {
   type MappedLimsRow,
 } from '~/utils/lims-parse';
 import { aliasReferenceRefusee, trichineAliasesInclude } from '~/utils/trichine-alias';
+import {
+  ERREUR_FTP_ANNULEE,
+  receptionnerFtp,
+  receptionnerFtpImplicitement,
+} from '~/utils/trichine-reception';
 import type { LaboResultsImportResponse, LaboResultsPreviewResponse, LimsResultRow } from '~/types/responses';
 
 const router: express.Router = express.Router();
@@ -585,22 +590,11 @@ router.post(
     }
 
     const dateReception = bodyResult.data.date_reception ?? new Date();
-    const updatedFtp = await prisma.trichineFTP.update({
-      where: { id: ftp.id },
-      data: { statut_logistique: TrichineStatutLogistiqueFTP.RECUE },
-    });
-    await logTrichineStatutChange({
-      objetType: TrichineObjetType.FTP,
-      objetId: ftp.id,
-      ancienStatut: ftp.statut_logistique,
-      nouveauStatut: updatedFtp.statut_logistique,
-      userId: req.user.id,
-      commentaire: 'statut_logistique',
-    });
-    await prisma.trichinePool.updateMany({
-      where: { id: { in: ftp.TrichinePoolFTPs.map((link) => link.pool_id) }, date_reception: null },
-      data: { date_reception: dateReception },
-    });
+    const receptionnee = await receptionnerFtp({ ftpId: ftp.id, userId: req.user.id, dateReception });
+    if (!receptionnee) {
+      return sendError(res, 400, "Cette FTP n'est pas en attente de réception");
+    }
+    const updatedFtp = await prisma.trichineFTP.findUnique({ where: { id: ftp.id } });
 
     const emitterUsers = await getFtpEmitterUsers(ftp);
     await notifyTrichineUsers({
@@ -695,6 +689,12 @@ router.post(
       return sendError(res, 400, 'Un résultat a déjà été saisi pour ce pool');
     }
 
+    // Refuser le pool, c'est avoir reçu le colis : une FTP pas encore réceptionnée l'est ici, sans
+    // prévenir l'émetteur (il reçoit le refus)
+    const ftpRecue = await receptionnerFtpImplicitement({ ftpId: ftp.id, userId: req.user.id });
+    if (!ftpRecue) {
+      return sendError(res, 400, ERREUR_FTP_ANNULEE);
+    }
     const updatedPool = await prisma.trichinePool.update({
       where: { id: pool.id },
       data: {
@@ -1389,7 +1389,7 @@ router.post(
               ...classee,
               ftp: {
                 numero_fiche: found!.ftp.numero_fiche,
-                recue: found!.ftp.statut_logistique === TrichineStatutLogistiqueFTP.RECUE,
+                statut_logistique: found!.ftp.statut_logistique,
                 pools_sans_resultat: poolsSansResultat.get(found!.ftp.id) ?? [],
               },
             }
@@ -1447,6 +1447,15 @@ router.post(
     // Les pools sont lus une fois avant la boucle : un pool déjà traité ne doit pas recevoir un second
     // résultat (sa version lue n'a pas encore de résultat, la validation ne l'arrêterait pas)
     const poolsTraites = new Set<string>();
+    // Le premier résultat d'une FTP la réceptionne avec tous ses pools : la date de réception tient
+    // compte des dates d'analyse de toutes ses lignes
+    const datesAnalyseParFtp = new Map<string, Array<Date | undefined>>();
+    for (const row of bodyResult.data.rows) {
+      const ftpId = trouverPool(row.reference_pool)?.ftp.id;
+      if (!ftpId) continue;
+      const dates = datesAnalyseParFtp.get(ftpId) ?? [];
+      datesAnalyseParFtp.set(ftpId, [...dates, row.date_debut_analyse, row.date_fin_analyse]);
+    }
 
     for (const row of bodyResult.data.rows) {
       const found = trouverPool(row.reference_pool);
@@ -1476,6 +1485,7 @@ router.post(
           userId: req.user.id,
           isLnr: found.ftp.DestinataireEntity.is_lnr,
           origine: 'automatique',
+          datesAnalyseFtp: datesAnalyseParFtp.get(found.ftp.id),
         });
         if (outcome.kind === 'error') {
           errors++;

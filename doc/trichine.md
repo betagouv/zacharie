@@ -699,6 +699,7 @@ Routes `/laboratoire/*` :
 - `/laboratoire/ftp/:id` :
   - Détail composition (pools, échantillons, carcasses, dates/communes mise à mort, sites prélèvement)
   - Saisie date de réception → `statut_logistique = RECUE`
+  - **Réception implicite** : rendre un résultat (saisie, import CSV, refus du pool) sur une FTP encore `ENVOYEE` la réceptionne d'abord (`receptionnerFtp`, `utils/trichine-reception.ts`) : `RECUE`, date de réception sur ses pools, ligne d'historique. Elle se clôture ensuite en `TRAITEE` comme les autres, et le SVI ne peut plus l'annuler. Pas d'email « Prélèvements réceptionnés » : l'émetteur reçoit celui du résultat. L'interface demande toujours de réceptionner avant de saisir ; l'aperçu d'import liste les fiches qu'il va réceptionner. Vaut aussi pour la FTP de confirmation reçue par le LNR
   - Pour chaque pool : sélection résultat + dates analyse + commentaire + upload PDF
   - Action "Saisir le résultat" (une seule modale, boutons radio) → `NEGATIF`, `DOUTEUX` ou « Analyse impossible » ; ce dernier demande seulement une raison et passe par `POST /laboratoire/pool/:id/refuser` (`resultat_analyse = ANALYSE_IMPOSSIBLE` + `raison_refus`)
   - Dates d'analyse facultatives, jamais dans le futur, début avant fin : contrôlé dans `validateResultForPool`, donc aussi à l'import
@@ -751,7 +752,7 @@ Toutes les notifications sont persistées dans `TrichineNotification` (table pol
 | Événement                                                              | Destinataires                                                    | Type Notification                     |
 | ---------------------------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------- |
 | FTP envoyée par PD/SVI vers LVD                                        | LVD destinataire (tous users de l'Entity)                        | `FTP_RECUE`                           |
-| FTP reçue (date réception saisie par LVD)                              | Émetteur                                                         | `CHANGEMENT_STATUT`                   |
+| FTP reçue (date réception saisie par LVD, pas en réception implicite)  | Émetteur                                                         | `CHANGEMENT_STATUT`                   |
 | Résultat NEGATIF saisi par LVD                                         | Émetteur + 1ers détenteurs des carcasses + destinataires actuels | `RESULTAT_ANALYSE`                    |
 | Résultat DOUTEUX saisi par LVD                                         | Émetteur + LNR (immédiate, alerte)                               | `RESULTAT_ANALYSE`                    |
 | Résultat ANALYSE_IMPOSSIBLE                                            | Émetteur                                                         | `POOL_REFUSE`                         |

@@ -469,6 +469,9 @@ export default function LaboratoireResultsImport() {
                               {recap.carcasses.decision_a_prendre} carcasse(s) en attente d’une décision
                             </li>
                           )}
+                          {recap.ftpsReceptionnees.length > 0 && (
+                            <li>Fiche(s) réceptionnée(s) : {recap.ftpsReceptionnees.join(', ')}</li>
+                          )}
                           {recap.ftpsCloturees.length > 0 && (
                             <li>Fiche(s) clôturée(s) : {recap.ftpsCloturees.join(', ')}</li>
                           )}

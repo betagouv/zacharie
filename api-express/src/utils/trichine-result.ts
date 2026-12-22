@@ -33,6 +33,11 @@ import {
   upsertAlias,
 } from '~/utils/trichine-alias';
 import { recomputeFTPTrichine, recomputePoolAndLinkedFTPs } from '~/utils/trichine-status';
+import {
+  dateReceptionImplicite,
+  ERREUR_FTP_ANNULEE,
+  receptionnerFtpImplicitement,
+} from '~/utils/trichine-reception';
 
 // Résultats saisissables selon le type de laboratoire (cf doc/trichine.md §6.3-6.4)
 export const LVD_RESULTS: TrichineResultatAnalyse[] = [
@@ -151,6 +156,7 @@ type ApplyPoolResultFtp = {
   ftp_parent_id: string | null;
   expediteur_user_id: string;
   expediteur_entity_id: string | null;
+  date_envoi: Date | null;
 };
 
 // Lignes « nombre de larves » des emails destinés aux laboratoires (jamais à l'émetteur)
@@ -229,6 +235,7 @@ export async function applyPoolResult({
   userId,
   isLnr,
   origine,
+  datesAnalyseFtp = [body.date_debut_analyse, body.date_fin_analyse],
 }: {
   pool: ApplyPoolResultPool;
   ftp: ApplyPoolResultFtp;
@@ -236,6 +243,8 @@ export async function applyPoolResult({
   userId: string;
   isLnr: boolean;
   origine: ApplyPoolResultOrigine;
+  // Dates d'analyse connues pour les pools de la FTP : elles datent sa réception implicite
+  datesAnalyseFtp?: Array<Date | undefined>;
 }): Promise<ApplyPoolResultOutcome> {
   if (!body.resultat_analyse) {
     return { kind: 'error', status: 400, error: 'Le résultat est obligatoire' };
@@ -289,6 +298,16 @@ export async function applyPoolResult({
   // (correction d'un résultat)
   const nombreLarves = body.nombre_larves ?? (isLnr ? pool.nombre_larves_lnr : pool.nombre_larves_lvd);
 
+  // Rendre un résultat, c'est avoir reçu le colis : une FTP pas encore réceptionnée l'est ici, avant
+  // le résultat, pour qu'elle se clôture comme les autres. L'émetteur n'est prévenu que du résultat.
+  const ftpRecue = await receptionnerFtpImplicitement({
+    ftpId: ftp.id,
+    userId,
+    dateReception: dateReceptionImplicite({ dateEnvoi: ftp.date_envoi, datesAnalyse: datesAnalyseFtp }),
+  });
+  if (!ftpRecue) {
+    return { kind: 'error', status: 400, error: ERREUR_FTP_ANNULEE };
+  }
   await prisma.trichinePool.update({
     where: { id: pool.id },
     data: {

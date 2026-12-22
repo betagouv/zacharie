@@ -82,7 +82,7 @@ Toutes via `sendNotificationToUser`. Dédup via `NotificationLog`. Déclenchées
 
 ## ⚠️ Pas branché / mort
 
-- **Trichine** (derrière `VITE_FEATURE_TRICHINE`) — `notifyTrichineUsers` (`utils/trichine.ts`) écrit une `TrichineNotification` puis envoie push + email HTML (`templates/trichine-email.ts`, en test). Évènements (`notificationLogAction`) : `TRICHINE_FTP_ENVOYEE_*`, `TRICHINE_FTP_RECUE_*`, `TRICHINE_FTP_ANNULEE_*`, `TRICHINE_RESULTAT_*`, `TRICHINE_RESULTAT_CORRIGE_*`, `TRICHINE_POOL_REFUSE_*`, `TRICHINE_ECHANTILLON_RETIRE_*` (le laboratoire retire un échantillon de son pool → émetteur de la FTP, et émetteur de la FTP d'origine si c'est le LNR, sujet « Échantillon retiré par le laboratoire · {référence} »).
+- **Trichine** (derrière `VITE_FEATURE_TRICHINE`) — `notifyTrichineUsers` (`utils/trichine.ts`) écrit une `TrichineNotification` puis envoie push + email HTML (`templates/trichine-email.ts`, en test). Évènements (`notificationLogAction`) : `TRICHINE_FTP_ENVOYEE_*`, `TRICHINE_FTP_RECUE_*` (réception confirmée par le laboratoire → émetteur ; pas envoyé quand la FTP est réceptionnée implicitement par la saisie, l'import ou le refus d'un résultat : l'émetteur ne reçoit que l'email du résultat), `TRICHINE_FTP_ANNULEE_*`, `TRICHINE_RESULTAT_*`, `TRICHINE_RESULTAT_CORRIGE_*`, `TRICHINE_POOL_REFUSE_*`, `TRICHINE_ECHANTILLON_RETIRE_*` (le laboratoire retire un échantillon de son pool → émetteur de la FTP, et émetteur de la FTP d'origine si c'est le LNR, sujet « Échantillon retiré par le laboratoire · {référence} »).
 - `cronjobs/index.ts:38-41` — `initMunicipalities` / `initRecommandations` / `initAggregators` / `initNotifications` commentés.
 
 ## Wordings push

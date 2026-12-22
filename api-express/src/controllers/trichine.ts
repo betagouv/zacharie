@@ -1276,6 +1276,9 @@ router.delete(
   })
 );
 
+const ERREUR_FTP_PRISE_EN_CHARGE =
+  'Le laboratoire a déjà pris en charge cette FTP, elle ne peut plus être annulée';
+
 const annulerSchema = z.object({
   raison_annulation: z.string().min(1),
 });
@@ -1310,12 +1313,13 @@ router.post(
         400,
         ftp.statut_logistique === TrichineStatutLogistiqueFTP.BROUILLON
           ? "Cette FTP n'est pas encore envoyée : supprimez-la"
-          : 'Le laboratoire a déjà pris en charge cette FTP, elle ne peut plus être annulée'
+          : ERREUR_FTP_PRISE_EN_CHARGE
       );
     }
 
-    const updated = await prisma.trichineFTP.update({
-      where: { id: ftp.id },
+    // Le laboratoire peut réceptionner la FTP depuis sa lecture : on n'annule que si elle est encore envoyée
+    const { count } = await prisma.trichineFTP.updateMany({
+      where: { id: ftp.id, deleted_at: null, statut_logistique: TrichineStatutLogistiqueFTP.ENVOYEE },
       data: {
         statut_logistique: TrichineStatutLogistiqueFTP.ANNULEE,
         date_annulation: new Date(),
@@ -1323,11 +1327,15 @@ router.post(
         raison_annulation: bodyResult.data.raison_annulation,
       },
     });
+    if (!count) {
+      return sendError(res, 400, ERREUR_FTP_PRISE_EN_CHARGE);
+    }
+    const updated = await prisma.trichineFTP.findUnique({ where: { id: ftp.id } });
     await logTrichineStatutChange({
       objetType: TrichineObjetType.FTP,
       objetId: ftp.id,
       ancienStatut: ftp.statut_logistique,
-      nouveauStatut: updated.statut_logistique,
+      nouveauStatut: TrichineStatutLogistiqueFTP.ANNULEE,
       userId: req.user.id,
       commentaire: `Annulation : ${bodyResult.data.raison_annulation}`,
     });
