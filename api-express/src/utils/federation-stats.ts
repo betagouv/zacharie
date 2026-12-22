@@ -122,6 +122,17 @@ export const circuitCourtRoles: FeiOwnerRole[] = [
 
 export type CircuitValorisation = 'agree' | 'nonAgree' | 'domestique';
 
+// colonnes que lit `getCircuitValorisation` : à sélectionner telles quelles dans la requête
+export const CIRCUIT_VALORISATION_SELECT = {
+  consommateur_final_usage_domestique: true,
+  partage_entre_chasseurs_at: true,
+  premier_detenteur_depot_type: true,
+  current_owner_role: true,
+  prev_owner_role: true,
+  next_owner_role: true,
+  CarcasseIntermediaire: { select: { intermediaire_role: true } },
+} satisfies Prisma.CarcasseSelect;
+
 /**
  * Circuit de valorisation d'une carcasse pour le tableau de bord des fédérations :
  *  - domestique : gardée par le premier détenteur pour son usage domestique, ou partagée entre chasseurs
@@ -208,6 +219,18 @@ export function getCurrentSeason() {
   const seasonStart = dayjs(`${seasonStartYear}-07-01`).startOf('day');
   const seasonEnd = dayjs(`${seasonEndYear}-06-30`).endOf('day');
   return { season, seasonStart, seasonEnd };
+}
+
+/**
+ * Pré-filtre en base des fiches du périmètre, sur le début de `Fei.commune_mise_a_mort` : il évite
+ * de charger les carcasses de toute la France pour une FDC ou une FRC. Il garde un peu trop large
+ * (la Corse, 2A comme 2B, commence par « 20 ») : `extractDepartementFromCommune` reste le filtre exact.
+ * `null` (national) = pas de filtre.
+ */
+export function scopeCommuneWhere(scopeDepts: string[] | null): Prisma.FeiWhereInput {
+  if (!scopeDepts) return {};
+  const prefixes = new Set(scopeDepts.map((code) => (code === '2A' || code === '2B' ? '20' : code)));
+  return { OR: Array.from(prefixes, (prefix) => ({ commune_mise_a_mort: { startsWith: prefix } })) };
 }
 
 export type FederationScope = 'national' | 'regional' | 'departemental';
