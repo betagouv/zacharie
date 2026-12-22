@@ -41,7 +41,8 @@ const ftpLieeListeAttendue = {
   orderBy: { date_ajout: 'asc' },
 };
 
-// Pages de détail : en plus, la date d'envoi, le laboratoire destinataire et les références internes
+// Pages de détail : en plus, la date d'envoi, le laboratoire destinataire et la seule référence interne
+// du service de l'agent (pas celles du laboratoire ni du LNR)
 const ftpLieeDetailAttendue = {
   select: {
     TrichineFTP: {
@@ -52,7 +53,7 @@ const ftpLieeDetailAttendue = {
         deleted_at: true,
         date_envoi: true,
         DestinataireEntity: { select: { nom_d_usage: true, raison_sociale: true, is_lnr: true } },
-        Aliases: expect.anything(),
+        Aliases: expect.objectContaining({ where: { entity_id: { in: ['svi-1'] } } }),
       },
     },
   },
@@ -63,9 +64,11 @@ const premierAppel = (mock: unknown) => (vi.mocked(mock as () => unknown).mock.c
 
 beforeEach(() => {
   vi.clearAllMocks();
-  // L'agent travaille pour un service d'inspection actif
+  // L'agent travaille pour le service d'inspection svi-1
   vi.mocked(prisma.entityAndUserRelations.count).mockResolvedValue(1);
-  vi.mocked(prisma.entityAndUserRelations.findMany).mockResolvedValue([] as never);
+  vi.mocked(prisma.entityAndUserRelations.findMany).mockResolvedValue([
+    { entity_id: 'svi-1', owner_id: 'user-svi' },
+  ] as never);
 });
 
 describe('FTP liées aux pools du SVI', () => {

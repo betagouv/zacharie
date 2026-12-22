@@ -509,6 +509,29 @@ export function poolSansFTP(pool: PoolStatutInput): boolean {
   return !pool.TrichinePoolFTPs.some((link) => !link.TrichineFTP.deleted_at);
 }
 
+type FTPAvecLaboratoire = {
+  deleted_at: Date | string | null;
+  DestinataireEntity: { nom_d_usage: string | null; raison_sociale: string | null; is_lnr: boolean };
+};
+
+/**
+ * Laboratoire à afficher à côté du résultat d'un pool. Un pool transmis au LNR n'accepte plus de
+ * résultat que de lui : tout résultat autre que « douteux », qui a déclenché l'envoi, est le sien.
+ * Sinon, c'est le laboratoire de la dernière FTP du service.
+ */
+export function laboratoireDuResultat(pool: {
+  resultat_analyse: TrichineResultatAnalyse | null;
+  TrichinePoolFTPs: Array<{ TrichineFTP: FTPAvecLaboratoire }>;
+}): string | null {
+  const ftps = pool.TrichinePoolFTPs.map((link) => link.TrichineFTP).filter((ftp) => !ftp.deleted_at);
+  const renduParLeLnr = !!pool.resultat_analyse && pool.resultat_analyse !== TrichineResultatAnalyse.DOUTEUX;
+  const ftpsLnr = ftps.filter((ftp) => ftp.DestinataireEntity.is_lnr);
+  const ftpsDuService = ftps.filter((ftp) => !ftp.DestinataireEntity.is_lnr);
+  const candidates = renduParLeLnr && ftpsLnr.length > 0 ? ftpsLnr : ftpsDuService;
+  const ftp = candidates[candidates.length - 1];
+  return ftp ? ftp.DestinataireEntity.nom_d_usage || ftp.DestinataireEntity.raison_sociale : null;
+}
+
 /* -------------------------------------------------------------------------- */
 /* Helpers des tables trichine (recherche + tri client-side)                   */
 /* -------------------------------------------------------------------------- */

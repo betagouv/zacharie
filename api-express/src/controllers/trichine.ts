@@ -5,6 +5,7 @@ import {
   EntityRelationStatus,
   EntityRelationType,
   EntityTypes,
+  Prisma,
   TrichineAliasObjet,
   TrichineSitePrelevement,
   TrichineStatutLogistiqueFTP,
@@ -101,14 +102,16 @@ const ftpLieeAuPoolListeSelect = {
   DestinataireEntity: { select: { is_lnr: true } },
 } as const;
 
-// Pages de détail d'un pool ou d'un échantillon : la chaîne et la liste des transmissions
-const ftpLieeAuPoolDetailSelect = {
-  ...ftpLieeAuPoolSelect,
-  id: true,
-  date_envoi: true,
-  DestinataireEntity: { select: { nom_d_usage: true, raison_sociale: true, is_lnr: true } },
-  ...trichineAliasesInclude,
-} as const;
+// Pages de détail d'un pool ou d'un échantillon : la chaîne et la liste des transmissions.
+// Des références internes de la FTP, la chaîne n'affiche que celle du service de l'agent.
+const ftpLieeAuPoolDetailSelect = (mesEntites: Array<string>) =>
+  ({
+    ...ftpLieeAuPoolSelect,
+    id: true,
+    date_envoi: true,
+    DestinataireEntity: { select: { nom_d_usage: true, raison_sociale: true, is_lnr: true } },
+    Aliases: { ...trichineAliasesInclude.Aliases, where: { entity_id: { in: mesEntites } } },
+  }) satisfies Prisma.TrichineFTPSelect;
 
 // Dans l'ordre où les FTP ont été rattachées au pool : la dernière est la plus récente
 const poolFtpsOrderBy = { date_ajout: 'asc' } as const;
@@ -1477,6 +1480,7 @@ router.get(
   passport.authenticate('user', { session: false }),
   catchErrors(async (req: RequestWithUser, res: express.Response) => {
     if (!(await guardEmitter(req, res))) return;
+    const mesEntites = await aliasEntityIdsForUser(req.user);
     const echantillon = await prisma.trichineEchantillon.findUnique({
       where: { reference_echantillon: req.params.reference },
       include: {
@@ -1487,7 +1491,7 @@ router.get(
           include: {
             ...trichineAliasesInclude,
             TrichinePoolFTPs: {
-              select: { TrichineFTP: { select: ftpLieeAuPoolDetailSelect } },
+              select: { TrichineFTP: { select: ftpLieeAuPoolDetailSelect(mesEntites) } },
               orderBy: poolFtpsOrderBy,
             },
           },
@@ -1515,6 +1519,7 @@ router.get(
   passport.authenticate('user', { session: false }),
   catchErrors(async (req: RequestWithUser, res: express.Response) => {
     if (!(await guardEmitter(req, res))) return;
+    const mesEntites = await aliasEntityIdsForUser(req.user);
     const pool = await prisma.trichinePool.findUnique({
       where: { reference_pool: req.params.reference },
       include: {
@@ -1536,7 +1541,7 @@ router.get(
           orderBy: { reference_echantillon: 'asc' },
         },
         TrichinePoolFTPs: {
-          select: { TrichineFTP: { select: ftpLieeAuPoolDetailSelect } },
+          select: { TrichineFTP: { select: ftpLieeAuPoolDetailSelect(mesEntites) } },
           orderBy: poolFtpsOrderBy,
         },
         PoolParent: { select: { reference_pool: true } },

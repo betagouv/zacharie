@@ -29,6 +29,7 @@ import {
 import {
   estRetireParLabo,
   etapeEchantillon,
+  laboratoireDuResultat,
   poolEstFige,
   resultatAnalyseLabels,
   sitePrelevementLabels,
@@ -91,6 +92,8 @@ export default function TrichineEchantillonDetailPage() {
   const laboratoire = derniereFtp
     ? derniereFtp.DestinataireEntity.nom_d_usage || derniereFtp.DestinataireEntity.raison_sociale
     : null;
+  // Après confirmation, le résultat vient du LNR, pas du laboratoire de la chaîne
+  const laboratoireResultat = pool ? laboratoireDuResultat(pool) : null;
   const lienCarcasse = carcasseLink(echantillon.Carcasse);
   // Une fois le colis parti, la fiche papier fait foi : plus rien n'est modifiable
   const fige = !!pool && poolEstFige(pool);
@@ -294,7 +297,7 @@ export default function TrichineEchantillonDetailPage() {
                 label: 'Résultat',
                 value: pool.resultat_analyse ? resultatAnalyseLabels[pool.resultat_analyse] : 'En attente',
               },
-              !!laboratoire && { label: 'Laboratoire', value: laboratoire },
+              !!laboratoireResultat && { label: 'Laboratoire', value: laboratoireResultat },
             ]}
           />
         ) : (

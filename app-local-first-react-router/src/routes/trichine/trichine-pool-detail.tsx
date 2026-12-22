@@ -38,6 +38,7 @@ import {
 } from '@app/utils/trichine-repartition';
 import {
   etapePool,
+  laboratoireDuResultat,
   poolEstFige,
   sitePrelevementLabels,
   statutAnalyseBadgeSeverity,
@@ -99,6 +100,8 @@ export default function TrichinePoolDetailPage() {
   const laboratoire = derniereFtp
     ? derniereFtp.DestinataireEntity.nom_d_usage || derniereFtp.DestinataireEntity.raison_sociale
     : null;
+  // Après confirmation, le résultat vient du LNR, pas du laboratoire de la chaîne
+  const laboratoireResultat = laboratoireDuResultat(pool);
   const carcasses = pool.TrichineEchantillons.map((echantillon) => echantillon.Carcasse);
   const masseTotale = pool.TrichineEchantillons.reduce(
     (total, echantillon) => total + echantillon.masse_grammes,
@@ -251,7 +254,7 @@ export default function TrichinePoolDetailPage() {
     >
       <TrichineResultatCard
         pool={pool}
-        laboratoire={laboratoire}
+        laboratoire={laboratoireResultat}
       />
 
       <TrichineAliasesCard
