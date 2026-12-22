@@ -5,6 +5,7 @@ import { toast } from 'react-toastify';
 import { CarcasseStatus, DepotType, FeiOwnerRole } from '@prisma/client';
 import useZustandStore from '@app/zustand/store';
 import { useCarcassesRegistry } from '@app/utils/useCarcassesRegistry';
+import { getVisibleBonsReception, sortBonsReceptionByDate } from '@app/utils/bon-reception-options';
 import { Pagination } from '@codegouvfr/react-dsfr/Pagination';
 import { createModal } from '@app/components/Modal';
 import { useIsModalOpen } from '@codegouvfr/react-dsfr/Modal/useIsModalOpen';
@@ -342,7 +343,7 @@ export default function SviCarcasses() {
 
   // le n° de bon de réception est saisi par l'ETG au contrôle à réception, sur sa propre
   // CarcasseIntermediaire : si plusieurs ETG ont réceptionné la carcasse, on garde le dernier.
-  const numeroBonReceptionByCarcasseId = useMemo(() => {
+  const { numeroBonReceptionByCarcasseId, bonReceptionCreatedAtByCarcasseId } = useMemo(() => {
     const result: Record<Carcasse['zacharie_carcasse_id'], string> = {};
     const createdAtByCarcasseId: Record<Carcasse['zacharie_carcasse_id'], number> = {};
     for (const ci of Object.values(carcassesIntermediaireById)) {
@@ -354,17 +355,27 @@ export default function SviCarcasses() {
       createdAtByCarcasseId[ci.zacharie_carcasse_id] = createdAt;
       result[ci.zacharie_carcasse_id] = ci.numero_bon_reception;
     }
-    return result;
+    return {
+      numeroBonReceptionByCarcasseId: result,
+      bonReceptionCreatedAtByCarcasseId: createdAtByCarcasseId,
+    };
   }, [carcassesIntermediaireById]);
 
   const bonReceptionOptions = useMemo(() => {
-    const numeros = new Set<string>();
+    const createdAtByNumero = new Map<string, number>();
     for (const carcasse of carcassesRegistry) {
       const numero = numeroBonReceptionByCarcasseId[carcasse.zacharie_carcasse_id];
-      if (numero) numeros.add(numero);
+      if (!numero) continue;
+      const createdAt = bonReceptionCreatedAtByCarcasseId[carcasse.zacharie_carcasse_id];
+      createdAtByNumero.set(numero, Math.max(createdAt, createdAtByNumero.get(numero) ?? 0));
     }
-    return [...numeros].sort((a, b) => a.localeCompare(b, 'fr', { numeric: true }));
-  }, [carcassesRegistry, numeroBonReceptionByCarcasseId]);
+    return sortBonsReceptionByDate(createdAtByNumero);
+  }, [carcassesRegistry, numeroBonReceptionByCarcasseId, bonReceptionCreatedAtByCarcasseId]);
+
+  const { visible: visibleBonsReception, hiddenCount: hiddenBonsReceptionCount } = useMemo(
+    () => getVisibleBonsReception(bonReceptionOptions, filterBonsReception, bonReceptionOptionsQuery),
+    [bonReceptionOptions, filterBonsReception, bonReceptionOptionsQuery]
+  );
 
   // Séparé des options : taper dans un filtre ne recalcule que le filtrage et le tri.
   const filteredData = useMemo(() => {
@@ -1153,30 +1164,30 @@ export default function SviCarcasses() {
             className="mb-2 w-full rounded border border-gray-300 px-2 py-1 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
           />
           <div className="flex max-h-60 flex-col gap-1 overflow-y-auto">
-            {bonReceptionOptions
-              .filter(
-                (numero) =>
-                  filterBonsReception.includes(numero) ||
-                  numero.toLowerCase().includes(bonReceptionOptionsQuery.trim().toLowerCase())
-              )
-              .map((numero) => (
-                <label
-                  key={numero}
-                  className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 hover:bg-gray-50"
-                >
-                  <input
-                    type="checkbox"
-                    checked={filterBonsReception.includes(numero)}
-                    className="checked:accent-action-high-blue-france h-4 w-4 shrink-0"
-                    onChange={() => {
-                      trackFeature('registre-svi-carcasses', 'filtre', 'bon-reception');
-                      setFilterBonsReception(toggleInArray(filterBonsReception, numero));
-                    }}
-                  />
-                  <span className="truncate text-sm">{numero}</span>
-                </label>
-              ))}
+            {visibleBonsReception.map((numero) => (
+              <label
+                key={numero}
+                className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 hover:bg-gray-50"
+              >
+                <input
+                  type="checkbox"
+                  checked={filterBonsReception.includes(numero)}
+                  className="checked:accent-action-high-blue-france h-4 w-4 shrink-0"
+                  onChange={() => {
+                    trackFeature('registre-svi-carcasses', 'filtre', 'bon-reception');
+                    setFilterBonsReception(toggleInArray(filterBonsReception, numero));
+                  }}
+                />
+                <span className="truncate text-sm">{numero}</span>
+              </label>
+            ))}
           </div>
+          {hiddenBonsReceptionCount > 0 && (
+            <p className="mt-2 mb-0 text-xs text-gray-600">
+              {hiddenBonsReceptionCount} autre{hiddenBonsReceptionCount > 1 ? 's' : ''} n°, précisez la
+              recherche
+            </p>
+          )}
         </CollapsibleSection>
       )}
 
