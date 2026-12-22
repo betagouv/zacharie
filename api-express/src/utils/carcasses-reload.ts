@@ -12,3 +12,17 @@ export async function requestCarcassesReload(userId: User['id']) {
     data: { carcasses_reload_version: { increment: 1 } },
   });
 }
+
+// Le périmètre dépend de l'activation du compte : un compte non activé ne lit pas les fiches de ses
+// entités, et les autres chasseurs ne lisent pas ses fiches (voir carcasse-access.ts). À chaque
+// changement, il recharge son périmètre. À l'activation, ses carcasses sont remises à la date du
+// jour : le pull delta les envoie alors aux autres chasseurs (membres de l'asso, premier détenteur…).
+export async function onUserActivationChange(previous: Pick<User, 'activated'>, saved: User) {
+  if (previous.activated === saved.activated) return;
+  await requestCarcassesReload(saved.id);
+  if (!saved.activated) return;
+  await prisma.carcasse.updateMany({
+    where: { examinateur_initial_user_id: saved.id },
+    data: { updated_at: new Date() },
+  });
+}

@@ -152,14 +152,20 @@ describe("syncFei — asso désignée premier détenteur, fiche encore chez l'ex
     );
 
     expect(prisma.fei.update).toHaveBeenCalled();
-    // Le décompte porte bien la condition de sortie de l'examinateur initial.
+    // Le décompte porte bien la condition de sortie de l'examinateur initial, et celle de son
+    // compte activé.
     const countArgs = vi.mocked(prisma.carcasse.count).mock.calls[0][0];
     expect(countArgs?.where).toMatchObject({
       fei_numero: 'FEI-VICTIME',
       OR: expect.arrayContaining([
         expect.objectContaining({
-          premier_detenteur_entity_id: { in: ['entity-asso'] },
-          current_owner_role: { not: FeiOwnerRole.EXAMINATEUR_INITIAL },
+          Fei: { FeiExaminateurInitialUser: { activated: true } },
+          OR: expect.arrayContaining([
+            expect.objectContaining({
+              premier_detenteur_entity_id: { in: ['entity-asso'] },
+              current_owner_role: { not: FeiOwnerRole.EXAMINATEUR_INITIAL },
+            }),
+          ]),
         }),
       ]),
     });
@@ -372,9 +378,43 @@ describe('examinateur initial — fixé à la création, jamais réécrit par la
   } as unknown as User;
   const feiAvecPd = { ...feiTierce, premier_detenteur_user_id: premierDetenteur.id } as any;
 
+  test("désigné mais examen pas encore certifié : il ne lit aucune carcasse → n'écrit pas la fiche", async () => {
+    vi.mocked(prisma.fei.findUnique).mockResolvedValueOnce(feiAvecPd);
+    vi.mocked(prisma.carcasse.count).mockResolvedValue(0);
+
+    await expect(
+      syncFei(
+        'FEI-VICTIME',
+        { numero: 'FEI-VICTIME', commune_mise_a_mort: 'Hacked' } as any,
+        premierDetenteur,
+        await createSyncScope(premierDetenteur)
+      )
+    ).rejects.toThrow("Vous n'avez pas accès à cette fiche");
+    expect(prisma.fei.update).not.toHaveBeenCalled();
+  });
+
+  test("désigné mais examen pas encore certifié : il n'ajoute pas de carcasse à la fiche", async () => {
+    vi.mocked(prisma.fei.findUnique).mockResolvedValueOnce(feiAvecPd);
+    vi.mocked(prisma.carcasse.findFirst).mockResolvedValueOnce(null);
+    vi.mocked(prisma.carcasse.count).mockResolvedValue(0);
+
+    await expect(
+      syncCarcasse(
+        'FEI-VICTIME',
+        'ZC-NOUVELLE',
+        { fei_numero: 'FEI-VICTIME', numero_bracelet: 'BR-NOUVELLE' } as any,
+        premierDetenteur,
+        await createSyncScope(premierDetenteur)
+      )
+    ).rejects.toThrow("Vous n'avez pas accès à cette fiche");
+    expect(prisma.carcasse.create).not.toHaveBeenCalled();
+  });
+
   test('le premier détenteur ne peut pas se déclarer examinateur initial de la fiche', async () => {
     vi.mocked(prisma.fei.findUnique).mockResolvedValueOnce(feiAvecPd);
     vi.mocked(prisma.fei.update).mockResolvedValueOnce(feiAvecPd);
+    // examen certifié : ses carcasses sont dans son périmètre
+    vi.mocked(prisma.carcasse.count).mockResolvedValue(2);
 
     await syncFei(
       'FEI-VICTIME',

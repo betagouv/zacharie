@@ -907,6 +907,83 @@ Christine
         `Fei ${fei.numero} created with ${carcasses.count} carcasses (association, sans examinateur@)`
       );
     }
+    // Compte pas encore activé (examinateur-en-attente-validation@), admin de « Association de
+    // chasseurs » : il ne lit pas la fiche de l'association, et personne d'autre ne lit la sienne,
+    // même transmise à l'association.
+    if ((role as string) === 'ASSOCIATION_COMPTE_NON_ACTIVE') {
+      const associationId = '5b916331-632e-4c29-be2e-12a834e92688';
+      const membre = users.find((user) => user.email === 'examinateur-premier-detenteur@example.fr')!;
+      const nonActive = users.find((user) => user.email === 'examinateur-en-attente-validation@example.fr')!;
+      await prisma.entityAndUserRelations.create({
+        data: {
+          owner_id: nonActive.id,
+          entity_id: associationId,
+          relation: EntityRelationType.CAN_HANDLE_CARCASSES_ON_BEHALF_ENTITY,
+          status: EntityRelationStatus.ADMIN,
+        },
+      });
+      const feiAssociation = await prisma.fei.create({
+        data: {
+          ...feiPremierDetenteurEstAssociation,
+          numero: 'ZACH-20250707-ASSO1-165245',
+          created_by_user_id: membre.id,
+          examinateur_initial_user_id: membre.id,
+          premier_detenteur_user_id: membre.id,
+        },
+      });
+      await prisma.carcasse.createMany({
+        data: getCarcasses(feiAssociation, {
+          ...ownershipValidatedByPremierDetenteur,
+          current_owner_user_id: membre.id,
+          current_owner_user_name_cache: `${membre.prenom} ${membre.nom_de_famille}`,
+          prev_owner_user_id: membre.id,
+        }),
+      });
+      // examen certifié, fiche désignée à l'association : elle est chez le premier détenteur
+      const feiNonActive = await prisma.fei.create({
+        data: {
+          ...feiValidatedByExaminateur,
+          numero: 'ZACH-20250708-NONAC-165246',
+          created_by_user_id: nonActive.id,
+          examinateur_initial_user_id: nonActive.id,
+          premier_detenteur_user_id: null,
+          premier_detenteur_entity_id: associationId,
+          premier_detenteur_name_cache: 'Association de chasseurs',
+        },
+      });
+      await prisma.carcasse.createMany({
+        data: getCarcasses(feiNonActive, {
+          current_owner_user_id: null,
+          current_owner_entity_id: associationId,
+          current_owner_entity_name_cache: 'Association de chasseurs',
+          current_owner_role: FeiOwnerRole.PREMIER_DETENTEUR,
+          prev_owner_user_id: nonActive.id,
+          prev_owner_role: FeiOwnerRole.EXAMINATEUR_INITIAL,
+        }),
+      });
+      // examinateur@ (activé) a choisi premier-detenteur@ comme premier détenteur, sans certifier l'examen
+      const feiNonCertifiee = await prisma.fei.create({
+        data: {
+          ...feiValidatedByExaminateur,
+          numero: 'ZACH-20250709-QZ6E0-165247',
+          examinateur_initial_approbation_mise_sur_le_marche: null,
+          examinateur_initial_date_approbation_mise_sur_le_marche: null,
+        },
+      });
+      await prisma.carcasse.createMany({
+        data: getCarcasses(feiNonCertifiee, {
+          current_owner_user_id: 'QZ6E0',
+          current_owner_user_name_cache: 'Marie Martin',
+          current_owner_role: FeiOwnerRole.EXAMINATEUR_INITIAL,
+          next_owner_user_id: '0Y545',
+          next_owner_user_name_cache: 'Pierre Petit',
+          next_owner_role: FeiOwnerRole.PREMIER_DETENTEUR,
+        }),
+      });
+      console.log(
+        'ASSOCIATION_COMPTE_NON_ACTIVE seeded: une fiche de l’asso, une du compte non activé, une non certifiée'
+      );
+    }
     if (role === FeiOwnerRole.ETG) {
       const fei = await prisma.fei.create({ data: feiValidatedByPremierDetenteur });
       const carcasses = await prisma.carcasse.createMany({

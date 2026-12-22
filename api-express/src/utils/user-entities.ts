@@ -21,6 +21,8 @@ export async function getUserCarcasseEntityIds(
       deleted_at: null,
       // une entité supprimée par l'admin ne donne plus accès à ses carcasses
       EntityRelatedWithUser: { deleted_at: null },
+      // un compte pas encore activé ne lit pas les fiches de ses entités, même s'il en est ADMIN
+      UserRelatedWithEntity: { activated: true },
     },
     select: { entity_id: true },
   });
@@ -45,6 +47,7 @@ export async function getUserAdminCcgIds(userId: User['id']): Promise<Array<stri
       status: EntityRelationStatus.ADMIN,
       deleted_at: null,
       EntityRelatedWithUser: { type: EntityTypes.CCG, deleted_at: null },
+      UserRelatedWithEntity: { activated: true },
     },
     select: { entity_id: true },
   });

@@ -4,6 +4,7 @@ import {
   EntityRelationStatus,
   EntityRelationType,
   EntityTypes,
+  FeiOwnerRole,
   PrismaClient,
   UserRoles,
 } from '@prisma/client';
@@ -49,7 +50,11 @@ describe.skipIf(!VITEST_DB_URL)('carcasses hors périmètre sur une vraie base',
   beforeAll(async () => {
     await cleanup();
     await prisma.user.createMany({
-      data: [chasseur.id, etg.id].map((userId) => ({ id: userId, email: `${userId}@example.fr` })),
+      data: [chasseur.id, etg.id].map((userId) => ({
+        id: userId,
+        email: `${userId}@example.fr`,
+        activated: true,
+      })),
     });
     await prisma.entity.createMany({
       data: [
@@ -75,7 +80,11 @@ describe.skipIf(!VITEST_DB_URL)('carcasses hors périmètre sur une vraie base',
       ],
     });
     await prisma.fei.createMany({
-      data: [id('FEI-CCG'), id('FEI-REFUS')].map((numero) => ({ numero, created_by_user_id: chasseur.id })),
+      data: [id('FEI-CCG'), id('FEI-REFUS')].map((numero) => ({
+        numero,
+        created_by_user_id: chasseur.id,
+        examinateur_initial_user_id: chasseur.id,
+      })),
     });
 
     const carcasse = (fei: string, suffix: string, data: object) =>
@@ -85,9 +94,13 @@ describe.skipIf(!VITEST_DB_URL)('carcasses hors périmètre sur une vraie base',
 
     // chasseur : une carcasse de son périmètre, une déposée dans son CCG ET dans son périmètre, deux
     // seulement déposées dans son CCG (colonnes de détenteur à NULL)
-    await carcasse('FEI-CCG', 'perimetre', { premier_detenteur_user_id: chasseur.id });
+    await carcasse('FEI-CCG', 'perimetre', {
+      premier_detenteur_user_id: chasseur.id,
+      current_owner_role: FeiOwnerRole.PREMIER_DETENTEUR,
+    });
     await carcasse('FEI-CCG', 'ccg-et-perimetre', {
       premier_detenteur_user_id: chasseur.id,
+      current_owner_role: FeiOwnerRole.PREMIER_DETENTEUR,
       premier_detenteur_depot_entity_id: id('CCG'),
     });
     await carcasse('FEI-CCG', 'ccg-depot-premier-detenteur', {

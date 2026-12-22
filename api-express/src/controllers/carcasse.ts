@@ -17,6 +17,7 @@ import { recordCarcasseLecture } from '~/utils/record-carcasse-lecture';
 import { userFeiSelect } from '~/types/user';
 import {
   findScopeCarcassesPage,
+  EXAMINATEUR_INITIAL_ACTIVE,
   getCarcasseAccessWhere,
   getCarcasseScopeBranches,
   getCcgScopeBranches,
@@ -373,7 +374,7 @@ router.get(
           where: {
             deleted_at: null,
             OR: [
-              { premier_detenteur_depot_entity_id: { in: ccgIds } },
+              { premier_detenteur_depot_entity_id: { in: ccgIds }, ...EXAMINATEUR_INITIAL_ACTIVE },
               { CarcasseIntermediaire: { some: { intermediaire_depot_entity_id: { in: ccgIds } } } },
             ],
           },

@@ -36,7 +36,7 @@ import {
 } from '~/third-parties/brevo';
 import { sendOnboardingEmailOnce } from '~/utils/send-onboarding-email';
 import { BrevoTemplateId } from '~/third-parties/brevo-templates';
-import { requestCarcassesReload } from '~/utils/carcasses-reload';
+import { onUserActivationChange, requestCarcassesReload } from '~/utils/carcasses-reload';
 import {
   getLockoutExpiresAt,
   getLockoutState,
@@ -334,6 +334,8 @@ ${savedUser.roles.includes(UserRoles.CHASSEUR) && savedUser.est_forme_a_l_examen
           `,
         });
       }
+
+      await onUserActivationChange(user, savedUser);
 
       // Mail « compte activé » dédupliqué une seule fois par compte (voir controllers/user.ts).
       if (savedUser.activated && !user.activated) {

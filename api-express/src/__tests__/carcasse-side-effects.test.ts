@@ -751,6 +751,7 @@ describe('notifyNextOwnerUser', () => {
     premier_detenteur_prochain_detenteur_id_cache: 'etg-1',
     next_owner_user_id: 'etg-user-1',
     next_owner_role: FeiOwnerRole.ETG,
+    current_owner_role: FeiOwnerRole.PREMIER_DETENTEUR,
     ...overrides,
   });
 
@@ -792,6 +793,45 @@ describe('notifyNextOwnerUser', () => {
     );
   });
 
+  test("premier détenteur choisi, examen pas encore certifié : personne n'est prévenu", async () => {
+    const existing = makeCarcasse({
+      next_owner_user_id: null,
+      current_owner_role: FeiOwnerRole.EXAMINATEUR_INITIAL,
+    });
+    const updated = makeCarcasse({ current_owner_role: FeiOwnerRole.EXAMINATEUR_INITIAL });
+
+    await notifyNextOwnerUser(existing as any, updated as any, actingUser);
+
+    expect(sendNotificationToUser).not.toHaveBeenCalled();
+  });
+
+  test('examen certifié, premier détenteur déjà choisi : il est prévenu à ce moment-là', async () => {
+    const existing = makeCarcasse({ current_owner_role: FeiOwnerRole.EXAMINATEUR_INITIAL });
+    const updated = makeCarcasse();
+
+    await notifyNextOwnerUser(existing as any, updated as any, actingUser);
+
+    expect(sendNotificationToUser).toHaveBeenCalledOnce();
+    expect(sendNotificationToUser).toHaveBeenCalledWith(
+      expect.objectContaining({ user: expect.objectContaining({ id: 'etg-user-1' }) })
+    );
+  });
+
+  test("destinataire changé avant la certification : l'ancien n'est pas prévenu du retrait", async () => {
+    const existing = makeCarcasse({
+      next_owner_user_id: 'ex-owner-1',
+      current_owner_role: FeiOwnerRole.EXAMINATEUR_INITIAL,
+    });
+    const updated = makeCarcasse();
+
+    await notifyNextOwnerUser(existing as any, updated as any, actingUser);
+
+    expect(sendNotificationToUser).toHaveBeenCalledOnce();
+    expect(sendNotificationToUser).toHaveBeenCalledWith(
+      expect.objectContaining({ user: expect.objectContaining({ id: 'etg-user-1' }) })
+    );
+  });
+
   test("prévient l'ancien destinataire du retrait, sans lien vers la fiche", async () => {
     const existing = makeCarcasse({ next_owner_user_id: 'ex-owner-1' });
     const updated = makeCarcasse();
@@ -821,6 +861,7 @@ describe('notifyNextOwnerEntity', () => {
     premier_detenteur_prochain_detenteur_id_cache: 'collecteur-1',
     next_owner_entity_id: 'collecteur-1',
     next_owner_role: FeiOwnerRole.COLLECTEUR_PRO,
+    current_owner_role: FeiOwnerRole.PREMIER_DETENTEUR,
     ...overrides,
   });
 
@@ -832,6 +873,34 @@ describe('notifyNextOwnerEntity', () => {
     const c = makeCarcasse();
     await notifyNextOwnerEntity(c as any, c as any, actingUser);
     expect(sendNotificationToUser).not.toHaveBeenCalled();
+  });
+
+  test('association choisie, examen pas encore certifié : ses membres ne sont pas prévenus', async () => {
+    const existing = makeCarcasse({
+      next_owner_entity_id: null,
+      current_owner_role: FeiOwnerRole.EXAMINATEUR_INITIAL,
+    });
+    const updated = makeCarcasse({ current_owner_role: FeiOwnerRole.EXAMINATEUR_INITIAL });
+
+    await notifyNextOwnerEntity(existing as any, updated as any, actingUser);
+
+    expect(prisma.entityAndUserRelations.findMany).not.toHaveBeenCalled();
+    expect(sendNotificationToUser).not.toHaveBeenCalled();
+  });
+
+  test('examen certifié, association déjà choisie : ses membres sont prévenus à ce moment-là', async () => {
+    vi.mocked(prisma.entityAndUserRelations.findMany).mockResolvedValueOnce([
+      { UserRelatedWithEntity: { id: 'membre-1', email: 'membre@example.fr', roles: [UserRoles.CHASSEUR] } },
+    ] as any);
+    const existing = makeCarcasse({ current_owner_role: FeiOwnerRole.EXAMINATEUR_INITIAL });
+    const updated = makeCarcasse();
+
+    await notifyNextOwnerEntity(existing as any, updated as any, actingUser);
+
+    expect(sendNotificationToUser).toHaveBeenCalledOnce();
+    expect(sendNotificationToUser).toHaveBeenCalledWith(
+      expect.objectContaining({ user: expect.objectContaining({ id: 'membre-1' }) })
+    );
   });
 
   test('notifie chaque user de l’entité (sauf l’acteur) via FEI_ASSIGNED, lien selon son rôle', async () => {
@@ -907,6 +976,7 @@ describe('premier détenteur entité (premier_detenteur_user_id null)', () => {
       premier_detenteur_prochain_detenteur_id_cache: 'collecteur-1',
       next_owner_entity_id: null,
       next_owner_role: FeiOwnerRole.COLLECTEUR_PRO,
+      current_owner_role: FeiOwnerRole.PREMIER_DETENTEUR,
     };
     await notifyNextOwnerEntity(
       base as any,
@@ -958,7 +1028,14 @@ describe('runCarcasseUpdateSideEffects', () => {
     const error = new Error('boom');
     vi.mocked(prisma.carcasse.findMany).mockRejectedValueOnce(error);
 
-    await runCarcasseUpdateSideEffects(existing as any, updated as any, { id: 'svi-user-1' } as any);
+    await runCarcasseUpdateSideEffects(
+      existing as any,
+      updated as any,
+      {
+        id: 'svi-user-1',
+        activated: true,
+      } as any
+    );
 
     expect(capture).toHaveBeenCalledWith(error, {
       extra: {
@@ -966,12 +1043,64 @@ describe('runCarcasseUpdateSideEffects', () => {
         step: 'closeFeiAndNotifyChasseurOnSviCarcasseClose',
         zacharieCarcasseId: updated.zacharie_carcasse_id,
       },
-      user: { id: 'svi-user-1' },
+      user: { id: 'svi-user-1', activated: true },
     });
     // webhookIntermediaireClose, en fin de chaîne, a bien tourné
     expect(sendWebhook).toHaveBeenCalledWith('exam-1', 'CARCASSE_CLOTUREE', {
       carcasseZacharieId: updated.zacharie_carcasse_id,
     });
+  });
+});
+
+describe('runCarcasseUpdateSideEffects — compte pas encore activé', () => {
+  // L'examinateur non activé désigne son asso comme premier détenteur : personne n'est prévenu, ses
+  // fiches ne sont visibles que par lui.
+  const examinateurNonActive = {
+    id: 'exam-1',
+    prenom: 'Eve',
+    nom_de_famille: 'Examinatrice',
+    email: 'exam@example.fr',
+    activated: false,
+  } as any;
+  const existing: Record<string, unknown> = {
+    zacharie_carcasse_id: `${feiNumero}_BR-A`,
+    fei_numero: feiNumero,
+    examinateur_initial_user_id: 'exam-1',
+    premier_detenteur_entity_id: null,
+    next_owner_entity_id: null,
+    next_owner_user_id: null,
+    next_owner_role: null,
+    partage_entre_chasseurs_at: null,
+    partage_entre_chasseurs_emails: [],
+  };
+
+  test("désigner l'asso ou un autre chasseur, ou partager, ne notifie personne", async () => {
+    const updated = {
+      ...existing,
+      premier_detenteur_entity_id: 'asso-1',
+      next_owner_entity_id: 'asso-1',
+      next_owner_user_id: 'autre-chasseur',
+      next_owner_role: FeiOwnerRole.PREMIER_DETENTEUR,
+      partage_entre_chasseurs_at: new Date(),
+      partage_entre_chasseurs_emails: ['ami@example.fr'],
+    };
+    vi.mocked(prisma.entityAndUserRelations.findMany).mockResolvedValueOnce([
+      {
+        UserRelatedWithEntity: { id: 'membre-asso', email: 'membre@example.fr', roles: [UserRoles.CHASSEUR] },
+      },
+    ] as any);
+    vi.mocked(prisma.user.findUnique).mockResolvedValueOnce({
+      id: 'autre-chasseur',
+      roles: [UserRoles.CHASSEUR],
+    } as any);
+    vi.mocked(prisma.user.findMany).mockResolvedValueOnce([
+      { id: 'ami', email: 'ami@example.fr', roles: [UserRoles.CHASSEUR] },
+    ] as any);
+
+    await runCarcasseUpdateSideEffects(existing as any, updated as any, examinateurNonActive);
+
+    expect(sendNotificationToUser).not.toHaveBeenCalled();
+    expect(sendEmail).not.toHaveBeenCalled();
   });
 });
 

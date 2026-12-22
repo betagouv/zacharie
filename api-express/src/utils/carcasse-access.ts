@@ -3,6 +3,18 @@ import type { Carcasse, Entity, User } from '@prisma/client';
 import prisma from '~/prisma';
 import { getUserCarcasseEntityIds } from '~/utils/user-entities';
 
+// Tant que le compte de l'examinateur initial n'est pas activé, ses fiches ne sont visibles que par
+// lui : aucun autre chasseur (premier détenteur désigné, membre de l'asso, partage, CCG) ne les lit.
+// Les intermédiaires et le SVI n'en ont pas besoin : un compte non activé ne peut pas leur transmettre.
+export const EXAMINATEUR_INITIAL_ACTIVE: Prisma.CarcasseWhereInput = {
+  Fei: { FeiExaminateurInitialUser: { activated: true } },
+};
+// Même condition en SQL brut, pour les branches de getCarcasseScopeBranches.
+const EXAMINATEUR_INITIAL_ACTIVE_SQL = Prisma.sql`AND EXISTS (
+  SELECT 1 FROM "Fei" f JOIN "User" u ON u.id = f.examinateur_initial_user_id
+  WHERE f.numero = c.fei_numero AND u.activated
+)`;
+
 // Périmètre d'accès aux carcasses selon le rôle. Retourne le WHERE Prisma (ou null si rôle non
 // supporté). Partagé entre les routes de lecture (`/carcasse`, `/carcasse/refusees/:fei_numero`)
 // et les écritures de `/sync`, pour que lire et écrire reposent sur la même définition d'accès.
@@ -21,23 +33,34 @@ export async function getCarcasseAccessWhere(
   if (user.roles.includes(UserRoles.CHASSEUR)) {
     return {
       OR: [
-        { premier_detenteur_user_id: user.id },
         { examinateur_initial_user_id: user.id },
-        // Désignation du premier détenteur (asso) : on n'expose la fiche aux membres de l'entité
-        // qu'une fois la fiche réellement transmise (sortie de l'examinateur initial).
         {
-          premier_detenteur_entity_id: { in: entityIds },
-          current_owner_role: { not: FeiOwnerRole.EXAMINATEUR_INITIAL },
+          ...EXAMINATEUR_INITIAL_ACTIVE,
+          OR: [
+            // Désignation du premier détenteur (autre chasseur ou asso) : on n'expose la fiche qu'une
+            // fois l'examen certifié (sortie de l'examinateur initial).
+            {
+              premier_detenteur_user_id: user.id,
+              current_owner_role: { not: FeiOwnerRole.EXAMINATEUR_INITIAL },
+            },
+            {
+              premier_detenteur_entity_id: { in: entityIds },
+              current_owner_role: { not: FeiOwnerRole.EXAMINATEUR_INITIAL },
+            },
+            {
+              next_owner_entity_id: { in: entityIds },
+              current_owner_role: { not: FeiOwnerRole.EXAMINATEUR_INITIAL },
+            },
+            { prev_owner_entity_id: { in: entityIds } },
+            { current_owner_entity_id: { in: entityIds } },
+            {
+              next_owner_user_id: user.id,
+              current_owner_role: { not: FeiOwnerRole.EXAMINATEUR_INITIAL },
+            },
+            { prev_owner_user_id: user.id },
+            { current_owner_user_id: user.id },
+          ],
         },
-        {
-          next_owner_entity_id: { in: entityIds },
-          current_owner_role: { not: FeiOwnerRole.EXAMINATEUR_INITIAL },
-        },
-        { prev_owner_entity_id: { in: entityIds } },
-        { current_owner_entity_id: { in: entityIds } },
-        { next_owner_user_id: user.id },
-        { prev_owner_user_id: user.id },
-        { current_owner_user_id: user.id },
       ],
     };
   }
@@ -98,8 +121,8 @@ export function getCarcasseScopeBranches(
     entityIds.length
       ? [{ carcasseCondition: Prisma.sql`${Prisma.raw(column)} IN (${Prisma.join(entityIds)}) ${extra}` }]
       : [];
-  const isUser = (column: string): CarcasseScopeBranch => ({
-    carcasseCondition: Prisma.sql`${Prisma.raw(column)} = ${user.id}`,
+  const isUser = (column: string, extra: Prisma.Sql = Prisma.empty): CarcasseScopeBranch => ({
+    carcasseCondition: Prisma.sql`${Prisma.raw(column)} = ${user.id} ${extra}`,
   });
 
   if (user.roles.includes(UserRoles.SVI)) {
@@ -108,17 +131,18 @@ export function getCarcasseScopeBranches(
   }
   if (user.roles.includes(UserRoles.CHASSEUR)) {
     // `<>` exclut les current_owner_role NULL, comme `{ not: ... }` de Prisma
-    const transmise = Prisma.sql`AND c.current_owner_role <> ${FeiOwnerRole.EXAMINATEUR_INITIAL}::"FeiOwnerRole"`;
+    const active = EXAMINATEUR_INITIAL_ACTIVE_SQL;
+    const transmise = Prisma.sql`AND c.current_owner_role <> ${FeiOwnerRole.EXAMINATEUR_INITIAL}::"FeiOwnerRole" ${active}`;
     return [
-      isUser('c.premier_detenteur_user_id'),
+      isUser('c.premier_detenteur_user_id', transmise),
       isUser('c.examinateur_initial_user_id'),
       ...inEntities('c.premier_detenteur_entity_id', transmise),
       ...inEntities('c.next_owner_entity_id', transmise),
-      ...inEntities('c.prev_owner_entity_id'),
-      ...inEntities('c.current_owner_entity_id'),
-      isUser('c.next_owner_user_id'),
-      isUser('c.prev_owner_user_id'),
-      isUser('c.current_owner_user_id'),
+      ...inEntities('c.prev_owner_entity_id', active),
+      ...inEntities('c.current_owner_entity_id', active),
+      isUser('c.next_owner_user_id', transmise),
+      isUser('c.prev_owner_user_id', active),
+      isUser('c.current_owner_user_id', active),
     ];
   }
   if (hasIntermediaireCarcasseScope(user)) {
@@ -135,7 +159,9 @@ export function getCarcasseScopeBranches(
 export function getCcgScopeBranches(ccgIds: Array<string>): Array<CarcasseScopeBranch> {
   if (!ccgIds.length) return [];
   return [
-    { carcasseCondition: Prisma.sql`c.premier_detenteur_depot_entity_id IN (${Prisma.join(ccgIds)})` },
+    {
+      carcasseCondition: Prisma.sql`c.premier_detenteur_depot_entity_id IN (${Prisma.join(ccgIds)}) ${EXAMINATEUR_INITIAL_ACTIVE_SQL}`,
+    },
     { intermediaireDepotEntityIds: ccgIds },
   ];
 }
@@ -146,7 +172,10 @@ export function getPartageEntreChasseursAccessWhere(
   user: Pick<User, 'email' | 'roles'>
 ): Prisma.CarcasseWhereInput | null {
   if (!user.email || !user.roles.includes(UserRoles.CHASSEUR)) return null;
-  return { partage_entre_chasseurs_emails: { has: user.email.toLowerCase() } };
+  return {
+    partage_entre_chasseurs_emails: { has: user.email.toLowerCase() },
+    ...EXAMINATEUR_INITIAL_ACTIVE,
+  };
 }
 
 // Même condition en SQL brut, servie par l'index GIN sur la colonne.
@@ -156,7 +185,7 @@ export function getPartageEntreChasseursScopeBranches(
   if (!getPartageEntreChasseursAccessWhere(user)) return [];
   return [
     {
-      carcasseCondition: Prisma.sql`c.partage_entre_chasseurs_emails @> ARRAY[${user.email!.toLowerCase()}]::text[]`,
+      carcasseCondition: Prisma.sql`c.partage_entre_chasseurs_emails @> ARRAY[${user.email!.toLowerCase()}]::text[] ${EXAMINATEUR_INITIAL_ACTIVE_SQL}`,
     },
   ];
 }

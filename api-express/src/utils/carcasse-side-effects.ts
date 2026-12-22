@@ -694,15 +694,31 @@ export async function notifyPartageEntreChasseurs(
   }
 }
 
+// Le prochain détenteur ne lit la carcasse qu'une fois sortie de l'examinateur initial (examen
+// certifié, voir carcasse-access.ts) : on le prévient à ce moment-là, pas au simple choix.
+function isVisibleToNextOwner(carcasse: Carcasse): boolean {
+  return !!carcasse.current_owner_role && carcasse.current_owner_role !== FeiOwnerRole.EXAMINATEUR_INITIAL;
+}
+
+// Le prochain détenteur vient de recevoir la carcasse : il a changé, ou l'examen vient d'être certifié.
+function nextOwnerJustReceived(
+  existingCarcasse: Carcasse,
+  updatedCarcasse: Carcasse,
+  field: 'next_owner_user_id' | 'next_owner_entity_id'
+): boolean {
+  if (!updatedCarcasse[field] || !isVisibleToNextOwner(updatedCarcasse)) return false;
+  return updatedCarcasse[field] !== existingCarcasse[field] || !isVisibleToNextOwner(existingCarcasse);
+}
+
 export async function notifyNextOwnerUser(existingCarcasse: Carcasse, updatedCarcasse: Carcasse, user: User) {
   const nextOwnerId = updatedCarcasse.next_owner_user_id;
-  if (!nextOwnerId || nextOwnerId === existingCarcasse.next_owner_user_id) {
+  if (!nextOwnerJustReceived(existingCarcasse, updatedCarcasse, 'next_owner_user_id')) {
     return;
   }
 
   if (nextOwnerId !== user.id) {
     const nextOwner = await prisma.user.findUnique({
-      where: { id: nextOwnerId },
+      where: { id: nextOwnerId! },
     });
     const role = nextOwner?.roles[0];
     const url = getFeiUrlForRole(
@@ -733,7 +749,12 @@ export async function notifyNextOwnerUser(existingCarcasse: Carcasse, updatedCar
     console.log('next owner is the same user', nextOwnerId, user.id);
   }
 
-  if (existingCarcasse.next_owner_user_id) {
+  // retiré avant la certification : il n'a jamais vu la fiche, rien à lui dire
+  if (
+    existingCarcasse.next_owner_user_id &&
+    existingCarcasse.next_owner_user_id !== nextOwnerId &&
+    isVisibleToNextOwner(existingCarcasse)
+  ) {
     console.log('need to send notification remove fiche');
     const exNextOwner = await prisma.user.findUnique({
       where: { id: existingCarcasse.next_owner_user_id },
@@ -764,10 +785,7 @@ export async function notifyNextOwnerEntity(
   updatedCarcasse: Carcasse,
   user: User
 ) {
-  if (
-    !updatedCarcasse.next_owner_entity_id ||
-    updatedCarcasse.next_owner_entity_id === existingCarcasse.next_owner_entity_id
-  ) {
+  if (!nextOwnerJustReceived(existingCarcasse, updatedCarcasse, 'next_owner_entity_id')) {
     return;
   }
 
@@ -873,6 +891,10 @@ export async function runCarcasseUpdateSideEffects(
   await run('notifyRenvoiExpediteur', notifyRenvoiExpediteur);
   await run('closeFeiAndNotifyChasseurOnSviCarcasseClose', closeFeiAndNotifyChasseurOnSviCarcasseClose);
   await run('checkCertificat', checkCertificat);
+
+  // un compte pas encore activé ne prévient personne : ses fiches ne sont visibles que par lui
+  if (!user.activated) return;
+
   await run('notifyPartageEntreChasseurs', (e, u) => notifyPartageEntreChasseurs(e, u, user));
 
   // en cas d'échec (undefined), on ne sait pas si la transmission était pour le SVI ou le circuit court :

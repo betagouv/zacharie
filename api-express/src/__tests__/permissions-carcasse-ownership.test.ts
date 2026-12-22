@@ -135,6 +135,7 @@ describe('Role branching — périmètre en SQL brut', () => {
         status: { in: [EntityRelationStatus.ADMIN, EntityRelationStatus.MEMBER] },
         deleted_at: null,
         EntityRelatedWithUser: { deleted_at: null },
+        UserRelatedWithEntity: { activated: true },
       },
       select: { entity_id: true },
     });
@@ -173,9 +174,9 @@ describe('Role branching — périmètre en SQL brut', () => {
     ]) {
       expect(query.sql).toContain(`c.${column} IN`);
     }
-    // Désignation du premier détenteur (entité) : exposée aux membres de l'entité seulement
-    // une fois la fiche réellement transmise (sortie de l'examinateur initial).
-    expect(query.sql.match(/c\.current_owner_role <> /g)).toHaveLength(2);
+    // Désignation du premier détenteur (autre chasseur ou entité) : exposée seulement une fois la
+    // fiche réellement transmise (sortie de l'examinateur initial).
+    expect(query.sql.match(/c\.current_owner_role <> /g)).toHaveLength(4);
     expect(query.values.filter((value) => value === chasseurUser.id)).toHaveLength(5);
     expect(query.sql).toContain('c.deleted_at IS NULL');
   });
