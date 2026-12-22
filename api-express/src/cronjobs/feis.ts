@@ -20,6 +20,7 @@ import { FeiOwnerRole, Prisma } from '@prisma/client';
 import { TRICHINE_FEATURE_ENABLED } from '~/config';
 import { carcasseAvecTrichineNegatifFilter, TRICHINE_ESPECE_CONCERNEE } from '~/utils/trichine';
 import { nextVersion } from '~/utils/sync-version';
+import { carcasseAcceptableAutomatiquementWhere } from '~/utils/carcasse-prise-en-charge';
 import { BrevoTemplateId } from '~/third-parties/brevo-templates';
 
 // /*
@@ -65,6 +66,7 @@ export function getCarcassesToAutoCloseWhere(): Prisma.CarcasseWhereInput {
     svi_closed_at: null,
     svi_automatic_closed_at: null,
     deleted_at: null,
+    ...carcasseAcceptableAutomatiquementWhere,
     // Une demande de modification en cours n'exclut pas la carcasse : elle est indicative, elle ne
     // bloque ni l'ETG ni le SVI, donc elle ne doit pas non plus retenir l'auto-clôture.
   };
