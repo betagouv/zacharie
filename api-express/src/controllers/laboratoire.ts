@@ -57,7 +57,11 @@ import {
   type MappedLimsRow,
 } from '~/utils/lims-parse';
 import { aliasReferenceRefusee, trichineAliasesInclude } from '~/utils/trichine-alias';
-import { COMMENTAIRE_RECEPTION_IMPLICITE, receptionnerFtp } from '~/utils/trichine-reception';
+import {
+  ERREUR_FTP_ANNULEE,
+  receptionnerFtp,
+  receptionnerFtpImplicitement,
+} from '~/utils/trichine-reception';
 import type { LaboResultsImportResponse, LaboResultsPreviewResponse, LimsResultRow } from '~/types/responses';
 
 const router: express.Router = express.Router();
@@ -687,11 +691,10 @@ router.post(
 
     // Refuser le pool, c'est avoir reçu le colis : une FTP pas encore réceptionnée l'est ici, sans
     // prévenir l'émetteur (il reçoit le refus)
-    await receptionnerFtp({
-      ftpId: ftp.id,
-      userId: req.user.id,
-      commentaire: COMMENTAIRE_RECEPTION_IMPLICITE,
-    });
+    const ftpRecue = await receptionnerFtpImplicitement({ ftpId: ftp.id, userId: req.user.id });
+    if (!ftpRecue) {
+      return sendError(res, 400, ERREUR_FTP_ANNULEE);
+    }
     const updatedPool = await prisma.trichinePool.update({
       where: { id: pool.id },
       data: {
@@ -1444,6 +1447,15 @@ router.post(
     // Les pools sont lus une fois avant la boucle : un pool déjà traité ne doit pas recevoir un second
     // résultat (sa version lue n'a pas encore de résultat, la validation ne l'arrêterait pas)
     const poolsTraites = new Set<string>();
+    // Le premier résultat d'une FTP la réceptionne avec tous ses pools : la date de réception tient
+    // compte des dates d'analyse de toutes ses lignes
+    const datesAnalyseParFtp = new Map<string, Array<Date | undefined>>();
+    for (const row of bodyResult.data.rows) {
+      const ftpId = trouverPool(row.reference_pool)?.ftp.id;
+      if (!ftpId) continue;
+      const dates = datesAnalyseParFtp.get(ftpId) ?? [];
+      datesAnalyseParFtp.set(ftpId, [...dates, row.date_debut_analyse, row.date_fin_analyse]);
+    }
 
     for (const row of bodyResult.data.rows) {
       const found = trouverPool(row.reference_pool);
@@ -1473,6 +1485,7 @@ router.post(
           userId: req.user.id,
           isLnr: found.ftp.DestinataireEntity.is_lnr,
           origine: 'automatique',
+          datesAnalyseFtp: datesAnalyseParFtp.get(found.ftp.id),
         });
         if (outcome.kind === 'error') {
           errors++;

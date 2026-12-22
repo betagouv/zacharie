@@ -36,6 +36,7 @@ const ftp = {
   ftp_parent_id: null as string | null,
   expediteur_user_id: 'user-svi',
   expediteur_entity_id: 'svi-1',
+  date_envoi: null as Date | null,
 };
 
 const appliquer = (reference_labo: string, origine: ApplyPoolResultOrigine) =>

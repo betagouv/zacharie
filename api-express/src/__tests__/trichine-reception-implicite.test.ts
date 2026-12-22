@@ -19,6 +19,7 @@ vi.mock('~/utils/trichine-status', async (importOriginal) => ({
   ...(await importOriginal<typeof import('~/utils/trichine-status')>()),
   recomputePoolAndLinkedFTPs: vi.fn().mockResolvedValue(undefined),
   recomputeFTPTrichine: vi.fn().mockResolvedValue(undefined),
+  recomputePoolTrichine: vi.fn().mockResolvedValue(undefined),
 }));
 
 import prisma from '~/prisma';
@@ -38,6 +39,7 @@ const sviUser = { id: 'user-svi', roles: [UserRoles.SVI], activated: true, isZac
 const ftpEnvoyee = {
   id: 'ftp-1',
   numero_fiche: 'F-26-SVI01-0012',
+  date_envoi: new Date('2026-12-01T09:00:00Z'),
   deleted_at: null as Date | null,
   statut_logistique: TrichineStatutLogistiqueFTP.ENVOYEE as TrichineStatutLogistiqueFTP,
   destinataire_entity_id: 'lvd-1',
@@ -77,12 +79,19 @@ beforeEach(() => {
     statutEnBase = TrichineStatutLogistiqueFTP.RECUE;
     return { count: 1 };
   }) as never);
+  vi.mocked(prisma.trichineFTP.findUnique).mockImplementation((async () => ({
+    ...ftpEnvoyee,
+    statut_logistique: statutEnBase,
+    TrichinePoolFTPs: [{ pool_id: 'pool-1' }, { pool_id: 'pool-2' }],
+  })) as never);
   vi.mocked(prisma.trichinePoolFTP.findMany).mockResolvedValue([
     { pool_id: 'pool-1' },
     { pool_id: 'pool-2' },
   ] as never);
   vi.mocked(prisma.trichinePool.update).mockResolvedValue({} as never);
   vi.mocked(prisma.trichinePool.findUnique).mockResolvedValue(pool('pool-1', 'P-26-SVI01-0045') as never);
+  // L'agent SVI est rattaché à son service
+  vi.mocked(prisma.entityAndUserRelations.count).mockResolvedValue(1);
   vi.mocked(prisma.entityAndUserRelations.findMany).mockResolvedValue([
     { EntityRelatedWithUser: { id: 'lvd-1', is_lnr: false } },
   ] as never);
@@ -179,21 +188,164 @@ test('l’import de deux pools d’une même FTP envoyée ne la réceptionne qu�
   expect(prisma.trichinePool.updateMany).toHaveBeenCalledTimes(1);
 });
 
-test('le SVI ne peut plus annuler une FTP réceptionnée implicitement', async () => {
-  vi.mocked(prisma.trichineFTP.findUnique).mockResolvedValue({
-    ...ftpEnvoyee,
-    statut_logistique: TrichineStatutLogistiqueFTP.RECUE,
-    TrichinePoolFTPs: [{ pool_id: 'pool-1' }],
-  } as never);
+const importer = (rows: Array<object>) =>
+  request(app)
+    .post('/laboratoire/results/import')
+    .set('x-test-user', JSON.stringify(laboUser))
+    .send({ rows });
 
-  const res = await request(app)
-    .post('/trichine/ftp/ftp-1/annuler')
-    .set('x-test-user', JSON.stringify(sviUser))
-    .send({ raison_annulation: 'Erreur de destinataire' });
+describe('FTP annulée par le SVI entre sa lecture et l’écriture du résultat', () => {
+  beforeEach(() => {
+    // Le pool a été lu avec sa FTP ENVOYEE, elle est ANNULEE en base au moment d'écrire
+    statutEnBase = TrichineStatutLogistiqueFTP.ANNULEE;
+  });
 
-  expect(res.status).toBe(400);
-  expect(res.body.error).toBe(
-    'Le laboratoire a déjà pris en charge cette FTP, elle ne peut plus être annulée'
-  );
-  expect(prisma.trichineFTP.update).not.toHaveBeenCalled();
+  test('la saisie est refusée', async () => {
+    const res = await request(app)
+      .post('/laboratoire/pool/pool-1/resultat')
+      .set('x-test-user', JSON.stringify(laboUser))
+      .send({ resultat_analyse: TrichineResultatAnalyse.NEGATIF });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('Cette FTP a été annulée par son émetteur');
+    expect(prisma.trichinePool.update).not.toHaveBeenCalled();
+    expect(notifyTrichineUsers).not.toHaveBeenCalled();
+  });
+
+  test('le refus du pool est refusé', async () => {
+    const res = await request(app)
+      .post('/laboratoire/pool/pool-1/refuser')
+      .set('x-test-user', JSON.stringify(laboUser))
+      .send({ raison_refus: 'Colis arrivé décongelé' });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('Cette FTP a été annulée par son émetteur');
+    expect(prisma.trichinePool.update).not.toHaveBeenCalled();
+    expect(notifyTrichineUsers).not.toHaveBeenCalled();
+  });
+
+  test('la ligne d’import est en erreur', async () => {
+    vi.mocked(prisma.trichinePool.findMany).mockResolvedValue([pool('pool-1', 'P-26-SVI01-0045')] as never);
+
+    const res = await importer([
+      { reference_pool: 'P-26-SVI01-0045', resultat_analyse: TrichineResultatAnalyse.NEGATIF },
+    ]);
+
+    expect(res.body.data).toMatchObject({ applied: 0, errors: 1 });
+    expect(prisma.trichinePool.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('date de la réception implicite', () => {
+  const datesReception = () =>
+    vi
+      .mocked(prisma.trichinePool.updateMany)
+      .mock.calls.map(([{ data }]) => (data.date_reception as Date).toISOString());
+
+  test('à l’import, c’est la plus ancienne date d’analyse de la FTP dans le fichier', async () => {
+    vi.mocked(prisma.trichinePool.findMany).mockResolvedValue([
+      pool('pool-1', 'P-26-SVI01-0045'),
+      pool('pool-2', 'P-26-SVI01-0046'),
+    ] as never);
+
+    const res = await importer([
+      {
+        reference_pool: 'P-26-SVI01-0045',
+        resultat_analyse: TrichineResultatAnalyse.NEGATIF,
+        date_debut_analyse: '2026-12-03',
+        date_fin_analyse: '2026-12-04',
+      },
+      {
+        reference_pool: 'P-26-SVI01-0046',
+        resultat_analyse: TrichineResultatAnalyse.NEGATIF,
+        date_fin_analyse: '2026-12-02',
+      },
+    ]);
+
+    expect(res.body.data).toMatchObject({ applied: 2, errors: 0 });
+    expect(datesReception()).toEqual(['2026-12-02T00:00:00.000Z']);
+  });
+
+  test('elle ne précède jamais l’envoi du colis (année mal saisie dans le fichier)', async () => {
+    vi.mocked(prisma.trichinePool.findMany).mockResolvedValue([pool('pool-1', 'P-26-SVI01-0045')] as never);
+
+    await importer([
+      {
+        reference_pool: 'P-26-SVI01-0045',
+        resultat_analyse: TrichineResultatAnalyse.NEGATIF,
+        date_debut_analyse: '2016-12-03',
+      },
+    ]);
+
+    expect(datesReception()).toEqual(['2026-12-01T09:00:00.000Z']);
+  });
+
+  test('sans date d’analyse, c’est le moment de la saisie', async () => {
+    const avant = new Date().toISOString();
+
+    await request(app)
+      .post('/laboratoire/pool/pool-1/resultat')
+      .set('x-test-user', JSON.stringify(laboUser))
+      .send({ resultat_analyse: TrichineResultatAnalyse.NEGATIF });
+
+    expect(datesReception()).toHaveLength(1);
+    expect(datesReception()[0] >= avant).toBe(true);
+    expect(datesReception()[0] <= new Date().toISOString()).toBe(true);
+  });
+
+  test('à la saisie, c’est la date de début d’analyse', async () => {
+    await request(app)
+      .post('/laboratoire/pool/pool-1/resultat')
+      .set('x-test-user', JSON.stringify(laboUser))
+      .send({
+        resultat_analyse: TrichineResultatAnalyse.NEGATIF,
+        date_debut_analyse: '2026-12-03',
+        date_fin_analyse: '2026-12-04',
+      });
+
+    expect(datesReception()).toEqual(['2026-12-03T00:00:00.000Z']);
+  });
+});
+
+describe('annulation par le SVI', () => {
+  const annuler = () =>
+    request(app)
+      .post('/trichine/ftp/ftp-1/annuler')
+      .set('x-test-user', JSON.stringify(sviUser))
+      .send({ raison_annulation: 'Erreur de destinataire' });
+  const ERREUR = 'Le laboratoire a déjà pris en charge cette FTP, elle ne peut plus être annulée';
+
+  test('refusée sur une FTP réceptionnée implicitement', async () => {
+    statutEnBase = TrichineStatutLogistiqueFTP.RECUE;
+
+    const res = await annuler();
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe(ERREUR);
+    expect(prisma.trichineFTP.updateMany).not.toHaveBeenCalled();
+  });
+
+  test('refusée si un résultat réceptionne la FTP entre sa lecture et l’annulation', async () => {
+    vi.mocked(prisma.trichineFTP.updateMany).mockResolvedValue({ count: 0 });
+
+    const res = await annuler();
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe(ERREUR);
+    expect(logTrichineStatutChange).not.toHaveBeenCalled();
+    expect(notifyTrichineUsers).not.toHaveBeenCalled();
+  });
+
+  test('n’écrit que sur une FTP encore envoyée', async () => {
+    const res = await annuler();
+
+    expect(res.status).toBe(200);
+    expect(prisma.trichineFTP.updateMany).toHaveBeenCalledWith({
+      where: { id: 'ftp-1', deleted_at: null, statut_logistique: TrichineStatutLogistiqueFTP.ENVOYEE },
+      data: expect.objectContaining({
+        statut_logistique: TrichineStatutLogistiqueFTP.ANNULEE,
+        raison_annulation: 'Erreur de destinataire',
+      }),
+    });
+  });
 });
